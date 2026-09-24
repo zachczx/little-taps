@@ -19,6 +19,13 @@ type adbClient struct {
 	executable string
 	timeout    time.Duration
 	runFn      func(context.Context, ...string) ([]byte, error)
+	report     func(runEvent)
+}
+
+func (a *adbClient) emit(event runEvent) {
+	if a.report != nil {
+		a.report(event)
+	}
 }
 
 func newADB(serial, executable string) *adbClient {
@@ -146,6 +153,7 @@ func (a *adbClient) downloadPicture(ctx context.Context, button coordinate, atte
 		}
 		if attempt < attempts {
 			fmt.Printf("No new photo after download tap %d/%d; retrying this photo.\n", attempt, attempts)
+			a.emit(runEvent{Kind: "retry", Message: fmt.Sprintf("No photo after tap %d/%d; retrying", attempt, attempts)})
 			if err := sleep(ctx, time.Second); err != nil {
 				return "", err
 			}

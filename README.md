@@ -1,16 +1,32 @@
 # Small Wonder photo scraper (Go)
 
-A small Windows CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. It uses ADB to operate the app and ExifTool to write image and file timestamps. It does not need Python.
+A Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and ExifTool to write image and file timestamps. It does not need Python.
 
 ## Requirements
 
-- Go 1.22 or newer to build
+- Go 1.25 or newer to build
+- Node.js 20.19 or newer, pnpm, and Wails CLI v2.15 to build the desktop app
+- Microsoft WebView2 Runtime to open the desktop window
 - Android platform-tools (`adb`) and ExifTool. ExifTool must be on `PATH`.
 - An emulator or device logged into the app
 
 The built executable still needs ADB and ExifTool at runtime. It finds ADB on `PATH`, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or in the usual Windows Android SDK location. Use `--adb PATH` for another installation. The default serial and coordinates target the emulated Pixel 8 Pro used by the original scripts. Check connected devices before running and use `--serial` for another device. Attendance also has a `--profile pixel8` coordinate set from the original script. Activity coordinates have only been recorded for the emulator.
 
-## Build and use
+## Desktop app
+
+From this directory, build the Windows executable:
+
+```powershell
+pnpm --dir frontend install --frozen-lockfile
+wails build
+.\build\bin\small-wonder-scraper.exe
+```
+
+For local development, run `wails dev`. The app finds connected devices through ADB, lets you choose Activity or Attendance, and sends progress, retries, saves, errors, and alerts to the run monitor. Stop cancels the current run. **Test alert** checks the chosen sound, popup, or log-only mode. Activity starts when you press **Start** after opening the first unsaved photo; there is no terminal prompt in the window. You can choose a save folder through the native folder picker. Defaults are under `Pictures\Small Wonder Scraper` in your user folder. The window does not store its settings yet.
+
+The app still needs ADB and ExifTool at runtime. Keep the correct app screen open in the emulator before starting. The desktop app has not been verified against a live emulator yet; the layout and coordinates may need adjustment for your device.
+
+## CLI
 
 From this directory:
 
@@ -57,4 +73,4 @@ To apply the original manual timestamp repair rule to a file or a directory's im
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Metadata must succeed before the file is moved to its final name. Existing final names are not overwritten.
 - The output folders and local UI dumps are ignored by this nested Git repository. Do not add personal photos or UI captures to Git.
-- Run `go test ./...` for local logic checks. A real device run is still needed to verify navigation and download timing.
+- Run `go test ./...` for the CLI and scraper core. After a desktop build, run `go test -tags desktop ./...` for the Wails bridge too. A real device run is still needed to verify navigation and download timing.

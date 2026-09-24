@@ -20,7 +20,7 @@ var activityCoordinates = struct {
 	swipeTo:   coordinate{300, 1600},
 }
 
-func runActivity(ctx context.Context, adb *adbClient, output string, start time.Time, maxPhotos, downloadAttempts int, notify *notifier, stallAfter time.Duration) (runErr error) {
+func runActivity(ctx context.Context, adb *adbClient, output string, start time.Time, maxPhotos, downloadAttempts int, notify *notifier, stallAfter time.Duration, waitForEnter bool) (runErr error) {
 	if err := os.MkdirAll(output, 0o700); err != nil {
 		return err
 	}
@@ -32,10 +32,13 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		fmt.Printf("Already have %d photos, meeting --max-photos=%d.\n", saved, maxPhotos)
 		return nil
 	}
-	fmt.Printf("Open activity photo #%d (the first unsaved photo), then press Enter to start.\n", saved+1)
-	if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
-		return fmt.Errorf("read start confirmation: %w", err)
+	if waitForEnter {
+		fmt.Printf("Open activity photo #%d (the first unsaved photo), then press Enter to start.\n", saved+1)
+		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+			return fmt.Errorf("read start confirmation: %w", err)
+		}
 	}
+	adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Starting at photo %d", saved+1), Current: start.Format("2006-01-02"), Saved: saved})
 	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
 	defer monitor.Close()
 	defer func() {
@@ -74,6 +77,7 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 			}
 			duplicates++
 			fmt.Printf("Duplicate photo (%d/2).\n", duplicates)
+			adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Duplicate photo (%d/2)", duplicates), Saved: saved})
 			if duplicates >= 2 {
 				if err := adb.tap(ctx, activityCoordinates.close); err != nil {
 					return err
@@ -103,6 +107,7 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		duplicates = 0
 		monitor.Progress()
 		fmt.Printf("Saved %d: %s\n", saved, final)
+		adb.emit(runEvent{Kind: "saved", Message: fmt.Sprintf("Saved activity photo %d", saved), Current: start.Format("2006-01-02"), Saved: saved, File: final})
 		if saved < maxPhotos {
 			if err := swipeActivity(ctx, adb); err != nil {
 				return err

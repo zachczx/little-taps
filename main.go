@@ -14,7 +14,13 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	var err error
+	if len(os.Args) == 1 || os.Args[1] == "gui" {
+		err = runGUI()
+	} else {
+		err = run(os.Args[1:])
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
 	}
@@ -108,7 +114,7 @@ func run(args []string) error {
 		if err := adb.checkDevice(ctx); err != nil {
 			return err
 		}
-		return runActivity(ctx, adb, *output, startTime, *maxPhotos, *downloadAttempts, notify, *stallAfter)
+		return runActivity(ctx, adb, *output, startTime, *maxPhotos, *downloadAttempts, notify, *stallAfter, true)
 	case "retime":
 		fs := flag.NewFlagSet("retime", flag.ContinueOnError)
 		if err := fs.Parse(args[1:]); err != nil {
@@ -190,7 +196,8 @@ func resolveADB(explicit string) (string, error) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper <attendance|activity|retime|alert-test> [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [gui|attendance|activity|retime|alert-test] [flags]")
+	fmt.Fprintln(os.Stderr, "  gui (default) opens the desktop window")
 	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--profile emulator|pixel8] [--max-pages N] [--until YYYY-MM-DD]")
 	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--start HH:MM:SS] [--max-photos N] YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")

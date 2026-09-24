@@ -1,0 +1,30 @@
+:root {
+  --font-ui: 'IBM Plex Sans', sans-serif;
+  --font-data: 'IBM Plex Mono', monospace;
+  --color-paper: #f7f6f2;
+  --color-sheet: #fffcf6;
+  --color-inset: #eeeee7;
+  --color-ink: #1d302b;
+  --color-muted: #566a62;
+  --color-rule: #cdd8cf;
+  --color-action: #1d5c49;
+  --color-action-hover: #164736;
+  --color-action-ink: #f8fff9;
+  --color-alert: #8d520e;
+  --color-alert-bg: #fff1d9;
+  --color-error: #9e3630;
+  --color-error-bg: #fff0ed;
+  --color-success: #286447;
+  --color-focus: #20785d;
+  --shadow-panel: 0 12px 32px -22px #24403455;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --radius-panel: 14px;
+  --radius-control: 8px;
+}

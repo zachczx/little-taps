@@ -158,6 +158,7 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 			return nil
 		}
 		fmt.Printf("Attendance %s: drop-off %q, pick-up %q\n", dateKey, details.dropOff, details.pickUp)
+		adb.emit(runEvent{Kind: "progress", Message: "Reading attendance " + dateKey, Current: dateKey})
 		for _, photo := range []struct {
 			name  string
 			clock string
@@ -218,6 +219,7 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attenda
 	base := dateKey + "_" + stamp.Format("1504") + "_" + side
 	if matches, err := filepath.Glob(filepath.Join(output, base+".*")); err == nil && len(matches) > 0 {
 		fmt.Printf("  %s: already saved; skipping\n", side)
+		adb.emit(runEvent{Kind: "progress", Message: side + " photo already saved; skipping", Current: dateKey})
 		return nil
 	}
 	if err := adb.tap(ctx, point); err != nil {
@@ -241,6 +243,7 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attenda
 			return err
 		}
 		fmt.Printf("  %s: saved %s\n", side, final)
+		adb.emit(runEvent{Kind: "saved", Message: "Saved " + side + " attendance photo", Current: dateKey, File: final})
 		return nil
 	}()
 	closeErr := adb.tap(ctx, coords.close)

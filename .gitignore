@@ -1,6 +1,11 @@
 /downloaded_photos/
 /downloaded_messages/
 /.tmp/
+/build/bin/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/wailsjs/
+/frontend/package.json.md5
 /small-app-scraper.exe
 /small-app-scraper
 *.test.exe

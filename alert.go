@@ -9,8 +9,9 @@ import (
 )
 
 type notifier struct {
-	mode string
-	mu   sync.Mutex
+	mode   string
+	mu     sync.Mutex
+	report func(string)
 }
 
 func newNotifier(mode string) (*notifier, error) {
@@ -29,6 +30,9 @@ func (n *notifier) Alert(message string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	fmt.Fprintln(os.Stderr, "\nALERT:", message)
+	if n.report != nil {
+		n.report(message)
+	}
 	switch n.mode {
 	case "sound":
 		playAlertSound()
