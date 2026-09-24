@@ -121,7 +121,14 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 	return errors.New("could not return to attendance grid; check the app screen")
 }
 
-func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordinates, output string, maxPages int, until time.Time) error {
+func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordinates, output string, maxPages, downloadAttempts int, until time.Time, notify *notifier, stallAfter time.Duration) (runErr error) {
+	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
+	defer monitor.Close()
+	defer func() {
+		if runErr != nil && ctx.Err() == nil {
+			monitor.StopAlert("Attendance stopped: " + runErr.Error())
+		}
+	}()
 	if err := os.MkdirAll(output, 0o700); err != nil {
 		return err
 	}
@@ -147,6 +154,7 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 		}
 		if !until.IsZero() && date.Before(until) {
 			fmt.Printf("Reached %s, before requested end date %s.\n", dateKey, until.Format("2006-01-02"))
+			monitor.StopAlert("Attendance reached the requested end date.")
 			return nil
 		}
 		fmt.Printf("Attendance %s: drop-off %q, pick-up %q\n", dateKey, details.dropOff, details.pickUp)
@@ -162,15 +170,19 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 			if !present {
 				continue
 			}
-			if err := downloadAttendancePhoto(ctx, adb, coords, output, dateKey, photo.name, photo.point, stamp); err != nil {
+			if err := downloadAttendancePhoto(ctx, adb, coords, output, dateKey, photo.name, photo.point, stamp, downloadAttempts); err != nil {
 				return err
 			}
+			monitor.Progress()
 		}
+		monitor.Progress()
 		if !until.IsZero() && (date.Equal(until) || date.Before(until)) {
+			monitor.StopAlert("Attendance reached the requested end date.")
 			return nil
 		}
 		if page+1 == maxPages {
 			fmt.Printf("Stopped at --max-pages=%d.\n", maxPages)
+			monitor.StopAlert(fmt.Sprintf("Attendance stopped at the %d-page limit.", maxPages))
 			return nil
 		}
 		previousDate = dateKey
@@ -202,7 +214,7 @@ func waitForNextDate(ctx context.Context, adb *adbClient, previous string) error
 	return fmt.Errorf("attendance date did not change after Previous from %s; check the app screen", previous)
 }
 
-func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attendanceCoordinates, output, dateKey, side string, point coordinate, stamp time.Time) error {
+func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attendanceCoordinates, output, dateKey, side string, point coordinate, stamp time.Time, downloadAttempts int) error {
 	base := dateKey + "_" + stamp.Format("1504") + "_" + side
 	if matches, err := filepath.Glob(filepath.Join(output, base+".*")); err == nil && len(matches) > 0 {
 		fmt.Printf("  %s: already saved; skipping\n", side)
@@ -215,19 +227,9 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attenda
 		return err
 	}
 	workErr := func() error {
-		before, err := adb.listPictures(ctx)
+		name, err := adb.downloadPicture(ctx, coords.download, downloadAttempts, 8*time.Second)
 		if err != nil {
 			return err
-		}
-		if err := adb.tap(ctx, coords.download); err != nil {
-			return err
-		}
-		name, err := adb.waitNewPicture(ctx, before, 8*time.Second)
-		if err != nil {
-			return err
-		}
-		if name == "" {
-			return fmt.Errorf("%s photo: no new file appeared on device", side)
 		}
 		staged, _, err := stagePhoto(ctx, adb, output, name)
 		if err != nil {

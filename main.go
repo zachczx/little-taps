@@ -36,12 +36,19 @@ func run(args []string) error {
 		profileName := fs.String("profile", "emulator", "coordinate profile: emulator or pixel8")
 		output := fs.String("output", "downloaded_photos", "output directory")
 		maxPages := fs.Int("max-pages", 100, "maximum attendance dates to visit")
+		downloadAttempts := fs.Int("download-attempts", 3, "download taps per photo before stopping (1-10)")
+		alertMode := fs.String("alert", "sound", "alert mode: sound, popup, terminal, or off")
+		stallAfter := fs.Duration("stall-after", time.Minute, "alert after no progress for this long (0 disables stall alert)")
 		until := fs.String("until", "", "stop after this date (YYYY-MM-DD)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		if fs.NArg() != 0 || *maxPages < 1 {
-			return errors.New("attendance accepts no positional arguments and requires --max-pages >= 1")
+		if fs.NArg() != 0 || *maxPages < 1 || *downloadAttempts < 1 || *downloadAttempts > 10 || *stallAfter < 0 {
+			return errors.New("attendance requires --max-pages >= 1, --download-attempts between 1 and 10, and --stall-after >= 0")
+		}
+		notify, err := newNotifier(*alertMode)
+		if err != nil {
+			return err
 		}
 		profile, err := attendanceProfile(*profileName)
 		if err != nil {
@@ -65,7 +72,7 @@ func run(args []string) error {
 		if err := adb.checkDevice(ctx); err != nil {
 			return err
 		}
-		return runAttendance(ctx, adb, profile, *output, *maxPages, untilDate)
+		return runAttendance(ctx, adb, profile, *output, *maxPages, *downloadAttempts, untilDate, notify, *stallAfter)
 	case "activity":
 		fs := flag.NewFlagSet("activity", flag.ContinueOnError)
 		serial := fs.String("serial", "emulator-5554", "ADB device serial")
@@ -73,11 +80,18 @@ func run(args []string) error {
 		output := fs.String("output", "downloaded_messages", "output directory")
 		start := fs.String("start", "11:00:00", "first photo time in Singapore (HH:MM:SS)")
 		maxPhotos := fs.Int("max-photos", 500, "maximum distinct photos to save")
+		downloadAttempts := fs.Int("download-attempts", 3, "download taps per photo before stopping (1-10)")
+		alertMode := fs.String("alert", "sound", "alert mode: sound, popup, terminal, or off")
+		stallAfter := fs.Duration("stall-after", time.Minute, "alert after no progress for this long (0 disables stall alert)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		if fs.NArg() != 1 || *maxPhotos < 1 {
-			return errors.New("usage: activity [flags] YYYY-MM-DD (requires --max-photos >= 1)")
+		if fs.NArg() != 1 || *maxPhotos < 1 || *downloadAttempts < 1 || *downloadAttempts > 10 || *stallAfter < 0 {
+			return errors.New("usage: activity [flags] YYYY-MM-DD (--max-photos >= 1, --download-attempts 1-10, --stall-after >= 0)")
+		}
+		notify, err := newNotifier(*alertMode)
+		if err != nil {
+			return err
 		}
 		startTime, err := parseActivityStart(fs.Arg(0), *start)
 		if err != nil {
@@ -94,7 +108,7 @@ func run(args []string) error {
 		if err := adb.checkDevice(ctx); err != nil {
 			return err
 		}
-		return runActivity(ctx, adb, *output, startTime, *maxPhotos)
+		return runActivity(ctx, adb, *output, startTime, *maxPhotos, *downloadAttempts, notify, *stallAfter)
 	case "retime":
 		fs := flag.NewFlagSet("retime", flag.ContinueOnError)
 		if err := fs.Parse(args[1:]); err != nil {
@@ -110,6 +124,21 @@ func run(args []string) error {
 			return err
 		}
 		return runRetime(ctx, fs.Arg(0))
+	case "alert-test":
+		fs := flag.NewFlagSet("alert-test", flag.ContinueOnError)
+		alertMode := fs.String("alert", "sound", "alert mode: sound, popup, terminal, or off")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 {
+			return errors.New("alert-test accepts no positional arguments")
+		}
+		notify, err := newNotifier(*alertMode)
+		if err != nil {
+			return err
+		}
+		notify.Alert("This is a test alert from the Small Wonder scraper.")
+		return nil
 	case "help", "-h", "--help":
 		usage()
 		return nil
@@ -161,8 +190,9 @@ func resolveADB(explicit string) (string, error) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper <attendance|activity|retime> [flags]")
-	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--profile emulator|pixel8] [--max-pages N] [--until YYYY-MM-DD]")
-	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--start HH:MM:SS] [--max-photos N] YYYY-MM-DD")
+	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper <attendance|activity|retime|alert-test> [flags]")
+	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--profile emulator|pixel8] [--max-pages N] [--until YYYY-MM-DD]")
+	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--start HH:MM:SS] [--max-photos N] YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")
+	fmt.Fprintln(os.Stderr, "  alert-test [--alert sound|popup|terminal|off]")
 }

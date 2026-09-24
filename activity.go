@@ -20,7 +20,7 @@ var activityCoordinates = struct {
 	swipeTo:   coordinate{300, 1600},
 }
 
-func runActivity(ctx context.Context, adb *adbClient, output string, start time.Time, maxPhotos int) error {
+func runActivity(ctx context.Context, adb *adbClient, output string, start time.Time, maxPhotos, downloadAttempts int, notify *notifier, stallAfter time.Duration) (runErr error) {
 	if err := os.MkdirAll(output, 0o700); err != nil {
 		return err
 	}
@@ -36,34 +36,22 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 	if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
 		return fmt.Errorf("read start confirmation: %w", err)
 	}
+	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
+	defer monitor.Close()
+	defer func() {
+		if runErr != nil && ctx.Err() == nil {
+			monitor.StopAlert("Activity stopped: " + runErr.Error())
+		}
+	}()
 
-	duplicates, failures := 0, 0
+	duplicates := 0
 	for saved < maxPhotos {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		before, err := adb.listPictures(ctx)
+		name, err := adb.downloadPicture(ctx, activityCoordinates.download, downloadAttempts, 8*time.Second)
 		if err != nil {
 			return err
-		}
-		if err := adb.tap(ctx, activityCoordinates.download); err != nil {
-			return err
-		}
-		name, err := adb.waitNewPicture(ctx, before, 8*time.Second)
-		if err != nil {
-			return err
-		}
-		if name == "" {
-			failures++
-			fmt.Printf("No new download (%d/3 failed attempts).\n", failures)
-			if failures >= 3 {
-				fmt.Printf("Stopped after %d saved photos.\n", saved)
-				return nil
-			}
-			if err := swipeActivity(ctx, adb); err != nil {
-				return err
-			}
-			continue
 		}
 		staged, pulledSize, err := stagePhoto(ctx, adb, output, name)
 		if err != nil {
@@ -85,13 +73,13 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 				fmt.Fprintln(os.Stderr, "Warning: could not remove duplicate device download:", err)
 			}
 			duplicates++
-			failures++
 			fmt.Printf("Duplicate photo (%d/2).\n", duplicates)
-			if duplicates >= 2 || failures >= 3 {
+			if duplicates >= 2 {
 				if err := adb.tap(ctx, activityCoordinates.close); err != nil {
 					return err
 				}
 				fmt.Printf("Stopped after %d saved photos.\n", saved)
+				monitor.StopAlert(fmt.Sprintf("Activity reached two duplicate photos and stopped after saving %d.", saved))
 				return nil
 			}
 			if err := swipeActivity(ctx, adb); err != nil {
@@ -112,7 +100,8 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		}
 		lastSaved = final
 		saved++
-		duplicates, failures = 0, 0
+		duplicates = 0
+		monitor.Progress()
 		fmt.Printf("Saved %d: %s\n", saved, final)
 		if saved < maxPhotos {
 			if err := swipeActivity(ctx, adb); err != nil {
@@ -121,6 +110,7 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		}
 	}
 	fmt.Printf("Stopped at --max-photos=%d.\n", maxPhotos)
+	monitor.StopAlert(fmt.Sprintf("Activity reached its %d-photo limit.", maxPhotos))
 	return nil
 }
 

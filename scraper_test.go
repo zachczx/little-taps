@@ -209,3 +209,96 @@ func TestRemovePictureRejectsChangedDeviceFile(t *testing.T) {
 		t.Fatalf("expected cleanup guard, got %v", err)
 	}
 }
+
+func TestDownloadPictureRetriesSamePhoto(t *testing.T) {
+	lists, taps := 0, 0
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] != "shell" {
+			t.Fatalf("unexpected ADB command: %v", args)
+		}
+		switch {
+		case strings.HasPrefix(args[1], "ls -1 -t -- "):
+			lists++
+			if lists == 4 {
+				return []byte("photo.jpg\n"), nil
+			}
+			return nil, nil
+		case strings.HasPrefix(args[1], "input tap "):
+			taps++
+			return nil, nil
+		default:
+			t.Fatalf("unexpected ADB shell command: %v", args)
+			return nil, nil
+		}
+	}}
+	name, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
+	if err != nil || name != "photo.jpg" || taps != 2 {
+		t.Fatalf("unexpected download retry result: %q, %d taps, %v", name, taps, err)
+	}
+}
+
+func TestDownloadPictureUsesLateFileWithoutSecondTap(t *testing.T) {
+	lists, taps := 0, 0
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] != "shell" {
+			t.Fatalf("unexpected ADB command: %v", args)
+		}
+		if strings.HasPrefix(args[1], "ls -1 -t -- ") {
+			lists++
+			if lists == 3 {
+				return []byte("late.jpg\n"), nil
+			}
+			return nil, nil
+		}
+		if strings.HasPrefix(args[1], "input tap ") {
+			taps++
+			return nil, nil
+		}
+		t.Fatalf("unexpected ADB shell command: %v", args)
+		return nil, nil
+	}}
+	name, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
+	if err != nil || name != "late.jpg" || taps != 1 {
+		t.Fatalf("unexpected late-file result: %q, %d taps, %v", name, taps, err)
+	}
+}
+
+func TestDownloadPictureStopsAfterAttempts(t *testing.T) {
+	taps := 0
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] != "shell" {
+			t.Fatalf("unexpected ADB command: %v", args)
+		}
+		if strings.HasPrefix(args[1], "input tap ") {
+			taps++
+		}
+		return nil, nil
+	}}
+	_, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
+	if err == nil || !strings.Contains(err.Error(), "after 2 download attempts") || taps != 2 {
+		t.Fatalf("expected bounded retry error after two taps, got %d taps and %v", taps, err)
+	}
+}
+
+func TestProgressMonitorAlertsOncePerStall(t *testing.T) {
+	var alerts []string
+	monitor := &progressMonitor{
+		lastProgress: time.Unix(0, 0),
+		after:        time.Minute,
+		notify:       func(message string) { alerts = append(alerts, message) },
+	}
+	monitor.check(time.Unix(61, 0))
+	monitor.check(time.Unix(120, 0))
+	if len(alerts) != 1 {
+		t.Fatalf("expected one stall alert, got %d", len(alerts))
+	}
+	monitor.Progress()
+	monitor.check(time.Now().Add(2 * time.Minute))
+	if len(alerts) != 2 {
+		t.Fatalf("expected another alert after progress and a new stall, got %d", len(alerts))
+	}
+	monitor.StopAlert("stopped")
+	if len(alerts) != 2 {
+		t.Fatal("stop should not repeat an active stall alert")
+	}
+}

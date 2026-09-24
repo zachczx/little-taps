@@ -28,7 +28,7 @@ Open the attendance grid in the app, then run:
 .\small-app-scraper.exe attendance --until 2025-12-01
 ```
 
-Attendance saves `YYYY-MM-DD_HHMM_left.jpg` and `YYYY-MM-DD_HHMM_right.jpg` in `downloaded_photos/`. It skips an existing filename, stops on a failed download or an unchanged date, and never moves past `--max-pages`. The `--until` date is inclusive.
+Attendance saves `YYYY-MM-DD_HHMM_left.jpg` and `YYYY-MM-DD_HHMM_right.jpg` in `downloaded_photos/`. It skips an existing filename, retries a missing download on the same photo, and stops after the configured attempts or an unchanged date. It never moves past `--max-pages`. The `--until` date is inclusive.
 
 Open the **first** activity photo, then run:
 
@@ -36,7 +36,11 @@ Open the **first** activity photo, then run:
 .\small-app-scraper.exe activity --serial emulator-5554 --max-photos 100 2025-12-19
 ```
 
-Press Enter at the prompt. Activity saves photos in `downloaded_messages/`, starting at 11:00:00 Singapore time and advancing one second per successfully saved distinct photo. Use `--start HH:MM:SS` to change the starting time. To resume, open the first **unsaved** photo; the CLI counts existing files for that date and continues the sequence. It rejects gaps or conflicting filenames so timestamps do not silently shift. The CLI stops after two consecutive duplicate downloads, three consecutive failed download attempts, or `--max-photos` total saved photos. Activity duplicate detection compares decoded pixels of consecutive JPEG, PNG or GIF files; other formats need a decoder before activity mode can reliably detect the end.
+Press Enter at the prompt. Activity saves photos in `downloaded_messages/`, starting at 11:00:00 Singapore time and advancing one second per successfully saved distinct photo. Use `--start HH:MM:SS` to change the starting time. To resume, open the first **unsaved** photo; the CLI counts existing files for that date and continues the sequence. It rejects gaps or conflicting filenames so timestamps do not silently shift. A missing download is retried on the same photo; after all attempts, the run stops without swiping past it. The CLI also stops after two consecutive duplicate downloads or `--max-photos` total saved photos. Set `--download-attempts` to change the default of three taps per photo. Activity duplicate detection compares decoded pixels of consecutive JPEG, PNG or GIF files; other formats need a decoder before activity mode can reliably detect the end.
+
+Both download commands alert when they stop or make no progress for one minute. The default alert prints a message and plays the Windows warning sound. Use `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. The alert after an exhausted retry still fires unless `--alert off` is set.
+
+Use `.\small-app-scraper.exe alert-test` to check the sound without connecting an emulator. Add `--alert popup` to try the optional desktop popup.
 
 To apply the original manual timestamp repair rule to a file or a directory's immediate files:
 

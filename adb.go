@@ -117,13 +117,48 @@ func (a *adbClient) waitNewPicture(ctx context.Context, before []string, wait ti
 				return name, nil
 			}
 		}
-		if time.Now().After(deadline) {
+		if !time.Now().Before(deadline) {
 			return "", nil
 		}
 		if err := sleep(ctx, 500*time.Millisecond); err != nil {
 			return "", err
 		}
 	}
+}
+
+// downloadPicture keeps the original directory snapshot across attempts so a
+// late file from an earlier tap is still recognized before another swipe.
+func (a *adbClient) downloadPicture(ctx context.Context, button coordinate, attempts int, wait time.Duration) (string, error) {
+	before, err := a.listPictures(ctx)
+	if err != nil {
+		return "", err
+	}
+	for attempt := 1; attempt <= attempts; attempt++ {
+		if err := a.tap(ctx, button); err != nil {
+			return "", err
+		}
+		name, err := a.waitNewPicture(ctx, before, wait)
+		if err != nil {
+			return "", err
+		}
+		if name != "" {
+			return name, nil
+		}
+		if attempt < attempts {
+			fmt.Printf("No new photo after download tap %d/%d; retrying this photo.\n", attempt, attempts)
+			if err := sleep(ctx, time.Second); err != nil {
+				return "", err
+			}
+			lateName, err := a.waitNewPicture(ctx, before, 0)
+			if err != nil {
+				return "", err
+			}
+			if lateName != "" {
+				return lateName, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("no new device photo after %d download attempts", attempts)
 }
 
 func (a *adbClient) pictureSize(ctx context.Context, name string) (int64, error) {
@@ -154,7 +189,7 @@ func (a *adbClient) waitStablePictureSize(ctx context.Context, name string, wait
 			return size, nil
 		}
 		previous = size
-		if time.Now().After(deadline) {
+		if !time.Now().Before(deadline) {
 			return 0, fmt.Errorf("device photo %q did not settle within %s", name, wait)
 		}
 		if err := sleep(ctx, 500*time.Millisecond); err != nil {
