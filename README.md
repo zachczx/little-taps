@@ -47,7 +47,8 @@ To apply the original manual timestamp repair rule to a file or a directory's im
 ## Operational notes
 
 - The app is controlled through recorded tap and swipe coordinates. If its layout or screen resolution changes, update the coordinate profiles before running.
-- ADB waits up to eight seconds for a newly downloaded filename to appear under the device's Pictures directory. Attendance leaves device downloads in place; activity removes only a new device download after the local file is saved, or after a duplicate is verified.
+- ADB waits up to eight seconds for a newly downloaded filename under the device's Pictures directory, then waits for its size to settle. It compares device and local sizes after the pull. Attendance leaves device downloads in place; activity checks the device size again before removing a verified download.
+- Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Metadata must succeed before the file is moved to its final name. Existing final names are not overwritten.
 - The output folders and local UI dumps are ignored by this nested Git repository. Do not add personal photos or UI captures to Git.
 - Run `go test ./...` for local logic checks. A real device run is still needed to verify navigation and download timing.

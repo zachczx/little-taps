@@ -65,13 +65,15 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 			}
 			continue
 		}
-		staged, err := stagePhoto(ctx, adb, output, name)
+		staged, pulledSize, err := stagePhoto(ctx, adb, output, name)
 		if err != nil {
 			return err
 		}
 		duplicate := false
 		if lastSaved != "" {
 			duplicate, err = samePixels(lastSaved, staged)
+		} else {
+			_, err = decodeImage(staged)
 		}
 		if err != nil {
 			os.Remove(staged)
@@ -79,7 +81,7 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		}
 		if duplicate {
 			os.Remove(staged)
-			if err := adb.removePicture(ctx, name); err != nil {
+			if err := adb.removePicture(ctx, name, pulledSize); err != nil {
 				fmt.Fprintln(os.Stderr, "Warning: could not remove duplicate device download:", err)
 			}
 			duplicates++
@@ -105,7 +107,7 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 			os.Remove(staged)
 			return err
 		}
-		if err := adb.removePicture(ctx, name); err != nil {
+		if err := adb.removePicture(ctx, name, pulledSize); err != nil {
 			fmt.Fprintln(os.Stderr, "Warning: saved photo, but could not remove device download:", err)
 		}
 		lastSaved = final

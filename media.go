@@ -58,28 +58,32 @@ func attendanceTimestamp(date time.Time, rawClock string) (time.Time, bool, erro
 	return time.Date(date.Year(), date.Month(), date.Day(), hours, minutes, 0, 0, date.Location()), true, nil
 }
 
-func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) (string, error) {
+func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) (string, int64, error) {
 	ext := filepath.Ext(remoteName)
 	if ext == "" || strings.ContainsAny(ext, `/\`) {
-		return "", fmt.Errorf("download has no safe extension: %q", remoteName)
+		return "", 0, fmt.Errorf("download has no safe extension: %q", remoteName)
 	}
 	if err := os.MkdirAll(output, 0o700); err != nil {
-		return "", err
+		return "", 0, err
+	}
+	expectedSize, err := adb.waitStablePictureSize(ctx, remoteName, 8*time.Second)
+	if err != nil {
+		return "", 0, err
 	}
 	file, err := os.CreateTemp(output, ".download-*.part"+ext)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	staged := file.Name()
 	if err := file.Close(); err != nil {
 		os.Remove(staged)
-		return "", err
+		return "", 0, err
 	}
-	if err := adb.pull(ctx, remoteName, staged); err != nil {
+	if err := adb.pull(ctx, remoteName, staged, expectedSize); err != nil {
 		os.Remove(staged)
-		return "", err
+		return "", 0, err
 	}
-	return staged, nil
+	return staged, expectedSize, nil
 }
 
 func finalizePhoto(ctx context.Context, staged, final string, timestamp time.Time) error {

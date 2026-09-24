@@ -229,7 +229,7 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attenda
 		if name == "" {
 			return fmt.Errorf("%s photo: no new file appeared on device", side)
 		}
-		staged, err := stagePhoto(ctx, adb, output, name)
+		staged, _, err := stagePhoto(ctx, adb, output, name)
 		if err != nil {
 			return err
 		}

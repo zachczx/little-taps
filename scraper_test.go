@@ -163,3 +163,49 @@ func TestWriteMetadataWithExifTool(t *testing.T) {
 		t.Fatalf("file modified at %v, expected %v", info.ModTime(), stamp)
 	}
 }
+
+func TestStagePhotoRejectsChangedDeviceFile(t *testing.T) {
+	dir := t.TempDir()
+	sizes := []string{"4\n", "4\n", "5\n"}
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		switch args[0] {
+		case "shell":
+			if len(sizes) == 0 {
+				t.Fatal("unexpected extra size check")
+			}
+			result := sizes[0]
+			sizes = sizes[1:]
+			return []byte(result), nil
+		case "pull":
+			if err := os.WriteFile(args[2], []byte("data"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return nil, nil
+		default:
+			t.Fatalf("unexpected ADB command: %v", args)
+			return nil, nil
+		}
+	}}
+	if _, _, err := stagePhoto(context.Background(), adb, dir, "photo.jpg"); err == nil || !strings.Contains(err.Error(), "changed during pull") {
+		t.Fatalf("expected changed-device-file error, got %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("partial local file was left behind: %v", entries)
+	}
+}
+
+func TestRemovePictureRejectsChangedDeviceFile(t *testing.T) {
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] != "shell" || !strings.HasPrefix(args[1], "wc -c < ") {
+			t.Fatalf("cleanup attempted unexpected command: %v", args)
+		}
+		return []byte("5\n"), nil
+	}}
+	if err := adb.removePicture(context.Background(), "photo.jpg", 4); err == nil || !strings.Contains(err.Error(), "changed before cleanup") {
+		t.Fatalf("expected cleanup guard, got %v", err)
+	}
+}

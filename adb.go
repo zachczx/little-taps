@@ -6,15 +6,18 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const picturesDir = "/storage/emulated/0/Pictures"
+const uiDumpPath = "/data/local/tmp/small-app-scraper-ui.xml"
 
 type adbClient struct {
 	serial  string
 	timeout time.Duration
+	runFn   func(context.Context, ...string) ([]byte, error)
 }
 
 func newADB(serial string) *adbClient {
@@ -22,6 +25,9 @@ func newADB(serial string) *adbClient {
 }
 
 func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
+	if a.runFn != nil {
+		return a.runFn(ctx, args...)
+	}
 	callCtx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	fullArgs := append([]string{"-s", a.serial}, args...)
@@ -66,10 +72,14 @@ func (a *adbClient) swipe(ctx context.Context, from, to coordinate, duration tim
 }
 
 func (a *adbClient) dumpUI(ctx context.Context) ([]byte, error) {
-	if _, err := a.shell(ctx, "uiautomator dump /data/local/tmp/small-app-scraper-ui.xml"); err != nil {
+	// Remove the previous dump so a failed UI capture cannot be read as current state.
+	if _, err := a.shell(ctx, "rm -f "+shellQuote(uiDumpPath)); err != nil {
 		return nil, err
 	}
-	return a.run(ctx, "exec-out", "cat", "/data/local/tmp/small-app-scraper-ui.xml")
+	if _, err := a.shell(ctx, "uiautomator dump "+shellQuote(uiDumpPath)); err != nil {
+		return nil, err
+	}
+	return a.run(ctx, "exec-out", "cat", uiDumpPath)
 }
 
 func (a *adbClient) listPictures(ctx context.Context) ([]string, error) {
@@ -79,7 +89,7 @@ func (a *adbClient) listPictures(ctx context.Context) ([]string, error) {
 	}
 	var files []string
 	for _, line := range strings.Split(strings.ReplaceAll(string(output), "\r\n", "\n"), "\n") {
-		name := strings.TrimSpace(line)
+		name := line
 		if name != "" && name != "." && name != ".." {
 			files = append(files, name)
 		}
@@ -115,7 +125,44 @@ func (a *adbClient) waitNewPicture(ctx context.Context, before []string, wait ti
 	}
 }
 
-func (a *adbClient) pull(ctx context.Context, name, local string) error {
+func (a *adbClient) pictureSize(ctx context.Context, name string) (int64, error) {
+	if path.Base(name) != name {
+		return 0, fmt.Errorf("unsafe downloaded filename %q", name)
+	}
+	remote := path.Join(picturesDir, name)
+	output, err := a.shell(ctx, "wc -c < "+shellQuote(remote))
+	if err != nil {
+		return 0, err
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(string(output)), 10, 64)
+	if err != nil || size < 0 {
+		return 0, fmt.Errorf("invalid device file size for %q: %q", name, strings.TrimSpace(string(output)))
+	}
+	return size, nil
+}
+
+func (a *adbClient) waitStablePictureSize(ctx context.Context, name string, wait time.Duration) (int64, error) {
+	deadline := time.Now().Add(wait)
+	var previous int64
+	for {
+		size, err := a.pictureSize(ctx, name)
+		if err != nil {
+			return 0, err
+		}
+		if size > 0 && size == previous {
+			return size, nil
+		}
+		previous = size
+		if time.Now().After(deadline) {
+			return 0, fmt.Errorf("device photo %q did not settle within %s", name, wait)
+		}
+		if err := sleep(ctx, 500*time.Millisecond); err != nil {
+			return 0, err
+		}
+	}
+}
+
+func (a *adbClient) pull(ctx context.Context, name, local string, expectedSize int64) error {
 	remote := path.Join(picturesDir, name)
 	if _, err := a.run(ctx, "pull", remote, local); err != nil {
 		return err
@@ -124,17 +171,31 @@ func (a *adbClient) pull(ctx context.Context, name, local string) error {
 	if err != nil {
 		return fmt.Errorf("check pulled photo: %w", err)
 	}
-	if info.Size() == 0 {
-		return fmt.Errorf("pulled photo is empty: %s", name)
+	if info.Size() != expectedSize {
+		return fmt.Errorf("pulled photo %q has %d bytes; device had %d bytes", name, info.Size(), expectedSize)
+	}
+	deviceSize, err := a.pictureSize(ctx, name)
+	if err != nil {
+		return err
+	}
+	if deviceSize != expectedSize {
+		return fmt.Errorf("device photo %q changed during pull (%d to %d bytes)", name, expectedSize, deviceSize)
 	}
 	return nil
 }
 
-func (a *adbClient) removePicture(ctx context.Context, name string) error {
+func (a *adbClient) removePicture(ctx context.Context, name string, expectedSize int64) error {
 	if path.Base(name) != name {
 		return fmt.Errorf("unsafe downloaded filename %q", name)
 	}
-	_, err := a.shell(ctx, "rm -- "+shellQuote(path.Join(picturesDir, name)))
+	size, err := a.pictureSize(ctx, name)
+	if err != nil {
+		return err
+	}
+	if size != expectedSize {
+		return fmt.Errorf("device photo %q changed before cleanup (%d to %d bytes)", name, expectedSize, size)
+	}
+	_, err = a.shell(ctx, "rm -- "+shellQuote(path.Join(picturesDir, name)))
 	return err
 }
 
