@@ -5,10 +5,10 @@ A small Windows CLI for saving attendance and activity photos from the Small Won
 ## Requirements
 
 - Go 1.22 or newer to build
-- Android platform-tools (`adb`) and ExifTool on `PATH`
+- Android platform-tools (`adb`) and ExifTool. ExifTool must be on `PATH`.
 - An emulator or device logged into the app
 
-The built executable still needs ADB and ExifTool at runtime. The default serial and coordinates target the emulated Pixel 8 Pro used by the original scripts. Check `adb devices` before running. Use `--serial` for another device. Attendance also has a `--profile pixel8` coordinate set from the original script. Activity coordinates have only been recorded for the emulator.
+The built executable still needs ADB and ExifTool at runtime. It finds ADB on `PATH`, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or in the usual Windows Android SDK location. Use `--adb PATH` for another installation. The default serial and coordinates target the emulated Pixel 8 Pro used by the original scripts. Check connected devices before running and use `--serial` for another device. Attendance also has a `--profile pixel8` coordinate set from the original script. Activity coordinates have only been recorded for the emulator.
 
 ## Build and use
 
@@ -16,8 +16,10 @@ From this directory:
 
 ```powershell
 go build -o small-app-scraper.exe .
-adb devices
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
 ```
+
+If ADB is already on `PATH`, `adb devices` works as well.
 
 Open the attendance grid in the app, then run:
 

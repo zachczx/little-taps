@@ -15,13 +15,14 @@ const picturesDir = "/storage/emulated/0/Pictures"
 const uiDumpPath = "/data/local/tmp/small-app-scraper-ui.xml"
 
 type adbClient struct {
-	serial  string
-	timeout time.Duration
-	runFn   func(context.Context, ...string) ([]byte, error)
+	serial     string
+	executable string
+	timeout    time.Duration
+	runFn      func(context.Context, ...string) ([]byte, error)
 }
 
-func newADB(serial string) *adbClient {
-	return &adbClient{serial: serial, timeout: 30 * time.Second}
+func newADB(serial, executable string) *adbClient {
+	return &adbClient{serial: serial, executable: executable, timeout: 30 * time.Second}
 }
 
 func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
@@ -31,7 +32,7 @@ func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
 	callCtx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	fullArgs := append([]string{"-s", a.serial}, args...)
-	output, err := exec.CommandContext(callCtx, "adb", fullArgs...).CombinedOutput()
+	output, err := exec.CommandContext(callCtx, a.executable, fullArgs...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("adb %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
 	}

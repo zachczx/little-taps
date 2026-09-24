@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"time"
 )
@@ -31,6 +32,7 @@ func run(args []string) error {
 	case "attendance":
 		fs := flag.NewFlagSet("attendance", flag.ContinueOnError)
 		serial := fs.String("serial", "emulator-5554", "ADB device serial")
+		adbPath := fs.String("adb", "", "path to adb executable (auto-detected if omitted)")
 		profileName := fs.String("profile", "emulator", "coordinate profile: emulator or pixel8")
 		output := fs.String("output", "downloaded_photos", "output directory")
 		maxPages := fs.Int("max-pages", 100, "maximum attendance dates to visit")
@@ -52,10 +54,14 @@ func run(args []string) error {
 				return fmt.Errorf("invalid --until date: %w", err)
 			}
 		}
-		if err := requireTools("adb", "exiftool"); err != nil {
+		executable, err := resolveADB(*adbPath)
+		if err != nil {
 			return err
 		}
-		adb := newADB(*serial)
+		if err := requireTools("exiftool"); err != nil {
+			return err
+		}
+		adb := newADB(*serial, executable)
 		if err := adb.checkDevice(ctx); err != nil {
 			return err
 		}
@@ -63,6 +69,7 @@ func run(args []string) error {
 	case "activity":
 		fs := flag.NewFlagSet("activity", flag.ContinueOnError)
 		serial := fs.String("serial", "emulator-5554", "ADB device serial")
+		adbPath := fs.String("adb", "", "path to adb executable (auto-detected if omitted)")
 		output := fs.String("output", "downloaded_messages", "output directory")
 		start := fs.String("start", "11:00:00", "first photo time in Singapore (HH:MM:SS)")
 		maxPhotos := fs.Int("max-photos", 500, "maximum distinct photos to save")
@@ -76,10 +83,14 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := requireTools("adb", "exiftool"); err != nil {
+		executable, err := resolveADB(*adbPath)
+		if err != nil {
 			return err
 		}
-		adb := newADB(*serial)
+		if err := requireTools("exiftool"); err != nil {
+			return err
+		}
+		adb := newADB(*serial, executable)
 		if err := adb.checkDevice(ctx); err != nil {
 			return err
 		}
@@ -117,9 +128,41 @@ func requireTools(names ...string) error {
 	return nil
 }
 
+func resolveADB(explicit string) (string, error) {
+	if explicit != "" {
+		resolved, err := exec.LookPath(explicit)
+		if err != nil {
+			return "", fmt.Errorf("--adb %q: %w", explicit, err)
+		}
+		return resolved, nil
+	}
+	if resolved, err := exec.LookPath("adb"); err == nil {
+		return resolved, nil
+	}
+	name := "adb"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	var candidates []string
+	for _, root := range []string{os.Getenv("ANDROID_HOME"), os.Getenv("ANDROID_SDK_ROOT")} {
+		if root != "" {
+			candidates = append(candidates, filepath.Join(root, "platform-tools", name))
+		}
+	}
+	if localAppData := os.Getenv("LOCALAPPDATA"); localAppData != "" {
+		candidates = append(candidates, filepath.Join(localAppData, "Android", "Sdk", "platform-tools", name))
+	}
+	for _, candidate := range candidates {
+		if resolved, err := exec.LookPath(candidate); err == nil {
+			return resolved, nil
+		}
+	}
+	return "", errors.New("adb not found on PATH or in the Android SDK; use --adb PATH")
+}
+
 func usage() {
 	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper <attendance|activity|retime> [flags]")
-	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--profile emulator|pixel8] [--max-pages N] [--until YYYY-MM-DD]")
-	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--start HH:MM:SS] [--max-photos N] YYYY-MM-DD")
+	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--profile emulator|pixel8] [--max-pages N] [--until YYYY-MM-DD]")
+	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--start HH:MM:SS] [--max-photos N] YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")
 }
