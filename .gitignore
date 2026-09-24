@@ -1,0 +1,9 @@
+/downloaded_photos/
+/downloaded_messages/
+/.tmp/
+/small-app-scraper.exe
+/small-app-scraper
+*.test.exe
+*.part-*
+*.apk
+ui*.xml

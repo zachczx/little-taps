@@ -1,0 +1,170 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var activityCoordinates = struct {
+	download, close, swipeFrom, swipeTo coordinate
+}{
+	download:  coordinate{1263, 2810},
+	close:     coordinate{112, 253},
+	swipeFrom: coordinate{1000, 1600},
+	swipeTo:   coordinate{300, 1600},
+}
+
+func runActivity(ctx context.Context, adb *adbClient, output string, start time.Time, maxPhotos int) error {
+	if err := os.MkdirAll(output, 0o700); err != nil {
+		return err
+	}
+	saved, lastSaved, err := findActivityResume(output, start)
+	if err != nil {
+		return err
+	}
+	if saved >= maxPhotos {
+		fmt.Printf("Already have %d photos, meeting --max-photos=%d.\n", saved, maxPhotos)
+		return nil
+	}
+	fmt.Printf("Open activity photo #%d (the first unsaved photo), then press Enter to start.\n", saved+1)
+	if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+		return fmt.Errorf("read start confirmation: %w", err)
+	}
+
+	duplicates, failures := 0, 0
+	for saved < maxPhotos {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		before, err := adb.listPictures(ctx)
+		if err != nil {
+			return err
+		}
+		if err := adb.tap(ctx, activityCoordinates.download); err != nil {
+			return err
+		}
+		name, err := adb.waitNewPicture(ctx, before, 8*time.Second)
+		if err != nil {
+			return err
+		}
+		if name == "" {
+			failures++
+			fmt.Printf("No new download (%d/3 failed attempts).\n", failures)
+			if failures >= 3 {
+				fmt.Printf("Stopped after %d saved photos.\n", saved)
+				return nil
+			}
+			if err := swipeActivity(ctx, adb); err != nil {
+				return err
+			}
+			continue
+		}
+		staged, err := stagePhoto(ctx, adb, output, name)
+		if err != nil {
+			return err
+		}
+		duplicate := false
+		if lastSaved != "" {
+			duplicate, err = samePixels(lastSaved, staged)
+		}
+		if err != nil {
+			os.Remove(staged)
+			return err
+		}
+		if duplicate {
+			os.Remove(staged)
+			if err := adb.removePicture(ctx, name); err != nil {
+				fmt.Fprintln(os.Stderr, "Warning: could not remove duplicate device download:", err)
+			}
+			duplicates++
+			failures++
+			fmt.Printf("Duplicate photo (%d/2).\n", duplicates)
+			if duplicates >= 2 || failures >= 3 {
+				if err := adb.tap(ctx, activityCoordinates.close); err != nil {
+					return err
+				}
+				fmt.Printf("Stopped after %d saved photos.\n", saved)
+				return nil
+			}
+			if err := swipeActivity(ctx, adb); err != nil {
+				return err
+			}
+			continue
+		}
+		stamp := start.Add(time.Duration(saved) * time.Second)
+		ext := strings.ToLower(filepath.Ext(name))
+		filename := fmt.Sprintf("%s_%s_%03d%s", start.Format("2006-01-02"), stamp.Format("150405"), saved, ext)
+		final := filepath.Join(output, filename)
+		if err := finalizePhoto(ctx, staged, final, stamp); err != nil {
+			os.Remove(staged)
+			return err
+		}
+		if err := adb.removePicture(ctx, name); err != nil {
+			fmt.Fprintln(os.Stderr, "Warning: saved photo, but could not remove device download:", err)
+		}
+		lastSaved = final
+		saved++
+		duplicates, failures = 0, 0
+		fmt.Printf("Saved %d: %s\n", saved, final)
+		if saved < maxPhotos {
+			if err := swipeActivity(ctx, adb); err != nil {
+				return err
+			}
+		}
+	}
+	fmt.Printf("Stopped at --max-photos=%d.\n", maxPhotos)
+	return nil
+}
+
+func findActivityResume(output string, start time.Time) (int, string, error) {
+	entries, err := os.ReadDir(output)
+	if err != nil {
+		return 0, "", err
+	}
+	date := start.Format("2006-01-02")
+	files := make(map[int]string)
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, date+"_") {
+			continue
+		}
+		ext := filepath.Ext(name)
+		parts := strings.Split(strings.TrimSuffix(name, ext), "_")
+		if len(parts) != 3 {
+			return 0, "", fmt.Errorf("unexpected activity filename %q; use a separate output directory", name)
+		}
+		index, err := strconv.Atoi(parts[2])
+		if err != nil || index < 0 {
+			return 0, "", fmt.Errorf("invalid activity sequence in %q", name)
+		}
+		if parts[1] != start.Add(time.Duration(index)*time.Second).Format("150405") {
+			return 0, "", fmt.Errorf("activity filename %q does not match the requested start time", name)
+		}
+		if _, exists := files[index]; exists {
+			return 0, "", fmt.Errorf("duplicate activity sequence %d for %s", index, date)
+		}
+		files[index] = filepath.Join(output, name)
+	}
+	for index := 0; index < len(files); index++ {
+		if _, exists := files[index]; !exists {
+			return 0, "", fmt.Errorf("activity sequence for %s has a gap at %d; use a separate output directory", date, index)
+		}
+	}
+	if len(files) == 0 {
+		return 0, "", nil
+	}
+	return len(files), files[len(files)-1], nil
+}
+
+func swipeActivity(ctx context.Context, adb *adbClient) error {
+	if err := adb.swipe(ctx, activityCoordinates.swipeFrom, activityCoordinates.swipeTo, 400*time.Millisecond); err != nil {
+		return err
+	}
+	return sleep(ctx, 3*time.Second)
+}

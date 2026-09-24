@@ -1,0 +1,53 @@
+# Small Wonder photo scraper (Go)
+
+A small Windows CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. It uses ADB to operate the app and ExifTool to write image and file timestamps. It does not need Python.
+
+## Requirements
+
+- Go 1.22 or newer to build
+- Android platform-tools (`adb`) and ExifTool on `PATH`
+- An emulator or device logged into the app
+
+The built executable still needs ADB and ExifTool at runtime. The default serial and coordinates target the emulated Pixel 8 Pro used by the original scripts. Check `adb devices` before running. Use `--serial` for another device. Attendance also has a `--profile pixel8` coordinate set from the original script. Activity coordinates have only been recorded for the emulator.
+
+## Build and use
+
+From this directory:
+
+```powershell
+go build -o small-app-scraper.exe .
+adb devices
+```
+
+Open the attendance grid in the app, then run:
+
+```powershell
+.\small-app-scraper.exe attendance --serial emulator-5554 --max-pages 30
+.\small-app-scraper.exe attendance --until 2025-12-01
+```
+
+Attendance saves `YYYY-MM-DD_HHMM_left.jpg` and `YYYY-MM-DD_HHMM_right.jpg` in `downloaded_photos/`. It skips an existing filename, stops on a failed download or an unchanged date, and never moves past `--max-pages`. The `--until` date is inclusive.
+
+Open the **first** activity photo, then run:
+
+```powershell
+.\small-app-scraper.exe activity --serial emulator-5554 --max-photos 100 2025-12-19
+```
+
+Press Enter at the prompt. Activity saves photos in `downloaded_messages/`, starting at 11:00:00 Singapore time and advancing one second per successfully saved distinct photo. Use `--start HH:MM:SS` to change the starting time. To resume, open the first **unsaved** photo; the CLI counts existing files for that date and continues the sequence. It rejects gaps or conflicting filenames so timestamps do not silently shift. The CLI stops after two consecutive duplicate downloads, three consecutive failed download attempts, or `--max-photos` total saved photos. Activity duplicate detection compares decoded pixels of consecutive JPEG, PNG or GIF files; other formats need a decoder before activity mode can reliably detect the end.
+
+To apply the original manual timestamp repair rule to a file or a directory's immediate files:
+
+```powershell
+.\small-app-scraper.exe retime .\downloaded_photos
+```
+
+`retime` looks for `YYYY-MM-DD` at the start and `left` or `right` in the filename. It assigns 08:30 or 17:00 Singapore time, respectively. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Filesystem creation time repair requires Windows.
+
+## Operational notes
+
+- The app is controlled through recorded tap and swipe coordinates. If its layout or screen resolution changes, update the coordinate profiles before running.
+- ADB waits up to eight seconds for a newly downloaded filename to appear under the device's Pictures directory. Attendance leaves device downloads in place; activity removes only a new device download after the local file is saved, or after a duplicate is verified.
+- Files are first pulled into a temporary file in the output directory. Metadata must succeed before the file is moved to its final name. Existing final names are not overwritten.
+- The output folders and local UI dumps are ignored by this nested Git repository. Do not add personal photos or UI captures to Git.
+- Run `go test ./...` for local logic checks. A real device run is still needed to verify navigation and download timing.

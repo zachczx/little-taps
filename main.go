@@ -1,0 +1,125 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"time"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		usage()
+		return errors.New("choose a command")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	switch args[0] {
+	case "attendance":
+		fs := flag.NewFlagSet("attendance", flag.ContinueOnError)
+		serial := fs.String("serial", "emulator-5554", "ADB device serial")
+		profileName := fs.String("profile", "emulator", "coordinate profile: emulator or pixel8")
+		output := fs.String("output", "downloaded_photos", "output directory")
+		maxPages := fs.Int("max-pages", 100, "maximum attendance dates to visit")
+		until := fs.String("until", "", "stop after this date (YYYY-MM-DD)")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 || *maxPages < 1 {
+			return errors.New("attendance accepts no positional arguments and requires --max-pages >= 1")
+		}
+		profile, err := attendanceProfile(*profileName)
+		if err != nil {
+			return err
+		}
+		var untilDate time.Time
+		if *until != "" {
+			untilDate, err = time.Parse("2006-01-02", *until)
+			if err != nil {
+				return fmt.Errorf("invalid --until date: %w", err)
+			}
+		}
+		if err := requireTools("adb", "exiftool"); err != nil {
+			return err
+		}
+		adb := newADB(*serial)
+		if err := adb.checkDevice(ctx); err != nil {
+			return err
+		}
+		return runAttendance(ctx, adb, profile, *output, *maxPages, untilDate)
+	case "activity":
+		fs := flag.NewFlagSet("activity", flag.ContinueOnError)
+		serial := fs.String("serial", "emulator-5554", "ADB device serial")
+		output := fs.String("output", "downloaded_messages", "output directory")
+		start := fs.String("start", "11:00:00", "first photo time in Singapore (HH:MM:SS)")
+		maxPhotos := fs.Int("max-photos", 500, "maximum distinct photos to save")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 || *maxPhotos < 1 {
+			return errors.New("usage: activity [flags] YYYY-MM-DD (requires --max-photos >= 1)")
+		}
+		startTime, err := parseActivityStart(fs.Arg(0), *start)
+		if err != nil {
+			return err
+		}
+		if err := requireTools("adb", "exiftool"); err != nil {
+			return err
+		}
+		adb := newADB(*serial)
+		if err := adb.checkDevice(ctx); err != nil {
+			return err
+		}
+		return runActivity(ctx, adb, *output, startTime, *maxPhotos)
+	case "retime":
+		fs := flag.NewFlagSet("retime", flag.ContinueOnError)
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 {
+			return errors.New("usage: retime FILE_OR_DIRECTORY")
+		}
+		if runtime.GOOS != "windows" {
+			return errors.New("retime requires Windows to set creation, access and modification times")
+		}
+		if err := requireTools("exiftool"); err != nil {
+			return err
+		}
+		return runRetime(ctx, fs.Arg(0))
+	case "help", "-h", "--help":
+		usage()
+		return nil
+	default:
+		usage()
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
+
+func requireTools(names ...string) error {
+	for _, name := range names {
+		if _, err := exec.LookPath(name); err != nil {
+			return fmt.Errorf("%s is required on PATH: %w", name, err)
+		}
+	}
+	return nil
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper <attendance|activity|retime> [flags]")
+	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--profile emulator|pixel8] [--max-pages N] [--until YYYY-MM-DD]")
+	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--start HH:MM:SS] [--max-photos N] YYYY-MM-DD")
+	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")
+}
