@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -20,7 +19,7 @@ var activityCoordinates = struct {
 	swipeTo:   coordinate{300, 1600},
 }
 
-func runActivity(ctx context.Context, adb *adbClient, output string, start time.Time, maxPhotos, downloadAttempts int, notify *notifier, stallAfter time.Duration, waitForEnter bool) (runErr error) {
+func runActivity(ctx context.Context, adb *adbClient, output string, start time.Time, maxPhotos, downloadAttempts int, notify *notifier, stallAfter time.Duration, confirmStart func(context.Context, int) error) (runErr error) {
 	if err := os.MkdirAll(output, 0o700); err != nil {
 		return err
 	}
@@ -29,13 +28,12 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		return err
 	}
 	if saved >= maxPhotos {
-		fmt.Printf("Already have %d photos, meeting --max-photos=%d.\n", saved, maxPhotos)
+		adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Already have %d photos, meeting the %d-photo limit", saved, maxPhotos), Saved: saved})
 		return nil
 	}
-	if waitForEnter {
-		fmt.Printf("Open activity photo #%d (the first unsaved photo), then press Enter to start.\n", saved+1)
-		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
-			return fmt.Errorf("read start confirmation: %w", err)
+	if confirmStart != nil {
+		if err := confirmStart(ctx, saved+1); err != nil {
+			return err
 		}
 	}
 	adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Starting at photo %d", saved+1), Current: start.Format("2006-01-02"), Saved: saved})
@@ -73,16 +71,15 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		if duplicate {
 			os.Remove(staged)
 			if err := adb.removePicture(ctx, name, pulledSize); err != nil {
-				fmt.Fprintln(os.Stderr, "Warning: could not remove duplicate device download:", err)
+				adb.emit(runEvent{Kind: "warning", Message: "Could not remove duplicate device download: " + err.Error()})
 			}
 			duplicates++
-			fmt.Printf("Duplicate photo (%d/2).\n", duplicates)
 			adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Duplicate photo (%d/2)", duplicates), Saved: saved})
 			if duplicates >= 2 {
 				if err := adb.tap(ctx, activityCoordinates.close); err != nil {
 					return err
 				}
-				fmt.Printf("Stopped after %d saved photos.\n", saved)
+				adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Stopped after %d saved photos", saved), Saved: saved})
 				monitor.StopAlert(fmt.Sprintf("Activity reached two duplicate photos and stopped after saving %d.", saved))
 				return nil
 			}
@@ -100,13 +97,12 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 			return err
 		}
 		if err := adb.removePicture(ctx, name, pulledSize); err != nil {
-			fmt.Fprintln(os.Stderr, "Warning: saved photo, but could not remove device download:", err)
+			adb.emit(runEvent{Kind: "warning", Message: "Saved photo, but could not remove device download: " + err.Error(), File: final})
 		}
 		lastSaved = final
 		saved++
 		duplicates = 0
 		monitor.Progress()
-		fmt.Printf("Saved %d: %s\n", saved, final)
 		adb.emit(runEvent{Kind: "saved", Message: fmt.Sprintf("Saved activity photo %d", saved), Current: start.Format("2006-01-02"), Saved: saved, File: final})
 		if saved < maxPhotos {
 			if err := swipeActivity(ctx, adb); err != nil {
@@ -114,7 +110,7 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 			}
 		}
 	}
-	fmt.Printf("Stopped at --max-photos=%d.\n", maxPhotos)
+	adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Stopped at the %d-photo limit", maxPhotos), Saved: saved})
 	monitor.StopAlert(fmt.Sprintf("Activity reached its %d-photo limit.", maxPhotos))
 	return nil
 }

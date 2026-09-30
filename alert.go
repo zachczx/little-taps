@@ -14,13 +14,20 @@ type notifier struct {
 	report func(string)
 }
 
-func newNotifier(mode string) (*notifier, error) {
+func validateAlertMode(mode string) error {
 	switch mode {
 	case "sound", "popup", "terminal", "off":
-		return &notifier{mode: mode}, nil
+		return nil
 	default:
-		return nil, fmt.Errorf("invalid --alert %q: use sound, popup, terminal, or off", mode)
+		return fmt.Errorf("invalid --alert %q: use sound, popup, terminal, or off", mode)
 	}
+}
+
+func newNotifier(mode string) (*notifier, error) {
+	if err := validateAlertMode(mode); err != nil {
+		return nil, err
+	}
+	return &notifier{mode: mode}, nil
 }
 
 func (n *notifier) Alert(message string) {
@@ -29,9 +36,10 @@ func (n *notifier) Alert(message string) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	fmt.Fprintln(os.Stderr, "\nALERT:", message)
 	if n.report != nil {
 		n.report(message)
+	} else {
+		fmt.Fprintln(os.Stderr, "\nALERT:", message)
 	}
 	switch n.mode {
 	case "sound":

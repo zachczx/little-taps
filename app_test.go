@@ -2,7 +2,13 @@
 
 package main
 
-import "testing"
+import (
+	"context"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+)
 
 func TestParseDevices(t *testing.T) {
 	devices := parseDevices("List of devices attached\n" +
@@ -20,28 +26,176 @@ func TestValidateScrapeRequest(t *testing.T) {
 		Date: "2025-12-19", StartTime: "11:00:00", MaxItems: 10,
 		DownloadAttempts: 3, StallMinutes: 1, Alert: "sound",
 	}
-	if err := validateScrapeRequest(valid); err != nil {
+	if _, err := valid.prepare(); err != nil {
 		t.Fatalf("valid activity request: %v", err)
 	}
 	invalid := valid
 	invalid.DownloadAttempts = 11
-	if err := validateScrapeRequest(invalid); err == nil {
+	if _, err := invalid.prepare(); err == nil {
 		t.Fatal("unbounded download attempts must fail")
 	}
 	invalid = valid
 	invalid.Date = ""
-	if err := validateScrapeRequest(invalid); err == nil {
+	if _, err := invalid.prepare(); err == nil {
 		t.Fatal("activity without a date must fail")
 	}
 	attendance := valid
 	attendance.Mode = "attendance"
 	attendance.Profile = "emulator"
 	attendance.Until = "2025-12-01"
-	if err := validateScrapeRequest(attendance); err != nil {
+	if _, err := attendance.prepare(); err != nil {
 		t.Fatalf("valid attendance request: %v", err)
 	}
 	attendance.Profile = "unknown"
-	if err := validateScrapeRequest(attendance); err == nil {
+	if _, err := attendance.prepare(); err == nil {
 		t.Fatal("unknown coordinate profile must fail")
+	}
+}
+
+func TestCLIAndAppPrepareSameScrape(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		args    []string
+		request scrapeRequest
+	}{
+		{
+			name: "activity",
+			args: []string{"activity", "--serial", " phone ", "--adb", " adb.exe ", "--output", " photos ", "--start", "12:34:56", "--max-photos", "42", "--download-attempts", "4", "--stall-after", "2m", "--alert", "terminal", "2025-12-19"},
+			request: scrapeRequest{
+				Mode: "activity", Serial: " phone ", ADBPath: " adb.exe ", Output: " photos ",
+				Date: "2025-12-19", StartTime: "12:34:56", Profile: "emulator", MaxItems: 42,
+				DownloadAttempts: 4, StallMinutes: 2, Alert: "terminal",
+			},
+		},
+		{
+			name: "attendance",
+			args: []string{"attendance", "--serial", "phone", "--output", "photos", "--profile", "pixel8", "--until", "2025-12-01", "--max-pages", "30", "--stall-after", "0", "--alert", "off"},
+			request: scrapeRequest{
+				Mode: "attendance", Serial: "phone", Output: "photos", StartTime: "11:00:00",
+				Profile: "pixel8", Until: "2025-12-01", MaxItems: 30,
+				DownloadAttempts: 3, StallMinutes: 0, Alert: "off",
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			options, _, err := parseScrapeArgs(test.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cli, err := prepareScrape(options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app, err := test.request.prepare()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(cli.options, app.options) || !cli.start.Equal(app.start) || !cli.until.Equal(app.until) || cli.profile != app.profile {
+				t.Fatalf("interfaces prepared different runs: CLI %+v, app %+v", cli, app)
+			}
+		})
+	}
+}
+
+func TestAppRejectsInvalidRunBeforeStarting(t *testing.T) {
+	app := &App{ctx: context.Background()}
+	request := scrapeRequest{
+		Mode: "activity", Serial: "device", Output: "photos", Date: "2025-12-19",
+		StartTime: "11:00:00", MaxItems: 10001, DownloadAttempts: 3, StallMinutes: 1, Alert: "off",
+	}
+	if _, err := app.Start(request); err == nil || app.active != nil || app.runID != 0 {
+		t.Fatalf("invalid request started a run: %+v, %v", app, err)
+	}
+	request.MaxItems = 10
+	request.StallMinutes = int(^uint(0) >> 1)
+	if _, err := app.Start(request); err == nil || app.active != nil {
+		t.Fatalf("overflowing UI duration started a run: %v", err)
+	}
+}
+
+func TestAppCompletionObserverCanRestart(t *testing.T) {
+	app := &App{ctx: context.Background(), runID: 1}
+	oldCtx, cancel := context.WithCancel(context.Background())
+	oldRun := &activeRun{id: 1, cancel: cancel, done: make(chan struct{})}
+	app.active = oldRun
+	request := scrapeRequest{
+		Mode: "activity", Serial: "device", ADBPath: "missing-adb-for-lifecycle-test", Output: t.TempDir(),
+		Date: "2025-12-19", StartTime: "11:00:00", MaxItems: 10, DownloadAttempts: 3, Alert: "off",
+	}
+	restart := make(chan error, 1)
+	newStarted := make(chan struct{})
+	releaseNew := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseNew) }) }
+	t.Cleanup(release)
+	app.emitEvent = func(event runEvent) {
+		if event.RunID == 1 && event.Kind == "finished" {
+			_, err := app.Start(request)
+			restart <- err
+		}
+		if event.RunID == 2 && event.Kind == "progress" {
+			close(newStarted)
+			<-releaseNew
+		}
+	}
+	app.finishRun(oldRun, runEvent{RunID: 1, Kind: "finished"})
+	if err := <-restart; err != nil {
+		t.Fatalf("completion observer could not restart: %v", err)
+	}
+	select {
+	case <-newStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("new run did not start")
+	}
+	if oldCtx.Err() != context.Canceled {
+		t.Fatal("completed run did not release its context")
+	}
+	select {
+	case <-oldRun.done:
+	default:
+		t.Fatal("completed run did not close its own done channel")
+	}
+	app.mu.Lock()
+	newRun := app.active
+	app.mu.Unlock()
+	if newRun == nil || newRun.id != 2 {
+		t.Fatal("old run cleanup overwrote the restarted run")
+	}
+	if !app.Stop() {
+		t.Fatal("restarted run could not be stopped")
+	}
+	release()
+	select {
+	case <-newRun.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("restarted run did not finish")
+	}
+	if app.Stop() {
+		t.Fatal("finished run is still active")
+	}
+}
+
+func TestAppShutdownRejectsNewRuns(t *testing.T) {
+	app := &App{ctx: context.Background()}
+	app.shutdown(context.Background())
+	request := scrapeRequest{
+		Mode: "activity", Serial: "device", Output: "photos", Date: "2025-12-19",
+		StartTime: "11:00:00", MaxItems: 10, DownloadAttempts: 3, Alert: "off",
+	}
+	if _, err := app.Start(request); err == nil || app.active != nil {
+		t.Fatalf("shutdown app accepted a run: %v", err)
+	}
+}
+
+func TestDesktopRejectsConsoleCommands(t *testing.T) {
+	for _, args := range [][]string{nil, {"gui"}} {
+		if err := validateDesktopArgs(args); err != nil {
+			t.Fatalf("desktop rejected valid arguments %v: %v", args, err)
+		}
+	}
+	for _, args := range [][]string{{"activity", "--yes", "2025-12-19"}, {"attendance"}, {"retime", "photos"}, {"gui", "extra"}} {
+		if err := validateDesktopArgs(args); err == nil {
+			t.Fatalf("desktop accepted console arguments %v", args)
+		}
 	}
 }

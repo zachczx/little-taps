@@ -153,12 +153,11 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 			return fmt.Errorf("attendance date stayed at %s after Previous; stopped to avoid repeating it", dateKey)
 		}
 		if !until.IsZero() && date.Before(until) {
-			fmt.Printf("Reached %s, before requested end date %s.\n", dateKey, until.Format("2006-01-02"))
+			adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Reached %s, before requested end date %s", dateKey, until.Format("2006-01-02")), Current: dateKey})
 			monitor.StopAlert("Attendance reached the requested end date.")
 			return nil
 		}
-		fmt.Printf("Attendance %s: drop-off %q, pick-up %q\n", dateKey, details.dropOff, details.pickUp)
-		adb.emit(runEvent{Kind: "progress", Message: "Reading attendance " + dateKey, Current: dateKey})
+		adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Attendance %s: drop-off %q, pick-up %q", dateKey, details.dropOff, details.pickUp), Current: dateKey})
 		for _, photo := range []struct {
 			name  string
 			clock string
@@ -182,7 +181,7 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 			return nil
 		}
 		if page+1 == maxPages {
-			fmt.Printf("Stopped at --max-pages=%d.\n", maxPages)
+			adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Stopped at the %d-page limit", maxPages), Current: dateKey})
 			monitor.StopAlert(fmt.Sprintf("Attendance stopped at the %d-page limit.", maxPages))
 			return nil
 		}
@@ -218,7 +217,6 @@ func waitForNextDate(ctx context.Context, adb *adbClient, previous string) error
 func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attendanceCoordinates, output, dateKey, side string, point coordinate, stamp time.Time, downloadAttempts int) error {
 	base := dateKey + "_" + stamp.Format("1504") + "_" + side
 	if matches, err := filepath.Glob(filepath.Join(output, base+".*")); err == nil && len(matches) > 0 {
-		fmt.Printf("  %s: already saved; skipping\n", side)
 		adb.emit(runEvent{Kind: "progress", Message: side + " photo already saved; skipping", Current: dateKey})
 		return nil
 	}
@@ -242,7 +240,6 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attenda
 		if err := finalizePhoto(ctx, staged, final, stamp); err != nil {
 			return err
 		}
-		fmt.Printf("  %s: saved %s\n", side, final)
 		adb.emit(runEvent{Kind: "saved", Message: "Saved " + side + " attendance photo", Current: dateKey, File: final})
 		return nil
 	}()

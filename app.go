@@ -1,4 +1,4 @@
-//go:build desktop
+//go:build desktop || bindings
 
 package main
 
@@ -31,6 +31,19 @@ type scrapeRequest struct {
 	Alert            string `json:"alert"`
 }
 
+// prepare converts UI units and delegates all scraper validation to the shared runner.
+func (r scrapeRequest) prepare() (scrapePlan, error) {
+	if r.StallMinutes < 0 || r.StallMinutes > maxStallMinutes {
+		return scrapePlan{}, fmt.Errorf("stall alert must be between 0 and %d minutes", maxStallMinutes)
+	}
+	return prepareScrape(scrapeOptions{
+		Mode: scrapeMode(r.Mode), Serial: r.Serial, ADBPath: r.ADBPath, Output: r.Output,
+		Date: r.Date, StartTime: r.StartTime, Until: r.Until, Profile: r.Profile,
+		MaxItems: r.MaxItems, DownloadAttempts: r.DownloadAttempts,
+		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Alert: r.Alert,
+	})
+}
+
 type uiDefaults struct {
 	ActivityOutput   string `json:"activityOutput"`
 	AttendanceOutput string `json:"attendanceOutput"`
@@ -41,27 +54,37 @@ type deviceInfo struct {
 	State  string `json:"state"`
 }
 
-type App struct {
-	ctx     context.Context
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	done    chan struct{}
-	running bool
-	runID   int
+type activeRun struct {
+	id     int
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+type App struct {
+	ctx          context.Context
+	mu           sync.Mutex
+	active       *activeRun
+	runID        int
+	shuttingDown bool
+	emitEvent    func(runEvent)
+}
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.emitEvent = func(event runEvent) { wailsruntime.EventsEmit(ctx, "scrape:event", event) }
+}
 
 func (a *App) shutdown(context.Context) {
 	a.mu.Lock()
-	cancel, done := a.cancel, a.done
-	a.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	a.shuttingDown = true
+	run := a.active
+	if run != nil {
+		run.cancel()
 	}
-	if done != nil {
+	a.mu.Unlock()
+	if run != nil {
 		select {
-		case <-done:
+		case <-run.done:
 		case <-time.After(5 * time.Second):
 		}
 	}
@@ -105,72 +128,37 @@ func parseDevices(output string) []deviceInfo {
 }
 
 func (a *App) Start(request scrapeRequest) (int, error) {
-	if err := validateScrapeRequest(request); err != nil {
+	plan, err := request.prepare()
+	if err != nil {
 		return 0, err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.running {
+	if a.shuttingDown {
+		return 0, errors.New("the app is shutting down")
+	}
+	if a.active != nil {
 		return 0, errors.New("a scrape is already running")
+	}
+	if a.ctx == nil {
+		return 0, errors.New("the app has not started")
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.runID++
-	id := a.runID
-	a.cancel = cancel
-	a.done = make(chan struct{})
-	a.running = true
-	go a.run(ctx, id, request, a.done)
-	return id, nil
-}
-
-func validateScrapeRequest(r scrapeRequest) error {
-	if r.Mode != "activity" && r.Mode != "attendance" {
-		return errors.New("choose Activity or Attendance")
-	}
-	if strings.TrimSpace(r.Serial) == "" {
-		return errors.New("choose an ADB device")
-	}
-	if strings.TrimSpace(r.Output) == "" {
-		return errors.New("choose an output folder")
-	}
-	if r.MaxItems < 1 || r.MaxItems > 10000 {
-		return errors.New("limit must be between 1 and 10000")
-	}
-	if r.DownloadAttempts < 1 || r.DownloadAttempts > 10 {
-		return errors.New("download attempts must be between 1 and 10")
-	}
-	if r.StallMinutes < 0 || r.StallMinutes > 1440 {
-		return errors.New("stall alert must be between 0 and 1440 minutes")
-	}
-	if _, err := newNotifier(r.Alert); err != nil {
-		return err
-	}
-	if r.Mode == "activity" {
-		if _, err := parseActivityStart(r.Date, r.StartTime); err != nil {
-			return err
-		}
-	} else {
-		if _, err := attendanceProfile(r.Profile); err != nil {
-			return err
-		}
-		if r.Until != "" {
-			if _, err := time.Parse("2006-01-02", r.Until); err != nil {
-				return fmt.Errorf("end date must be YYYY-MM-DD: %w", err)
-			}
-		}
-	}
-	return nil
+	run := &activeRun{id: a.runID, cancel: cancel, done: make(chan struct{})}
+	a.active = run
+	go a.run(ctx, plan, run)
+	return run.id, nil
 }
 
 func (a *App) Stop() bool {
 	a.mu.Lock()
-	cancel := a.cancel
-	running := a.running
-	a.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	defer a.mu.Unlock()
+	if a.active == nil {
+		return false
 	}
-	return running
+	a.active.cancel()
+	return true
 }
 
 func (a *App) TestAlert(mode string) error {
@@ -203,69 +191,35 @@ func (a *App) ChooseOutputFolder(current string) (string, error) {
 }
 
 func (a *App) emit(event runEvent) {
-	if a.ctx != nil {
-		wailsruntime.EventsEmit(a.ctx, "scrape:event", event)
+	if a.emitEvent != nil {
+		a.emitEvent(event)
 	}
 }
 
-func (a *App) run(ctx context.Context, id int, request scrapeRequest, done chan struct{}) {
-	defer close(done)
-	defer func() {
-		a.mu.Lock()
-		a.running = false
-		a.cancel = nil
-		a.done = nil
-		a.mu.Unlock()
-	}()
+func (a *App) run(ctx context.Context, plan scrapePlan, run *activeRun) {
 	report := func(event runEvent) {
-		event.RunID = id
+		event.RunID = run.id
 		a.emit(event)
 	}
-	report(runEvent{Kind: "progress", Message: "Checking ADB and ExifTool"})
-	err := executeScrape(ctx, request, report)
+	err := executeScrape(ctx, plan, scrapeInteraction{Report: report})
+	event := runEvent{RunID: run.id, Kind: "finished", Message: "Run completed"}
 	switch {
 	case ctx.Err() != nil:
-		report(runEvent{Kind: "stopped", Message: "Stopped by you"})
+		event.Kind, event.Message = "stopped", "Stopped by you"
 	case err != nil:
-		report(runEvent{Kind: "error", Message: err.Error()})
-	default:
-		report(runEvent{Kind: "finished", Message: "Run completed"})
+		event.Kind, event.Message = "error", err.Error()
 	}
+	a.finishRun(run, event)
 }
 
-func executeScrape(ctx context.Context, request scrapeRequest, report func(runEvent)) error {
-	executable, err := resolveADB(strings.TrimSpace(request.ADBPath))
-	if err != nil {
-		return err
+// finishRun releases ownership before observers can request another run.
+func (a *App) finishRun(run *activeRun, event runEvent) {
+	defer close(run.done)
+	run.cancel()
+	a.mu.Lock()
+	if a.active == run {
+		a.active = nil
 	}
-	if err := requireTools("exiftool"); err != nil {
-		return err
-	}
-	adb := newADB(strings.TrimSpace(request.Serial), executable)
-	adb.report = report
-	if err := adb.checkDevice(ctx); err != nil {
-		return err
-	}
-	notify, _ := newNotifier(request.Alert) // Already checked before the run starts.
-	notify.report = func(message string) { report(runEvent{Kind: "alert", Message: message}) }
-	stall := time.Duration(request.StallMinutes) * time.Minute
-	if request.Mode == "activity" {
-		start, err := parseActivityStart(request.Date, request.StartTime)
-		if err != nil {
-			return err
-		}
-		return runActivity(ctx, adb, request.Output, start, request.MaxItems, request.DownloadAttempts, notify, stall, false)
-	}
-	profile, err := attendanceProfile(request.Profile)
-	if err != nil {
-		return err
-	}
-	var until time.Time
-	if request.Until != "" {
-		until, err = time.Parse("2006-01-02", request.Until)
-		if err != nil {
-			return err
-		}
-	}
-	return runAttendance(ctx, adb, profile, request.Output, request.MaxItems, request.DownloadAttempts, until, notify, stall)
+	a.mu.Unlock()
+	a.emit(event)
 }

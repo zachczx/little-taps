@@ -152,7 +152,6 @@ func (a *adbClient) downloadPicture(ctx context.Context, button coordinate, atte
 			return name, nil
 		}
 		if attempt < attempts {
-			fmt.Printf("No new photo after download tap %d/%d; retrying this photo.\n", attempt, attempts)
 			a.emit(runEvent{Kind: "retry", Message: fmt.Sprintf("No photo after tap %d/%d; retrying", attempt, attempts)})
 			if err := sleep(ctx, time.Second); err != nil {
 				return "", err
