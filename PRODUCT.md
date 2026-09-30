@@ -4,11 +4,11 @@
 
 ## Platform
 
-web
+Windows desktop app and CLI
 
 ## Stack
 
-Go scraper, Wails desktop shell, and plain Svelte with JavaScript. The CLI remains available.
+One Go scraper engine with two supported interfaces: an independent CLI and an optional Wails desktop shell with plain Svelte and JavaScript.
 
 ## Users
 
@@ -31,7 +31,7 @@ The app operates a signed-in Android emulator through ADB and writes timestamps 
 
 ## Evidence on Hand
 
-The Go CLI and its tests are in this repository. There is no approved brand asset or existing graphical interface.
+The Go CLI, Wails/Svelte desktop interface and shared scraper tests are in this repository. CLI/app input parity and runner behavior are covered without a live device; emulator navigation still needs manual verification.
 
 ## Product Principles
 
@@ -39,3 +39,5 @@ The Go CLI and its tests are in this repository. There is no approved brand asse
 - Show real device and scraper states, including errors and retries.
 - Keep advanced controls available without crowding the normal run path.
 - Preserve the command line workflow for automation and troubleshooting.
+- Keep validation and scraper behavior in the shared Go runner. Both interfaces translate inputs and present results.
+- Keep CLI builds independent of desktop tooling. The app covers common workflows; advanced commands may remain CLI-only.

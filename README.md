@@ -2,6 +2,29 @@
 
 A Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and ExifTool to write image and file timestamps. It does not need Python.
 
+Run the PowerShell commands below from `go-scraper`, the directory containing `go.mod` and `build.ps1`.
+
+## Supported interfaces
+
+Both interfaces use the same Go runner for validation, tool checks, downloads, retries, timestamps, cleanup and progress events.
+
+| Interface | Executable | Role | Build dependencies |
+| --- | --- | --- | --- |
+| CLI | `build/bin/small-app-scraper.exe` | Full commands, scripting and troubleshooting | Go |
+| Desktop app | `build/bin/small-wonder-scraper.exe` | Activity/Attendance setup, Start/Stop and a live monitor | Go, Node.js, pnpm and Wails |
+
+The CLI is independently supported: building, testing and running it does not require the frontend or WebView2. The app is an optional interface over the runner. Advanced commands such as `retime` can remain CLI-only. The executables have separate build-tagged entrypoints: the CLI accepts commands; the desktop app accepts no arguments or `gui`. Console commands passed to the desktop executable are rejected with a visible error dialog.
+
+From this directory, build either interface or both:
+
+```powershell
+.\build.ps1 -Target cli
+.\build.ps1 -Target app
+.\build.ps1 -Target all -Check
+```
+
+The default target is `cli`. `-Check` runs Go tests and vet; app targets also check Svelte and run desktop-tagged Go tests and vet after the Wails build. The script keeps disposable build/test files under the ignored `.tmp/build` directory and cleans it on completion. An exclusive `.tmp/build.lock` lease protects scratch files through cleanup; a concurrent invocation stops with retry guidance before touching them. The ignored lock file remains after the lease is released. Managed Go and pnpm caches remain separate.
+
 ## Requirements
 
 - Go 1.25 or newer to build
@@ -12,17 +35,44 @@ A Windows desktop app and CLI for saving attendance and activity photos from the
 
 The built executable still needs ADB and ExifTool at runtime. It finds ADB on `PATH`, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or in the usual Windows Android SDK location. Use `--adb PATH` for another installation. The default serial and coordinates target the emulated Pixel 8 Pro used by the original scripts. Check connected devices before running and use `--serial` for another device. Attendance also has a `--profile pixel8` coordinate set from the original script. Activity coordinates have only been recorded for the emulator.
 
+For desktop builds, install the Wails CLI version used by `go.mod` once:
+
+```powershell
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.15.0
+wails version
+```
+
+Ensure Go's bin directory, usually `%USERPROFILE%\go\bin`, is on `PATH`. The app build installs frontend dependencies through `pnpm install --frozen-lockfile`.
+
+Before running either interface, start the emulator and sign into the Android app. With ADB on `PATH`, check the device and metadata tool:
+
+```powershell
+adb devices
+exiftool -ver
+```
+
+The intended device must have state `device`; resolve `offline` or `unauthorized` before starting. If ADB is not on `PATH`, use its full executable path as shown in the CLI example below.
+
 ## Desktop app
 
 From this directory, build the Windows executable:
 
 ```powershell
-pnpm --dir frontend install --frozen-lockfile
-wails build
+.\build.ps1 -Target app
 .\build\bin\small-wonder-scraper.exe
 ```
 
-For local development, run `wails dev`. The app finds connected devices through ADB, lets you choose Activity or Attendance, and sends progress, retries, saves, errors, and alerts to the run monitor. Stop cancels the current run. **Test alert** checks the chosen sound, popup, or log-only mode. Activity starts when you press **Start** after opening the first unsaved photo; there is no terminal prompt in the window. You can choose a save folder through the native folder picker. Defaults are under `Pictures\Small Wonder Scraper` in your user folder. The window does not store its settings yet.
+In the desktop window:
+
+1. Choose **Activity** or **Attendance**.
+2. Press **Refresh** and select the intended connected device. If ADB was not found, enter its path under the advanced controls and refresh again.
+3. Choose a save folder. Activity needs a photo date and starting time; Attendance needs a screen profile and optionally a stop date.
+4. In the Android app, open the first **unsaved** activity photo or the attendance grid.
+5. Press **Start activity run** or **Start attendance run**. Follow progress, retries, saves, errors, and alerts in the monitor. Use **Stop run** to cancel.
+
+**Test alert** checks the chosen sound, popup, or log-only mode without starting a scrape. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Small Wonder Scraper` in your user folder. The window does not store its settings yet.
+
+For local development after installing the desktop build dependencies, run `wails dev`.
 
 The app still needs ADB and ExifTool at runtime. Keep the correct app screen open in the emulator before starting. The desktop app has not been verified against a live emulator yet; the layout and coordinates may need adjustment for your device.
 
@@ -31,7 +81,8 @@ The app still needs ADB and ExifTool at runtime. Keep the correct app screen ope
 From this directory:
 
 ```powershell
-go build -o small-app-scraper.exe .
+.\build.ps1 -Target cli
+.\build\bin\small-app-scraper.exe help
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
 ```
 
@@ -40,8 +91,8 @@ If ADB is already on `PATH`, `adb devices` works as well.
 Open the attendance grid in the app, then run:
 
 ```powershell
-.\small-app-scraper.exe attendance --serial emulator-5554 --max-pages 30
-.\small-app-scraper.exe attendance --until 2025-12-01
+.\build\bin\small-app-scraper.exe attendance --serial emulator-5554 --max-pages 30
+.\build\bin\small-app-scraper.exe attendance --until 2025-12-01
 ```
 
 Attendance saves `YYYY-MM-DD_HHMM_left.jpg` and `YYYY-MM-DD_HHMM_right.jpg` in `downloaded_photos/`. It skips an existing filename, retries a missing download on the same photo, and stops after the configured attempts or an unchanged date. It never moves past `--max-pages`. The `--until` date is inclusive.
@@ -49,19 +100,30 @@ Attendance saves `YYYY-MM-DD_HHMM_left.jpg` and `YYYY-MM-DD_HHMM_right.jpg` in `
 Open the **first** activity photo, then run:
 
 ```powershell
-.\small-app-scraper.exe activity --serial emulator-5554 --max-photos 100 2025-12-19
+.\build\bin\small-app-scraper.exe activity --serial emulator-5554 --max-photos 100 2025-12-19
 ```
 
 Press Enter at the prompt. Activity saves photos in `downloaded_messages/`, starting at 11:00:00 Singapore time and advancing one second per successfully saved distinct photo. Use `--start HH:MM:SS` to change the starting time. To resume, open the first **unsaved** photo; the CLI counts existing files for that date and continues the sequence. It rejects gaps or conflicting filenames so timestamps do not silently shift. A missing download is retried on the same photo; after all attempts, the run stops without swiping past it. The CLI also stops after two consecutive duplicate downloads or `--max-photos` total saved photos. Set `--download-attempts` to change the default of three taps per photo. Activity duplicate detection compares decoded pixels of consecutive JPEG, PNG or GIF files; other formats need a decoder before activity mode can reliably detect the end.
 
+For scripting, add `--yes` before the date to skip the Enter prompt. You must still open the first unsaved photo beforehand. Ctrl+C cancels a scrape, including while the CLI is waiting for confirmation, and exits the command process. The confirmation reader belongs to that process: a blocked stdin read ends on input, EOF or process exit. It is not a reusable cancellation API for a long-lived host. Flags go before the positional activity date.
+
+For example, after preparing the Android app screen:
+
+```powershell
+.\build\bin\small-app-scraper.exe activity --serial emulator-5554 --yes --alert terminal --max-photos 100 2025-12-19
+.\build\bin\small-app-scraper.exe activity --help
+```
+
 Both download commands alert when they stop or make no progress for one minute. The default alert prints a message and plays the Windows warning sound. Use `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. The alert after an exhausted retry still fires unless `--alert off` is set.
 
-Use `.\small-app-scraper.exe alert-test` to check the sound without connecting an emulator. Add `--alert popup` to try the optional desktop popup.
+Both interfaces accept item limits from 1 to 10,000, download attempts from 1 to 10, and stall intervals from 0 to 24 hours. The app enters stall intervals in whole minutes; the CLI accepts Go durations such as `30s` or `2m`. The CLI now applies the same upper limits as the app.
+
+Use `.\build\bin\small-app-scraper.exe alert-test` to check the sound without connecting an emulator. Add `--alert popup` to try the optional desktop popup.
 
 To apply the original manual timestamp repair rule to a file or a directory's immediate files:
 
 ```powershell
-.\small-app-scraper.exe retime .\downloaded_photos
+.\build\bin\small-app-scraper.exe retime .\downloaded_photos
 ```
 
 `retime` looks for `YYYY-MM-DD` at the start and `left` or `right` in the filename. It assigns 08:30 or 17:00 Singapore time, respectively. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Filesystem creation time repair requires Windows.
@@ -73,4 +135,13 @@ To apply the original manual timestamp repair rule to a file or a directory's im
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Metadata must succeed before the file is moved to its final name. Existing final names are not overwritten.
 - The output folders and local UI dumps are ignored by this nested Git repository. Do not add personal photos or UI captures to Git.
-- Run `go test ./...` for the CLI and scraper core. After a desktop build, run `go test -tags desktop ./...` for the Wails bridge too. A real device run is still needed to verify navigation and download timing.
+- Run `.\build.ps1 -Target cli -Check` for CLI/core validation or `.\build.ps1 -Target all -Check` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. A real device run is still needed to verify navigation and download timing.
+
+## Maintenance boundaries
+
+- `runner.go` prepares a validated data-only plan once, then executes it with fresh per-run resources. It owns shared limits and named scrape modes; `tools.go` owns tool discovery.
+- `cli.go` translates CLI flags, prints events and supplies process-scoped activity confirmation. The core does not read terminal input.
+- `app.go` translates form values and manages a concrete active-run handle. It releases the run slot before publishing completion; the old run's cleanup cannot overwrite a restarted run.
+- `main_cli.go`, `main_desktop.go` and `main_bindings.go` provide separate CLI, desktop and Wails binding-generation entrypoints. Bindings generation does not need embedded frontend assets or open a window.
+- Keep new core behavior available through the CLI. Add app controls when they help the normal workflow; the app does not need a control for every advanced flag.
+- Build and distribute both executables when publishing a release. A desktop build failure should not prevent building or distributing the CLI.
