@@ -2,7 +2,9 @@
 
 A Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and ExifTool to write image and file timestamps. It does not need Python.
 
-Run the PowerShell commands below from `go-scraper`, the directory containing `go.mod` and `build.ps1`.
+The `main` branch contains the Go CLI and desktop app at the repository root. The original Python implementation is archived on `legacy-python-v1`.
+
+Run the PowerShell commands below from the repository root, the directory containing `go.mod` and `build.ps1`.
 
 ## Supported interfaces
 
@@ -134,7 +136,7 @@ To apply the original manual timestamp repair rule to a file or a directory's im
 - ADB waits up to eight seconds for a newly downloaded filename under the device's Pictures directory, then waits for its size to settle. It compares device and local sizes after the pull. Attendance leaves device downloads in place; activity checks the device size again before removing a verified download.
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Metadata must succeed before the file is moved to its final name. Existing final names are not overwritten.
-- The output folders and local UI dumps are ignored by this nested Git repository. Do not add personal photos or UI captures to Git.
+- The output folders and local UI dumps are ignored by Git. Do not add personal photos or UI captures to Git.
 - Run `.\build.ps1 -Target cli -Check` for CLI/core validation or `.\build.ps1 -Target all -Check` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. A real device run is still needed to verify navigation and download timing.
 
 ## Maintenance boundaries
