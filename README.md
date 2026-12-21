@@ -81,7 +81,7 @@ Beside the setup are two panes, side by side on a wide screen and one above the 
 
 For local development after installing the desktop build dependencies, run `just dev`.
 
-The app still needs ADB at runtime. It runs ADB without console windows, so they do not take focus. Keep the correct app screen open in the emulator before starting. The desktop app has not been verified against a live emulator yet; the layout and coordinates may need adjustment for your device.
+The app still needs ADB at runtime. It runs ADB without console windows, so they do not take focus. Keep the correct app screen open in the emulator before starting. The desktop app is in regular use against the emulated Pixel 8 Pro. On another device, the coordinates may need adjusting.
 
 ## CLI
 
@@ -159,7 +159,7 @@ To set capture dates and file times again from the filenames of a file or a dire
 - Files are first pulled into a temporary file in the output directory. Their capture dates (EXIF `DateTimeOriginal` and `CreateDate`) and file times must be written before the file is moved to its final name. Existing EXIF data is kept. A sideways original is rotated with `jpegtran -perfect`, which fails rather than trim edge pixels; then the photo keeps its rotation tag. Existing final names are not overwritten.
 - A photo that is not a JPEG is still saved, with only its file times set. At the end of the run the app alerts. If ExifTool is on `PATH`, the desktop app asks in a dialog, and the CLI asks when run from a terminal, whether ExifTool may write their capture dates. Otherwise it suggests running `retime` on the folder.
 - The output folders and local UI dumps are ignored by Git. Do not add personal photos or UI captures to Git.
-- Run `just check` for CLI/core validation or `just check-all` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. A real device run is still needed to verify navigation and download timing.
+- Run `just check` for CLI/core validation or `just check-all` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. The tests do not drive a real device, so check changes to navigation or download timing with a live emulator run.
 
 ## Maintenance boundaries
 
