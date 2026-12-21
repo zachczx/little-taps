@@ -14,10 +14,15 @@ import (
 const picturesDir = "/storage/emulated/0/Pictures"
 const uiDumpPath = "/data/local/tmp/small-app-scraper-ui.xml"
 
+// readAttempts bounds retries of ADB commands that only read device state.
+const readAttempts = 3
+
 type adbClient struct {
 	serial     string
 	executable string
 	timeout    time.Duration
+	// retryDelay is the base pause between read retries; zero retries at once.
+	retryDelay time.Duration
 	runFn      func(context.Context, ...string) ([]byte, error)
 	report     func(runEvent)
 }
@@ -29,7 +34,7 @@ func (a *adbClient) emit(event runEvent) {
 }
 
 func newADB(serial, executable string) *adbClient {
-	return &adbClient{serial: serial, executable: executable, timeout: 30 * time.Second}
+	return &adbClient{serial: serial, executable: executable, timeout: 30 * time.Second, retryDelay: 500 * time.Millisecond}
 }
 
 func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
@@ -39,18 +44,42 @@ func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
 	callCtx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	fullArgs := append([]string{"-s", a.serial}, args...)
-	output, err := exec.CommandContext(callCtx, a.executable, fullArgs...).CombinedOutput()
+	cmd := exec.CommandContext(callCtx, a.executable, fullArgs...)
+	// A newly started ADB server can inherit the output pipe; stop waiting for it
+	// shortly after the client exits or is killed.
+	cmd.WaitDelay = 2 * time.Second
+	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("adb %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
 	}
 	return output, nil
 }
 
+// runRead retries commands that only read device state, so a brief ADB or
+// uiautomator failure does not end a run. Commands that change the device
+// (taps, swipes, deletes) must use run and are attempted once.
+func (a *adbClient) runRead(ctx context.Context, args ...string) ([]byte, error) {
+	for attempt := 1; ; attempt++ {
+		output, err := a.run(ctx, args...)
+		if err == nil || ctx.Err() != nil || attempt == readAttempts {
+			return output, err
+		}
+		a.emit(runEvent{Kind: "retry", Message: fmt.Sprintf("ADB read failed (attempt %d/%d); retrying: %v", attempt, readAttempts, err)})
+		if err := sleep(ctx, time.Duration(attempt)*a.retryDelay); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (a *adbClient) shellRead(ctx context.Context, command string) ([]byte, error) {
+	return a.runRead(ctx, "shell", command)
+}
+
 func (a *adbClient) checkDevice(ctx context.Context) error {
 	if strings.TrimSpace(a.serial) == "" {
 		return fmt.Errorf("ADB serial cannot be empty")
 	}
-	output, err := a.run(ctx, "get-state")
+	output, err := a.runRead(ctx, "get-state")
 	if err != nil {
 		return fmt.Errorf("device %s: %w", a.serial, err)
 	}
@@ -79,15 +108,17 @@ func (a *adbClient) swipe(ctx context.Context, from, to coordinate, duration tim
 	return err
 }
 
+// uiDumpCommand captures the UI in one device shell call. The previous dump is
+// removed first so a failed capture cannot be read as current state, and the
+// uiautomator message is reported only when no dump was written.
+func uiDumpCommand() string {
+	p := shellQuote(uiDumpPath)
+	return "rm -f " + p + "; out=$(uiautomator dump " + p + " 2>&1); " +
+		"if [ -s " + p + " ]; then cat " + p + "; else echo \"uiautomator dump failed: $out\" >&2; exit 1; fi"
+}
+
 func (a *adbClient) dumpUI(ctx context.Context) ([]byte, error) {
-	// Remove the previous dump so a failed UI capture cannot be read as current state.
-	if _, err := a.shell(ctx, "rm -f "+shellQuote(uiDumpPath)); err != nil {
-		return nil, err
-	}
-	if _, err := a.shell(ctx, "uiautomator dump "+shellQuote(uiDumpPath)); err != nil {
-		return nil, err
-	}
-	return a.run(ctx, "exec-out", "cat", uiDumpPath)
+	return a.runRead(ctx, "shell", uiDumpCommand())
 }
 
 func (a *adbClient) screencap(ctx context.Context) ([]byte, error) {
@@ -95,7 +126,7 @@ func (a *adbClient) screencap(ctx context.Context) ([]byte, error) {
 }
 
 func (a *adbClient) screenSize(ctx context.Context) (screenDimensions, error) {
-	output, err := a.shell(ctx, "wm size")
+	output, err := a.shellRead(ctx, "wm size")
 	if err != nil {
 		return screenDimensions{}, err
 	}
@@ -103,7 +134,7 @@ func (a *adbClient) screenSize(ctx context.Context) (screenDimensions, error) {
 }
 
 func (a *adbClient) foregroundApp(ctx context.Context) (string, bool, error) {
-	output, err := a.shell(ctx, "dumpsys window")
+	output, err := a.shellRead(ctx, "dumpsys window")
 	if err != nil {
 		return "", false, err
 	}
@@ -111,7 +142,7 @@ func (a *adbClient) foregroundApp(ctx context.Context) (string, bool, error) {
 }
 
 func (a *adbClient) listPictures(ctx context.Context) ([]string, error) {
-	output, err := a.shell(ctx, "ls -1 -t -- "+shellQuote(picturesDir))
+	output, err := a.shellRead(ctx, "ls -1 -t -- "+shellQuote(picturesDir))
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +224,7 @@ func (a *adbClient) pictureSize(ctx context.Context, name string) (int64, error)
 		return 0, fmt.Errorf("unsafe downloaded filename %q", name)
 	}
 	remote := path.Join(picturesDir, name)
-	output, err := a.shell(ctx, "wc -c < "+shellQuote(remote))
+	output, err := a.shellRead(ctx, "wc -c < "+shellQuote(remote))
 	if err != nil {
 		return 0, err
 	}
@@ -247,19 +278,27 @@ func (a *adbClient) pull(ctx context.Context, name, local string, expectedSize i
 	return nil
 }
 
+// removePicture deletes a device download only if it still has the size that
+// was verified locally. The size check and delete run in one device shell call
+// so the file cannot change between them.
 func (a *adbClient) removePicture(ctx context.Context, name string, expectedSize int64) error {
 	if path.Base(name) != name {
 		return fmt.Errorf("unsafe downloaded filename %q", name)
 	}
-	size, err := a.pictureSize(ctx, name)
+	remote := shellQuote(path.Join(picturesDir, name))
+	command := fmt.Sprintf(`s=$(wc -c < %s) || exit 1; if [ "$s" -eq %d ]; then rm -- %s && echo removed; else echo "size:$s"; fi`, remote, expectedSize, remote)
+	output, err := a.shell(ctx, command)
 	if err != nil {
 		return err
 	}
-	if size != expectedSize {
-		return fmt.Errorf("device photo %q changed before cleanup (%d to %d bytes)", name, expectedSize, size)
+	result := strings.TrimSpace(string(output))
+	if result == "removed" {
+		return nil
 	}
-	_, err = a.shell(ctx, "rm -- "+shellQuote(path.Join(picturesDir, name)))
-	return err
+	if size, found := strings.CutPrefix(result, "size:"); found {
+		return fmt.Errorf("device photo %q changed before cleanup (%d to %s bytes)", name, expectedSize, strings.TrimSpace(size))
+	}
+	return fmt.Errorf("unexpected cleanup result for %q: %q", name, result)
 }
 
 // adb shell executes through Android's shell. Quote remote paths separately from

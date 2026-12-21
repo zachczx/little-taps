@@ -23,6 +23,10 @@ const (
 	anrCloseID     = "android:id/aerr_close"
 )
 
+// errANRDialog marks failures caused by Android's "isn't responding" dialog.
+// Callers check it with errors.Is instead of matching message text.
+var errANRDialog = errors.New("Small Wonder app 'isn't responding' dialog")
+
 type coordinate struct{ x, y int }
 
 type attendanceCoordinates struct {
@@ -145,10 +149,10 @@ func readGrid(ctx context.Context, adb *adbClient) (gridDetails, error) {
 			return details, nil
 		}
 		if !details.hasANRWait {
-			return gridDetails{}, errors.New("Small Wonder app 'isn't responding' dialog is blocking the screen; check the emulator")
+			return gridDetails{}, fmt.Errorf("%w is blocking the screen; check the emulator", errANRDialog)
 		}
 		if attempt == 2 {
-			return gridDetails{}, errors.New("Small Wonder app 'isn't responding' dialog persisted after tapping Wait; check the emulator")
+			return gridDetails{}, fmt.Errorf("%w persisted after tapping Wait; check the emulator", errANRDialog)
 		}
 		adb.emit(runEvent{Kind: "warning", Message: "Android showed 'isn't responding' dialog; tapping Wait"})
 		if err := adb.tap(ctx, details.anrWait); err != nil {
@@ -158,7 +162,7 @@ func readGrid(ctx context.Context, adb *adbClient) (gridDetails, error) {
 			return gridDetails{}, err
 		}
 	}
-	return gridDetails{}, errors.New("Small Wonder app 'isn't responding' dialog persisted; check the emulator")
+	return gridDetails{}, fmt.Errorf("%w persisted; check the emulator", errANRDialog)
 }
 
 func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinates) error {
@@ -167,7 +171,7 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 		if err == nil && details.visible {
 			return nil
 		}
-		if err != nil && strings.Contains(err.Error(), "isn't responding") {
+		if errors.Is(err, errANRDialog) {
 			return err
 		}
 		if err := sleep(ctx, time.Second); err != nil {
@@ -182,7 +186,7 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 	}
 	if details, err := readGrid(ctx, adb); err == nil && details.visible {
 		return nil
-	} else if err != nil && strings.Contains(err.Error(), "isn't responding") {
+	} else if errors.Is(err, errANRDialog) {
 		return err
 	}
 	if err := adb.back(ctx); err != nil {
@@ -193,13 +197,13 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 	}
 	if details, err := readGrid(ctx, adb); err == nil && details.visible {
 		return nil
-	} else if err != nil && strings.Contains(err.Error(), "isn't responding") {
+	} else if errors.Is(err, errANRDialog) {
 		return err
 	}
 	return errors.New("could not return to attendance grid; check the app screen")
 }
 
-func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordinates, output string, maxPages, downloadAttempts int, until time.Time, notify *notifier, stallAfter time.Duration) (runErr error) {
+func runAttendance(ctx context.Context, adb *adbClient, meta *exifTool, coords attendanceCoordinates, output string, maxPages, downloadAttempts int, until time.Time, notify *notifier, stallAfter time.Duration) (runErr error) {
 	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
 	defer monitor.Close()
 	defer func() {
@@ -217,10 +221,17 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 		return err
 	}
 	var previousDate string
+	var next *gridDetails
 	for page := 0; page < maxPages; page++ {
-		details, err := readGrid(ctx, adb)
-		if err != nil {
-			return err
+		var details gridDetails
+		if next != nil {
+			// waitForNextDate has just read this page; reuse it instead of dumping again.
+			details, next = *next, nil
+		} else {
+			var err error
+			if details, err = readGrid(ctx, adb); err != nil {
+				return err
+			}
 		}
 		if !details.visible {
 			return errors.New("attendance grid disappeared")
@@ -263,7 +274,7 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 			if !present {
 				continue
 			}
-			if err := downloadAttendancePhoto(ctx, adb, coords, output, dateKey, photo.name, photo.point, stamp, downloadAttempts); err != nil {
+			if err := downloadAttendancePhoto(ctx, adb, meta, coords, output, dateKey, photo.name, photo.point, stamp, downloadAttempts); err != nil {
 				return err
 			}
 			monitor.Progress()
@@ -279,37 +290,64 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 			return nil
 		}
 		previousDate = dateKey
-		if err := ensureGrid(ctx, adb, coords); err != nil {
-			return err
-		}
+		// The grid was confirmed by this page's read, and again after each
+		// downloaded photo, so Previous can be tapped without another dump.
 		if err := adb.tap(ctx, previousPoint); err != nil {
 			return err
 		}
-		if err := waitForNextDate(ctx, adb, previousDate); err != nil {
+		nextDetails, err := waitForNextDate(ctx, adb, previousDate)
+		if err != nil {
 			return err
 		}
+		next = &nextDetails
 	}
 	return nil
 }
 
-func waitForNextDate(ctx context.Context, adb *adbClient, previous string) error {
-	for attempt := 0; attempt < 6; attempt++ {
-		if err := sleep(ctx, time.Second); err != nil {
-			return err
+// waitForNextDate polls until the grid shows a date other than previous and
+// returns that screen, so the caller does not need to read it again.
+func waitForNextDate(ctx context.Context, adb *adbClient, previous string) (gridDetails, error) {
+	for attempt := 0; attempt < 8; attempt++ {
+		if err := sleep(ctx, 500*time.Millisecond); err != nil {
+			return gridDetails{}, err
 		}
 		details, err := readGrid(ctx, adb)
+		if errors.Is(err, errANRDialog) {
+			return gridDetails{}, err
+		}
 		if err == nil && details.visible {
 			if date, dateErr := parseAttendanceDate(details.date); dateErr == nil && date.Format("2006-01-02") != previous {
-				return nil
+				return details, nil
 			}
 		}
 	}
-	return fmt.Errorf("attendance date did not change after Previous from %s; check the app screen", previous)
+	return gridDetails{}, fmt.Errorf("attendance date did not change after Previous from %s; check the app screen", previous)
 }
 
-func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attendanceCoordinates, output, dateKey, side string, point coordinate, stamp time.Time, downloadAttempts int) error {
+// attendancePhotoSaved reports whether a photo named base plus any extension
+// exists. It matches names directly because the output folder may contain
+// characters such as '[' that a glob pattern would misread.
+func attendancePhotoSaved(output, base string) (bool, error) {
+	entries, err := os.ReadDir(output)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() && strings.HasPrefix(name, base+".") && !strings.HasPrefix(name, ".download-") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func downloadAttendancePhoto(ctx context.Context, adb *adbClient, meta *exifTool, coords attendanceCoordinates, output, dateKey, side string, point coordinate, stamp time.Time, downloadAttempts int) error {
 	base := dateKey + "_" + stamp.Format("1504") + "_" + side
-	if matches, err := filepath.Glob(filepath.Join(output, base+".*")); err == nil && len(matches) > 0 {
+	saved, err := attendancePhotoSaved(output, base)
+	if err != nil {
+		return err
+	}
+	if saved {
 		adb.emit(runEvent{Kind: "progress", Message: side + " photo already saved; skipping", Current: dateKey})
 		return nil
 	}
@@ -329,8 +367,11 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, coords attenda
 			return err
 		}
 		defer os.Remove(staged)
+		if err := validatePhoto(staged); err != nil {
+			return err
+		}
 		final := filepath.Join(output, base+strings.ToLower(filepath.Ext(name)))
-		if err := finalizePhoto(ctx, staged, final, stamp); err != nil {
+		if err := finalizePhoto(ctx, meta, staged, final, stamp); err != nil {
 			return err
 		}
 		adb.emit(runEvent{Kind: "saved", Message: "Saved " + side + " attendance photo", Current: dateKey, File: final})

@@ -1,16 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -101,39 +102,17 @@ func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) 
 	return staged, expectedSize, nil
 }
 
-func finalizePhoto(ctx context.Context, staged, final string, timestamp time.Time) error {
+func finalizePhoto(ctx context.Context, meta *exifTool, staged, final string, timestamp time.Time) error {
 	if _, err := os.Stat(final); err == nil {
 		return fmt.Errorf("output already exists: %s", final)
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if err := writeMetadata(ctx, staged, timestamp); err != nil {
+	if err := meta.Write(ctx, staged, timestamp); err != nil {
 		return err
 	}
 	if err := os.Rename(staged, final); err != nil {
 		return fmt.Errorf("save %s: %w", final, err)
-	}
-	return nil
-}
-
-func writeMetadata(ctx context.Context, file string, timestamp time.Time) error {
-	stamp := timestamp.Format("2006:01:02 15:04:05")
-	fileStamp := timestamp.Format("2006:01:02 15:04:05-07:00")
-	args := []string{
-		"-overwrite_original",
-		"-DateTimeOriginal=" + stamp,
-		"-CreateDate=" + stamp,
-		"-FileModifyDate=" + fileStamp,
-	}
-	if runtime.GOOS == "windows" {
-		args = append(args, "-FileCreateDate="+fileStamp)
-	}
-	args = append(args, file)
-	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	output, err := exec.CommandContext(callCtx, "exiftool", args...).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("ExifTool failed for %s: %w: %s", file, err, strings.TrimSpace(string(output)))
 	}
 	return nil
 }
@@ -149,20 +128,104 @@ func samePixels(a, b string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return equalImages(first, second), nil
+}
+
+// equalImages reports whether two images show the same pixels. Common decoder
+// outputs are compared row by row on their raw buffers; other combinations use
+// the slower per-pixel colour comparison.
+func equalImages(first, second image.Image) bool {
 	left, right := first.Bounds(), second.Bounds()
 	if left.Dx() != right.Dx() || left.Dy() != right.Dy() {
-		return false, nil
+		return false
+	}
+	switch a := first.(type) {
+	case *image.YCbCr:
+		if b, ok := second.(*image.YCbCr); ok && a.SubsampleRatio == b.SubsampleRatio && left == right {
+			return equalYCbCr(a, b)
+		}
+	case *image.Gray:
+		if b, ok := second.(*image.Gray); ok && left == right {
+			return equalRows(a.Pix, b.Pix, a.Stride, b.Stride, a.PixOffset, b.PixOffset, left, 1)
+		}
+	case *image.RGBA:
+		if b, ok := second.(*image.RGBA); ok && left == right {
+			return equalRows(a.Pix, b.Pix, a.Stride, b.Stride, a.PixOffset, b.PixOffset, left, 4)
+		}
+	case *image.NRGBA:
+		if b, ok := second.(*image.NRGBA); ok && left == right {
+			return equalRows(a.Pix, b.Pix, a.Stride, b.Stride, a.PixOffset, b.PixOffset, left, 4)
+		}
 	}
 	for y := 0; y < left.Dy(); y++ {
 		for x := 0; x < left.Dx(); x++ {
 			r1, g1, b1, a1 := first.At(left.Min.X+x, left.Min.Y+y).RGBA()
 			r2, g2, b2, a2 := second.At(right.Min.X+x, right.Min.Y+y).RGBA()
 			if r1 != r2 || g1 != g2 || b1 != b2 || a1 != a2 {
-				return false, nil
+				return false
 			}
 		}
 	}
-	return true, nil
+	return true
+}
+
+func equalRows(a, b []byte, strideA, strideB int, offsetA, offsetB func(x, y int) int, bounds image.Rectangle, bytesPerPixel int) bool {
+	width := bounds.Dx() * bytesPerPixel
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		i, j := offsetA(bounds.Min.X, y), offsetB(bounds.Min.X, y)
+		if !bytes.Equal(a[i:i+width], b[j:j+width]) {
+			return false
+		}
+	}
+	return true
+}
+
+func equalYCbCr(a, b *image.YCbCr) bool {
+	bounds := a.Rect
+	width := bounds.Dx()
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		i, j := a.YOffset(bounds.Min.X, y), b.YOffset(bounds.Min.X, y)
+		if !bytes.Equal(a.Y[i:i+width], b.Y[j:j+width]) {
+			return false
+		}
+		// Chroma rows may be shared by several luma rows; comparing them again
+		// is redundant but keeps the indexing simple and correct.
+		ci, cj := a.COffset(bounds.Min.X, y), b.COffset(bounds.Min.X, y)
+		chromaWidth := a.COffset(bounds.Max.X-1, y) - ci + 1
+		if !bytes.Equal(a.Cb[ci:ci+chromaWidth], b.Cb[cj:cj+chromaWidth]) ||
+			!bytes.Equal(a.Cr[ci:ci+chromaWidth], b.Cr[cj:cj+chromaWidth]) {
+			return false
+		}
+	}
+	return true
+}
+
+// validatePhoto decodes formats the scraper can read, so a cut-short download
+// that still matched the device size is not saved. Other formats are accepted.
+func validatePhoto(file string) error {
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".jpg", ".jpeg", ".png", ".gif":
+		_, err := decodeImage(file)
+		return err
+	default:
+		return nil
+	}
+}
+
+// fileDigest returns the SHA-256 of a file's bytes.
+func fileDigest(file string) ([sha256.Size]byte, error) {
+	var digest [sha256.Size]byte
+	reader, err := os.Open(file)
+	if err != nil {
+		return digest, err
+	}
+	defer reader.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, reader); err != nil {
+		return digest, err
+	}
+	copy(digest[:], hash.Sum(nil))
+	return digest, nil
 }
 
 func decodeImage(file string) (image.Image, error) {
@@ -173,7 +236,7 @@ func decodeImage(file string) (image.Image, error) {
 	defer reader.Close()
 	img, _, err := image.Decode(reader)
 	if err != nil {
-		return nil, fmt.Errorf("decode %s (activity supports JPEG, PNG and GIF): %w", file, err)
+		return nil, fmt.Errorf("decode %s (supported formats: JPEG, PNG and GIF): %w", file, err)
 	}
 	return img, nil
 }

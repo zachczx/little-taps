@@ -63,8 +63,7 @@ func TestMain(m *testing.M) {
 			} else {
 				fmt.Printf("  mCurrentFocus=Window{1234567 u0 %s/%s.MainActivity}\n", appPackageName, appPackageName)
 			}
-		case "shell rm -f '" + uiDumpPath + "'", "shell uiautomator dump '" + uiDumpPath + "'":
-		case "exec-out cat " + uiDumpPath:
+		case "shell " + uiDumpCommand():
 			fmt.Printf(`<hierarchy><node resource-id="%s" text="19 Dec 2025"/><node resource-id="%s" text="00:00"/><node resource-id="%s" text="00:00"/></hierarchy>`, gridDateID, dropOffID, pickUpID)
 		case "exec-out screencap -p":
 			_, _ = os.Stdout.Write([]byte("\x89PNG\r\n\x1a\nfake-screenshot"))
@@ -295,7 +294,7 @@ func TestActivityConfirmationUsesResumeAndStopsBeforeDownload(t *testing.T) {
 	}}
 	notify, _ := newNotifier("off")
 	confirmed := false
-	err = runActivity(context.Background(), adb, output, start, 10, 3, notify, 0, func(_ context.Context, photo int) error {
+	err = runActivity(context.Background(), adb, nil, output, start, 10, 3, notify, 0, func(_ context.Context, photo int) error {
 		confirmed = true
 		if photo != 2 {
 			t.Fatalf("expected first unsaved photo 2, got %d", photo)

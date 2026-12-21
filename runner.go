@@ -129,7 +129,7 @@ func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInter
 	if interaction.WaitForAlerts {
 		defer notify.Wait()
 	}
-	recorder, _ := newRunRecorder(plan.options.Mode)
+	recorder, recorderErr := newRunRecorder(plan.options.Mode)
 	defer recorder.Close()
 
 	report := func(event runEvent) {
@@ -155,8 +155,21 @@ func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInter
 	}()
 
 	report(runEvent{Kind: "progress", Message: "Checking ADB and ExifTool", LogFile: recorder.LogPath()})
+	if recorderErr != nil {
+		report(runEvent{Kind: "warning", Message: "Could not create a run log file: " + recorderErr.Error()})
+	}
 	notify.report = func(message string) {
 		report(runEvent{Kind: "alert", Message: message})
+	}
+	release, err := acquireRunLocks(plan.options.Output, plan.options.Serial)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if removed, err := removeStagedDownloads(plan.options.Output); err != nil {
+		report(runEvent{Kind: "warning", Message: "Could not remove partial downloads from an earlier run: " + err.Error()})
+	} else if removed > 0 {
+		report(runEvent{Kind: "warning", Message: fmt.Sprintf("Removed %d partial download(s) from an earlier run", removed)})
 	}
 	executable, err := resolveADB(plan.options.ADBPath)
 	if err != nil {
@@ -165,6 +178,8 @@ func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInter
 	if err := requireTools("exiftool"); err != nil {
 		return err
 	}
+	meta := newExifTool()
+	defer meta.Close()
 	adb = newADB(plan.options.Serial, executable)
 	adb.report = report
 	if err := adb.checkDevice(ctx); err != nil {
@@ -172,10 +187,10 @@ func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInter
 	}
 	switch plan.options.Mode {
 	case activityMode:
-		return runActivity(ctx, adb, plan.options.Output, plan.start, plan.options.MaxItems,
+		return runActivity(ctx, adb, meta, plan.options.Output, plan.start, plan.options.MaxItems,
 			plan.options.DownloadAttempts, notify, plan.options.StallAfter, interaction.ConfirmActivity)
 	case attendanceMode:
-		return runAttendance(ctx, adb, plan.profile, plan.options.Output, plan.options.MaxItems,
+		return runAttendance(ctx, adb, meta, plan.profile, plan.options.Output, plan.options.MaxItems,
 			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter)
 	default:
 		return fmt.Errorf("unsupported scrape mode %q", plan.options.Mode)
