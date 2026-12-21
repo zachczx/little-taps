@@ -35,6 +35,7 @@ type scrapeRequest struct {
 	DownloadAttempts int     `json:"downloadAttempts"`
 	StallMinutes     int     `json:"stallMinutes"`
 	Pace             float64 `json:"pace"`
+	PhotoSource      string  `json:"photoSource"`
 	Alert            string  `json:"alert"`
 }
 
@@ -48,11 +49,16 @@ func (r scrapeRequest) prepare() (scraper.Plan, error) {
 		// A request without a pace, as from an older window, runs at the default.
 		pace = 1
 	}
+	source := scraper.PhotoSource(r.PhotoSource)
+	if source == "" {
+		// A request without a photo source, as from an older window, saves originals.
+		source = scraper.OriginalPhotos
+	}
 	return scraper.Prepare(scraper.Options{
 		Mode: scraper.Mode(r.Mode), Serial: r.Serial, ADBPath: r.ADBPath, Output: r.Output,
 		Date: r.Date, StartTime: r.StartTime, Until: r.Until, Profile: r.Profile,
 		MaxItems: r.MaxItems, DownloadAttempts: r.DownloadAttempts,
-		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Pace: pace, Alert: r.Alert,
+		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Pace: pace, PhotoSource: source, Alert: r.Alert,
 	})
 }
 
@@ -74,6 +80,7 @@ type appSettings struct {
 	DownloadAttempts int     `json:"downloadAttempts"`
 	StallMinutes     int     `json:"stallMinutes"`
 	Pace             float64 `json:"pace"`
+	PhotoSource      string  `json:"photoSource"`
 	Alert            string  `json:"alert"`
 }
 
@@ -145,6 +152,7 @@ func (a *App) defaultSettings() appSettings {
 		DownloadAttempts: 3,
 		StallMinutes:     1,
 		Pace:             1,
+		PhotoSource:      string(scraper.OriginalPhotos),
 		Alert:            "toast",
 	}
 }
@@ -189,6 +197,10 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	}
 	if loaded.Pace >= scraper.MinPace && loaded.Pace <= scraper.MaxPace {
 		result.Pace = loaded.Pace
+	}
+	switch scraper.PhotoSource(loaded.PhotoSource) {
+	case scraper.OriginalPhotos, scraper.RecompressedPhotos:
+		result.PhotoSource = loaded.PhotoSource
 	}
 	if err := alert.ValidateMode(loaded.Alert); err == nil {
 		result.Alert = loaded.Alert

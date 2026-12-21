@@ -22,6 +22,7 @@
   let downloadAttempts = $state(3);
   let stallMinutes = $state(1);
   let pace = $state(1);
+  let photoSource = $state('original');
   let alertMode = $state('toast');
   let status = $state('idle');
   let message = $state('');
@@ -70,6 +71,7 @@
         downloadAttempts = settings.downloadAttempts || 3;
         stallMinutes = settings.stallMinutes ?? 1;
         pace = settings.pace || 1;
+        photoSource = settings.photoSource || 'original';
         alertMode = settings.alert || 'toast';
         output = mode === 'activity' ? activityOutput : attendanceOutput;
         maxItems = mode === 'activity' ? activityMax : attendanceMax;
@@ -104,6 +106,7 @@
       downloadAttempts: Number(downloadAttempts),
       stallMinutes: Number(stallMinutes),
       pace: Number(pace),
+      photoSource,
       alert: alertMode
     };
   }
@@ -134,6 +137,7 @@
       downloadAttempts,
       stallMinutes,
       pace,
+      photoSource,
       alertMode
     ];
     scheduleSaveSettings();
@@ -223,6 +227,7 @@
         downloadAttempts: Number(downloadAttempts),
         stallMinutes: Number(stallMinutes),
         pace: Number(pace),
+        photoSource,
         alert: alertMode
       });
       if (status === 'starting') status = 'running';
@@ -487,6 +492,18 @@
                   bind:value={pace}
                   required
                 />
+              </label>
+              <label class="field-group" for="photo-source">
+                <span class="field-label">Photo to save</span><select
+                  id="photo-source"
+                  bind:value={photoSource}
+                >
+                  <option value="original">Original from server</option><option
+                    value="recompressed"
+                  >
+                    App's recompressed copy
+                  </option>
+                </select>
               </label>
               <label class="field-group" for="alert">
                 <span class="field-label">Alert method</span><select

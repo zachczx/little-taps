@@ -78,13 +78,15 @@ func attendanceTimestamp(date time.Time, rawClock string) (time.Time, bool, erro
 }
 
 // devicePhoto is one photo the app downloaded. The app writes the file the
-// server sent to appDownloadDir, then saves a smaller re-encoded copy to
-// Pictures. The scraper pulls the app-folder copy when it is there, so saved
-// photos keep the server's bytes, and removes both copies after saving.
+// server sent to appDownloadDir, then saves a re-encoded copy, rotated
+// upright, to Pictures. The run's PhotoSource picks which copy is saved;
+// both are removed after saving.
 type devicePhoto struct {
 	pictures     string // copy in Pictures, whose arrival signals the download
 	picturesSize int64
-	source       string // copy that was pulled: the app-folder copy, or pictures
+	appCopy      string // the server's copy in appDownloadDir; empty if absent
+	appCopySize  int64
+	source       string // copy that was pulled: appCopy or pictures
 	sourceSize   int64
 	ext          string // extension for the saved file, from its contents
 }
@@ -128,10 +130,13 @@ func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) 
 			if err != nil {
 				return "", devicePhoto{}, err
 			}
-			photo.source, photo.sourceSize = remote, size
+			photo.appCopy, photo.appCopySize = remote, size
+			if adb.photoSource != RecompressedPhotos {
+				photo.source, photo.sourceSize = remote, size
+			}
 		}
 	}
-	if photo.source == photo.pictures && !adb.warnedNoAppCopy {
+	if adb.photoSource != RecompressedPhotos && photo.source == photo.pictures && !adb.warnedNoAppCopy {
 		adb.warnedNoAppCopy = true
 		adb.emit(Event{Kind: "warning", Message: "The app's own copy of the photo was not found; saving the smaller re-encoded copy from Pictures"})
 	}
@@ -158,6 +163,14 @@ func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) 
 	if err := os.Rename(pulled, staged); err != nil {
 		os.Remove(pulled)
 		return "", devicePhoto{}, err
+	}
+	// Rotating before the duplicate check keeps it comparing upright pixels.
+	// The Pictures copy is already upright.
+	if photo.ext == ".jpg" && photo.source != photo.pictures {
+		if err := uprightPhoto(ctx, adb, staged); err != nil {
+			os.Remove(staged)
+			return "", devicePhoto{}, err
+		}
 	}
 	return staged, photo, nil
 }
@@ -191,8 +204,8 @@ func imageExt(file, fallback string) (string, error) {
 // still has the size recorded when it was staged.
 func (a *adbClient) removeDownload(ctx context.Context, photo devicePhoto) error {
 	var errs []error
-	if photo.source != photo.pictures {
-		errs = append(errs, a.removeRemote(ctx, photo.source, photo.sourceSize))
+	if photo.appCopy != "" {
+		errs = append(errs, a.removeRemote(ctx, photo.appCopy, photo.appCopySize))
 	}
 	errs = append(errs, a.removeRemote(ctx, photo.pictures, photo.picturesSize))
 	return errors.Join(errs...)
