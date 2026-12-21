@@ -164,7 +164,7 @@ func readGrid(ctx context.Context, adb *adbClient) (gridDetails, error) {
 		if err := adb.tap(ctx, details.anrWait); err != nil {
 			return gridDetails{}, err
 		}
-		if err := sleep(ctx, 1500*time.Millisecond); err != nil {
+		if err := adb.settle(ctx, 1500*time.Millisecond); err != nil {
 			return gridDetails{}, err
 		}
 	}
@@ -180,14 +180,14 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 		if errors.Is(err, errANRDialog) {
 			return err
 		}
-		if err := sleep(ctx, time.Second); err != nil {
+		if err := adb.settle(ctx, time.Second); err != nil {
 			return err
 		}
 	}
 	if err := adb.tap(ctx, coords.close); err != nil {
 		return err
 	}
-	if err := sleep(ctx, 1500*time.Millisecond); err != nil {
+	if err := adb.settle(ctx, 1500*time.Millisecond); err != nil {
 		return err
 	}
 	if details, err := readGrid(ctx, adb); err == nil && details.visible {
@@ -198,7 +198,7 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 	if err := adb.back(ctx); err != nil {
 		return err
 	}
-	if err := sleep(ctx, 1500*time.Millisecond); err != nil {
+	if err := adb.settle(ctx, 1500*time.Millisecond); err != nil {
 		return err
 	}
 	if details, err := readGrid(ctx, adb); err == nil && details.visible {
@@ -314,7 +314,7 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 // returns that screen, so the caller does not need to read it again.
 func waitForNextDate(ctx context.Context, adb *adbClient, previous string) (gridDetails, error) {
 	for attempt := 0; attempt < 8; attempt++ {
-		if err := sleep(ctx, 500*time.Millisecond); err != nil {
+		if err := adb.settle(ctx, 500*time.Millisecond); err != nil {
 			return gridDetails{}, err
 		}
 		details, err := readGrid(ctx, adb)
@@ -374,11 +374,11 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 	if err := adb.tap(ctx, point); err != nil {
 		return err
 	}
-	if err := sleep(ctx, 1500*time.Millisecond); err != nil {
+	if err := adb.settle(ctx, 1500*time.Millisecond); err != nil {
 		return err
 	}
 	workErr := func() error {
-		name, err := adb.downloadPicture(ctx, coords.download, downloadAttempts, 8*time.Second)
+		name, err := adb.downloadPicture(ctx, coords.download, downloadAttempts, adb.paced(8*time.Second))
 		if err != nil {
 			return err
 		}

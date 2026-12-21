@@ -172,7 +172,7 @@ func dismissANRIfPresent(ctx context.Context, adb *adbClient) error {
 		if err := adb.tap(ctx, details.anrWait); err != nil {
 			return err
 		}
-		if err := sleep(ctx, 1500*time.Millisecond); err != nil {
+		if err := adb.settle(ctx, 1500*time.Millisecond); err != nil {
 			return err
 		}
 	}

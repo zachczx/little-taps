@@ -73,7 +73,7 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, ou
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		name, err := adb.downloadPicture(ctx, activityCoordinates.download, downloadAttempts, 8*time.Second)
+		name, err := adb.downloadPicture(ctx, activityCoordinates.download, downloadAttempts, adb.paced(8*time.Second))
 		if err != nil {
 			return err
 		}
@@ -188,5 +188,5 @@ func swipeActivity(ctx context.Context, adb *adbClient) error {
 	if err := adb.swipe(ctx, activityCoordinates.swipeFrom, activityCoordinates.swipeTo, 400*time.Millisecond); err != nil {
 		return err
 	}
-	return sleep(ctx, 3*time.Second)
+	return adb.settle(ctx, 3*time.Second)
 }

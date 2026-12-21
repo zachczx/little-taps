@@ -22,6 +22,8 @@ const (
 	MaxDownloadAttempts      = 10
 	MaxStallAfter            = 24 * time.Hour
 	MaxStallMinutes          = int(MaxStallAfter / time.Minute)
+	MinPace                  = 0.5
+	MaxPace                  = 3.0
 )
 
 // Options is the interface-independent input to the Go scraper.
@@ -38,7 +40,10 @@ type Options struct {
 	MaxItems         int
 	DownloadAttempts int
 	StallAfter       time.Duration
-	Alert            string
+	// Pace scales the waits for the app to settle after a tap or swipe and
+	// the timeouts for a photo to appear: above 1 is slower, below 1 faster.
+	Pace  float64
+	Alert string
 }
 
 // Plan is a validated run returned by Prepare.
@@ -64,7 +69,7 @@ type Interaction struct {
 func DefaultOptions(mode Mode) Options {
 	options := Options{
 		Mode: mode, Serial: "emulator-5554", StartTime: "11:00:00", Profile: "emulator",
-		DownloadAttempts: 3, StallAfter: time.Minute, Alert: "toast",
+		DownloadAttempts: 3, StallAfter: time.Minute, Pace: 1, Alert: "toast",
 	}
 	switch mode {
 	case ActivityMode:
@@ -100,6 +105,9 @@ func Prepare(options Options) (Plan, error) {
 	}
 	if options.StallAfter < 0 || options.StallAfter > MaxStallAfter {
 		return Plan{}, fmt.Errorf("stall alert must be between 0 and %s", MaxStallAfter)
+	}
+	if !(options.Pace >= MinPace && options.Pace <= MaxPace) {
+		return Plan{}, fmt.Errorf("pace must be between %g and %g", MinPace, MaxPace)
 	}
 	if err := alert.ValidateMode(options.Alert); err != nil {
 		return Plan{}, err
@@ -192,6 +200,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	}()
 	adb = newADB(plan.options.Serial, executable)
 	adb.report = report
+	adb.pace = plan.options.Pace
 	if err := adb.checkDevice(ctx); err != nil {
 		return err
 	}

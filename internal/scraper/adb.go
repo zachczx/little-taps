@@ -25,8 +25,10 @@ type adbClient struct {
 	timeout    time.Duration
 	// retryDelay is the base pause between read retries; zero retries at once.
 	retryDelay time.Duration
-	runFn      func(context.Context, ...string) ([]byte, error)
-	report     func(Event)
+	// pace scales the fixed waits for the app to settle; zero means 1.
+	pace   float64
+	runFn  func(context.Context, ...string) ([]byte, error)
+	report func(Event)
 }
 
 func (a *adbClient) emit(event Event) {
@@ -207,7 +209,7 @@ func (a *adbClient) downloadPicture(ctx context.Context, button coordinate, atte
 		}
 		if attempt < attempts {
 			a.emit(Event{Kind: "retry", Message: fmt.Sprintf("No photo after tap %d/%d; retrying", attempt, attempts)})
-			if err := sleep(ctx, time.Second); err != nil {
+			if err := a.settle(ctx, time.Second); err != nil {
 				return "", err
 			}
 			lateName, err := a.waitNewPicture(ctx, before, 0)
@@ -308,6 +310,19 @@ func (a *adbClient) removePicture(ctx context.Context, name string, expectedSize
 // local os/exec arguments so filenames cannot become shell instructions.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
+}
+
+// paced scales a wait for the app to settle by the run's pace.
+func (a *adbClient) paced(duration time.Duration) time.Duration {
+	if a.pace <= 0 {
+		return duration
+	}
+	return time.Duration(float64(duration) * a.pace)
+}
+
+// settle waits for the app to react to an input, scaled by the run's pace.
+func (a *adbClient) settle(ctx context.Context, duration time.Duration) error {
+	return sleep(ctx, a.paced(duration))
 }
 
 func sleep(ctx context.Context, duration time.Duration) error {

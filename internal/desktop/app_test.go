@@ -38,6 +38,11 @@ func TestValidateScrapeRequest(t *testing.T) {
 		t.Fatal("unbounded download attempts must fail")
 	}
 	invalid = valid
+	invalid.Pace = 5
+	if _, err := invalid.prepare(); err == nil {
+		t.Fatal("pace above the maximum must fail")
+	}
+	invalid = valid
 	invalid.Date = ""
 	if _, err := invalid.prepare(); err == nil {
 		t.Fatal("activity without a date must fail")
@@ -220,13 +225,14 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.Profile = "pixel8" // legacy alias should normalize to pixel8pro
 	custom.Alert = "sound"
 	custom.StallMinutes = 5
+	custom.Pace = 1.5
 	if err := app.SaveSettings(custom); err != nil {
 		t.Fatal(err)
 	}
 	loaded := app.LoadSettings()
 	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
-		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 {
+		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
 	}
 }
