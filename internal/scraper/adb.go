@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"small-app-scraper/internal/proc"
 )
 
 const picturesDir = "/storage/emulated/0/Pictures"
@@ -45,6 +47,7 @@ func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
 	defer cancel()
 	fullArgs := append([]string{"-s", a.serial}, args...)
 	cmd := exec.CommandContext(callCtx, a.executable, fullArgs...)
+	proc.HideWindow(cmd)
 	// A newly started ADB server can inherit the output pipe; stop waiting for it
 	// shortly after the client exits or is killed.
 	cmd.WaitDelay = 2 * time.Second

@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"small-app-scraper/internal/proc"
 )
 
 var (
@@ -41,7 +43,7 @@ Set-ItemProperty -Path $reg -Name 'DisplayName' -Value $title -Force
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
 	cmd.Env = append(os.Environ(), "SMALL_WONDER_TOAST_MESSAGE="+message)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	proc.HideWindow(cmd)
 	if err := cmd.Run(); err != nil {
 		playAlertSound()
 	}
