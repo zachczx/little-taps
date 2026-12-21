@@ -31,8 +31,8 @@ Check before pushing with `just check` (CLI: gofmt, vet, tests and a build) or `
 
 ## Requirements
 
-- Go 1.25 or newer to build
-- Node.js 20.19 or newer, pnpm, and Wails CLI v2.15 to build the desktop app
+- Go 1.26 or newer to build
+- Node.js 20.19 or newer, pnpm, and Wails CLI v2.17 to build the desktop app
 - Microsoft WebView2 Runtime to open the desktop window
 - Android platform-tools (`adb`)
 - Optional: ExifTool on `PATH`, only to write capture dates into PNG or GIF photos
@@ -43,7 +43,7 @@ The built executable still needs ADB at runtime. It finds ADB on `PATH`, through
 For desktop builds, install the Wails CLI version used by `go.mod` once:
 
 ```powershell
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.15.0
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
 wails version
 ```
 
