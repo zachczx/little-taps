@@ -93,6 +93,15 @@
   let notedCount = $state(0);
   let retryCount = $state(0);
   let runStartedAt = $state(0);
+  // The latest photo the run saved, shown to confirm it saves real photos.
+  let lastPhoto = $state(null); // { file, time, src }
+  let lastPhotoTimer = null;
+  // The device screen saved with a failed run's diagnostics.
+  let failureShot = $state('');
+  // Where an activity run for the chosen date would continue.
+  let activityForecast = $state(null); // { saved, problem }
+  let checkingStart = $state(false);
+  let tipDismissed = $state(localStorage.getItem('notificationTipDismissed') === '1');
   // Attendance dates read in this run, and how far it has to go when a stop
   // date or year folder says where it ends; daysTotal is 0 otherwise.
   let pagesRead = $state(0);
@@ -226,10 +235,16 @@
   };
   // Progress lines worth keeping in the readable log.
   const readableProgress = /^(Skipped|Reached|Stopped|Starting|Already)/;
+  // The readable log leaves out progress steps, and the error the banner
+  // above it already shows.
   let shownEvents = $derived(
     logMode === 'verbose'
       ? events
-      : events.filter((event) => event.kind !== 'progress' || readableProgress.test(event.message))
+      : events.filter(
+          (event) =>
+            (event.kind !== 'progress' || readableProgress.test(event.message)) &&
+            !(event.kind === 'error' && status === 'error' && event.message === message)
+        )
   );
 
   function chooseLogMode(next) {
@@ -241,6 +256,24 @@
   $effect(() => {
     void [mode, serial, profile, adbPath];
     doctorReport = null;
+  });
+
+  // Forecast where an activity run would continue, before Start.
+  $effect(() => {
+    void stockRefresh;
+    if (mode !== 'activity' || busy || !output.trim() || !date || !startTime) {
+      activityForecast = null;
+      return;
+    }
+    let stale = false;
+    callGo('ActivityResume', output.trim(), date, startTime, monthFolders)
+      .then((result) => {
+        if (!stale) activityForecast = result;
+      })
+      .catch(() => {
+        if (!stale) activityForecast = null;
+      });
+    return () => (stale = true);
   });
 
   // Tick elapsed seconds while a run is active.
@@ -488,6 +521,10 @@
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
     if (event.kind === 'saved') {
       saved += 1;
+      if (event.file) showLastPhoto(event.file, item.time);
+    }
+    if (event.kind === 'error' && event.diagnosticsDir) {
+      loadFailureShot(event.diagnosticsDir);
     }
     if (event.kind === 'retry') {
       retryCount += 1;
@@ -528,7 +565,62 @@
     }
   }
 
+  // Reads the latest saved photo at most every 1.5 seconds: previews are
+  // full-size files, and an activity run saves one every few seconds.
+  function showLastPhoto(file, time) {
+    lastPhoto = { file, time, src: lastPhoto?.src ?? '' };
+    if (lastPhotoTimer) return;
+    lastPhotoTimer = setTimeout(async () => {
+      lastPhotoTimer = null;
+      const target = lastPhoto?.file;
+      if (!target) return;
+      try {
+        const src = await callGo('ReadRunPhoto', target);
+        if (lastPhoto?.file === target) lastPhoto = { ...lastPhoto, src };
+      } catch {
+        // The name and time still show; the preview is only a confirmation.
+      }
+    }, 1500);
+  }
+
+  async function loadFailureShot(dir) {
+    try {
+      failureShot = await callGo('ReadDiagnosticsScreenshot', dir);
+    } catch {
+      failureShot = '';
+    }
+  }
+
+  function fileName(path) {
+    return path.split(/[\\/]/).pop();
+  }
+
+  function dismissTip() {
+    tipDismissed = true;
+    localStorage.setItem('notificationTipDismissed', '1');
+  }
+
+  // Runs the preflight check before a run and stops on the first failing
+  // item, so the problem is named before the run starts.
   async function start() {
+    if (busy || !ready || checkingStart) return;
+    checkingStart = true;
+    message = '';
+    try {
+      await runDoctor();
+    } finally {
+      checkingStart = false;
+    }
+    const failed = doctorReport?.items?.find((item) => item.status === 'fail');
+    if (failed) {
+      status = 'idle';
+      message = `Preflight check failed: ${failed.label}: ${failed.detail}. Fix it, then start again.`;
+      return;
+    }
+    await startRun();
+  }
+
+  async function startRun() {
     if (busy || !ready) return;
     saveSettingsNow();
     message = '';
@@ -542,6 +634,8 @@
     daysTotal = 0;
     runMode = mode;
     selectedDate = '';
+    lastPhoto = null;
+    failureShot = '';
     elapsedSeconds = 0;
     runStartedAt = Date.now();
     events = [];
@@ -915,6 +1009,21 @@
                   <input id="start-time" type="time" step="1" bind:value={startTime} required />
                 </label>
               </div>
+              {#if activityForecast}
+                <p
+                  class={['help', 'forecast', { problem: activityForecast.problem }]}
+                  role="status"
+                >
+                  {#if activityForecast.problem}
+                    A run would not start: {activityForecast.problem}.
+                  {:else if activityForecast.saved}
+                    {activityForecast.saved} photo{activityForecast.saved === 1 ? '' : 's'} already saved
+                    for this date. The run resumes at photo {activityForecast.saved + 1}.
+                  {:else}
+                    Nothing saved for this date yet. The run starts at photo 1.
+                  {/if}
+                </p>
+              {/if}
             {:else}
               <div class="field-group">
                 <div class="label-row">
@@ -992,7 +1101,12 @@
                 </button>
               </div>
 
-              <p class="preflight-tip">Turn off Small Wonder notifications on the device first.</p>
+              {#if !tipDismissed}
+                <p class="preflight-tip">
+                  Turn off Small Wonder notifications on the device first.
+                  <button class="link-button" type="button" onclick={dismissTip}>Got it</button>
+                </p>
+              {/if}
 
               {#if doctorReport}
                 <ul class="doctor-list" role="status">
@@ -1047,14 +1161,18 @@
             <button
               class="button primary primary-cta"
               type="submit"
-              disabled={!ready}
+              disabled={!ready || checkingStart}
               aria-describedby={!ready ? 'start-hint' : undefined}
             >
               <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
                 <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
               </svg>
-              <span>Start {mode === 'activity' ? 'activity' : 'attendance'} run</span>
-              {#if ready}
+              <span>
+                {checkingStart
+                  ? 'Checking the screen…'
+                  : `Start ${mode === 'activity' ? 'activity' : 'attendance'} run`}
+              </span>
+              {#if ready && !checkingStart}
                 <kbd class="cta-kbd">Ctrl+Enter</kbd>
               {/if}
             </button>
@@ -1244,6 +1362,28 @@
           </div>
         {/if}
 
+        {#if lastPhoto}
+          <div class="last-photo">
+            <button
+              class="last-photo-thumb"
+              type="button"
+              disabled={!lastPhoto.src}
+              onclick={() => (lightboxSrc = lastPhoto.src)}
+              title="Enlarge the last saved photo"
+            >
+              {#if lastPhoto.src}
+                <img src={lastPhoto.src} alt="Last saved" />
+              {:else}
+                <span class="thumb-fallback">…</span>
+              {/if}
+            </button>
+            <div>
+              <span class="summary-label">Last saved at {lastPhoto.time}</span>
+              <span class="path-text" title={lastPhoto.file}>{fileName(lastPhoto.file)}</span>
+            </div>
+          </div>
+        {/if}
+
         {#if message}
           <div
             class={[
@@ -1268,6 +1408,21 @@
               {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
             {/if}
           </div>
+        {/if}
+
+        {#if failureShot && status === 'error'}
+          <figure class="failure-shot">
+            <button
+              type="button"
+              onclick={() => (lightboxSrc = failureShot)}
+              title="Enlarge the device screen"
+            >
+              <img src={failureShot} alt="Device screen when the run failed" />
+            </button>
+            <figcaption>
+              The device screen when the run failed.
+            </figcaption>
+          </figure>
         {/if}
 
         <div class="event-heading">

@@ -515,3 +515,79 @@ func TestParseDoctorLine(t *testing.T) {
 		t.Fatalf("unexpected warn item: %+v, %v", item, ok)
 	}
 }
+
+func TestAppActivityResumeForecast(t *testing.T) {
+	folder := t.TempDir()
+	app := &App{}
+	if got := app.ActivityResume(folder, "2025-12-19", "11:00:00", false); got.Saved != 0 || got.Problem != "" {
+		t.Fatalf("empty folder: %+v", got)
+	}
+	for _, name := range []string{"2025-12-19_110000_000.jpg", "2025-12-19_110001_001.jpg"} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte("photo"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := app.ActivityResume(folder, "2025-12-19", "11:00:00", false); got.Saved != 2 || got.Problem != "" {
+		t.Fatalf("two saved photos: %+v", got)
+	}
+	// A gap in the sequence makes a run refuse to start, so say why.
+	if err := os.WriteFile(filepath.Join(folder, "2025-12-19_110003_003.jpg"), []byte("photo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.ActivityResume(folder, "2025-12-19", "11:00:00", false); got.Problem == "" {
+		t.Fatalf("a gap should be reported: %+v", got)
+	}
+}
+
+func TestAppReadRunPhotoStaysInTheRunFolder(t *testing.T) {
+	folder := t.TempDir()
+	photo := filepath.Join(folder, "03", "2026-03-14_0830_sign-in.jpg")
+	if err := os.MkdirAll(filepath.Dir(photo), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(photo, []byte("jpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "other.jpg")
+	if err := os.WriteFile(outside, []byte("jpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{}
+	if _, err := app.ReadRunPhoto(photo); err == nil {
+		t.Fatal("reading before any run must be rejected")
+	}
+	app.runOutput = folder
+	got, err := app.ReadRunPhoto(photo)
+	if err != nil || got != "data:image/jpeg;base64,anBlZw==" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := app.ReadRunPhoto(outside); err == nil {
+		t.Fatal("a photo outside the run's folder must be rejected")
+	}
+}
+
+func TestAppReadDiagnosticsScreenshot(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(scraper.AppDataDirEnv, root)
+	dir := filepath.Join(root, "diagnostics", "20260314-101500-attendance-1")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "screen.png"), []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{}
+	got, err := app.ReadDiagnosticsScreenshot(dir)
+	if err != nil || got != "data:image/png;base64,cG5n" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	elsewhere := t.TempDir()
+	if err := os.WriteFile(filepath.Join(elsewhere, "screen.png"), []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{elsewhere, filepath.Join(root, "diagnostics"), filepath.Join(dir, "..", "..")} {
+		if _, err := app.ReadDiagnosticsScreenshot(bad); err == nil {
+			t.Fatalf("%s must be rejected", bad)
+		}
+	}
+}

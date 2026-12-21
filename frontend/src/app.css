@@ -873,6 +873,82 @@ input.slider:disabled {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.last-photo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  min-width: 0;
+}
+.last-photo > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.last-photo .path-text {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.last-photo-thumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-inset);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.last-photo-thumb img,
+.failure-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.failure-shot {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+}
+.failure-shot button {
+  flex: none;
+  width: 96px;
+  height: 180px;
+  padding: 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: #16140c;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.failure-shot img {
+  object-fit: contain;
+}
+.failure-shot figcaption {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.help.forecast {
+  margin: calc(-1 * var(--space-2)) 0 var(--space-4);
+}
+.help.forecast.problem {
+  color: var(--color-alert);
+  font-weight: 500;
+}
 /* Missing-photo question card */
 .question {
   display: flex;
