@@ -36,6 +36,9 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 			return err
 		}
 	}
+	if err := runPreflight(ctx, adb, activityMode, attendanceCoordinates{}); err != nil {
+		return err
+	}
 	adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Starting at photo %d", saved+1), Current: start.Format("2006-01-02"), Saved: saved})
 	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
 	defer monitor.Close()

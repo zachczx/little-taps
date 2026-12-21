@@ -35,7 +35,7 @@ The default target is `cli`. `-Check` runs Go tests and vet; app targets also ch
 - Android platform-tools (`adb`) and ExifTool. ExifTool must be on `PATH`.
 - An emulator or device logged into the app
 
-The built executable still needs ADB and ExifTool at runtime. It finds ADB on `PATH`, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or in the usual Windows Android SDK location. Use `--adb PATH` for another installation. The default serial and coordinates target the emulated Pixel 8 Pro used by the original scripts. Check connected devices before running and use `--serial` for another device. Attendance also has a `--profile pixel8` coordinate set from the original script. Activity coordinates have only been recorded for the emulator.
+The built executable still needs ADB and ExifTool at runtime. It finds ADB on `PATH`, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or in the usual Windows Android SDK location. Use `--adb PATH` for another installation. The default serial and coordinates target the emulated Pixel 8 Pro (1344x2992) used by the original scripts. Check connected devices before running and use `--serial` for another device. Attendance also has a `--profile pixel8pro` coordinate set for a physical Pixel 8 Pro (`--profile pixel8` is kept as an alias). Activity coordinates have only been recorded for the emulator.
 
 For desktop builds, install the Wails CLI version used by `go.mod` once:
 
@@ -85,8 +85,11 @@ From this directory:
 ```powershell
 .\build.ps1 -Target cli
 .\build\bin\small-app-scraper.exe help
+.\build\bin\small-app-scraper.exe doctor --serial emulator-5554
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
 ```
+
+`doctor` runs the same preflight checks used before a scrape: ADB and ExifTool discovery, device readiness, screen resolution against the selected profile, foreground app (`com.taidii.diibear.busybees`), and (for attendance mode) grid visibility.
 
 If ADB is already on `PATH`, `adb devices` works as well.
 
@@ -132,7 +135,8 @@ To apply the original manual timestamp repair rule to a file or a directory's im
 
 ## Operational notes
 
-- The app is controlled through recorded tap and swipe coordinates. If its layout or screen resolution changes, update the coordinate profiles before running.
+- Before the first tap, both modes run preflight checks on the screen resolution (`wm size`) and foreground package (`com.taidii.diibear.busybees`). Attendance uses UI node bounds for the grid's photo thumbnails and previous-date arrow when available, falling back to profile coordinates, and automatically taps **Wait** if Android shows an "isn't responding" (ANR) dialog.
+- Every run writes a full log under `%APPDATA%\Small Wonder Scraper\logs\`. If a run stops on an error (rather than user cancellation), a diagnostics folder (`run.log`, `ui.xml`, and `screen.png`) is saved under `%APPDATA%\Small Wonder Scraper\diagnostics\`, outside the repository.
 - ADB waits up to eight seconds for a newly downloaded filename under the device's Pictures directory, then waits for its size to settle. It compares device and local sizes after the pull. Attendance leaves device downloads in place; activity checks the device size again before removing a verified download.
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Metadata must succeed before the file is moved to its final name. Existing final names are not overwritten.

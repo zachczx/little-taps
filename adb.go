@@ -90,6 +90,26 @@ func (a *adbClient) dumpUI(ctx context.Context) ([]byte, error) {
 	return a.run(ctx, "exec-out", "cat", uiDumpPath)
 }
 
+func (a *adbClient) screencap(ctx context.Context) ([]byte, error) {
+	return a.run(ctx, "exec-out", "screencap", "-p")
+}
+
+func (a *adbClient) screenSize(ctx context.Context) (screenDimensions, error) {
+	output, err := a.shell(ctx, "wm size")
+	if err != nil {
+		return screenDimensions{}, err
+	}
+	return parseWMSize(string(output))
+}
+
+func (a *adbClient) foregroundApp(ctx context.Context) (string, bool, error) {
+	output, err := a.shell(ctx, "dumpsys window")
+	if err != nil {
+		return "", false, err
+	}
+	return parseForegroundApp(string(output))
+}
+
 func (a *adbClient) listPictures(ctx context.Context) ([]string, error) {
 	output, err := a.shell(ctx, "ls -1 -t -- "+shellQuote(picturesDir))
 	if err != nil {

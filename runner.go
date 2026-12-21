@@ -117,7 +117,7 @@ func prepareScrape(options scrapeOptions) (scrapePlan, error) {
 }
 
 // executeScrape consumes a plan returned by prepareScrape and owns per-run resources.
-func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInteraction) error {
+func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInteraction) (runErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -125,11 +125,34 @@ func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInter
 	if err != nil {
 		return err
 	}
-	if interaction.Report != nil {
-		interaction.Report(runEvent{Kind: "progress", Message: "Checking ADB and ExifTool"})
-		notify.report = func(message string) {
-			interaction.Report(runEvent{Kind: "alert", Message: message})
+	recorder, _ := newRunRecorder(plan.options.Mode)
+	defer recorder.Close()
+
+	report := func(event runEvent) {
+		recorder.Record(event)
+		if interaction.Report != nil {
+			interaction.Report(event)
 		}
+	}
+
+	var adb *adbClient
+	defer func() {
+		if runErr != nil && ctx.Err() == nil {
+			recorder.RecordError(runErr)
+			if diagDir, diagErr := recorder.SaveDiagnostics(adb, plan.options.Mode, runErr); diagErr == nil && diagDir != "" {
+				report(runEvent{
+					Kind:           "warning",
+					Message:        "Saved failure diagnostics",
+					File:           diagDir,
+					DiagnosticsDir: diagDir,
+				})
+			}
+		}
+	}()
+
+	report(runEvent{Kind: "progress", Message: "Checking ADB and ExifTool", LogFile: recorder.LogPath()})
+	notify.report = func(message string) {
+		report(runEvent{Kind: "alert", Message: message})
 	}
 	executable, err := resolveADB(plan.options.ADBPath)
 	if err != nil {
@@ -138,8 +161,8 @@ func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInter
 	if err := requireTools("exiftool"); err != nil {
 		return err
 	}
-	adb := newADB(plan.options.Serial, executable)
-	adb.report = interaction.Report
+	adb = newADB(plan.options.Serial, executable)
+	adb.report = report
 	if err := adb.checkDevice(ctx); err != nil {
 		return err
 	}

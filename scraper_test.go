@@ -303,6 +303,106 @@ func TestProgressMonitorAlertsOncePerStall(t *testing.T) {
 	}
 }
 
+func TestParseWMSize(t *testing.T) {
+	size, err := parseWMSize("Physical size: 1344x2992\n")
+	if err != nil || size != (screenDimensions{1344, 2992}) {
+		t.Fatalf("unexpected physical size: %+v, %v", size, err)
+	}
+	size, err = parseWMSize("Physical size: 1080x2400\nOverride size: 1344x2992\n")
+	if err != nil || size != (screenDimensions{1344, 2992}) {
+		t.Fatalf("override size should win: %+v, %v", size, err)
+	}
+	if _, err := parseWMSize("unexpected output"); err == nil {
+		t.Fatal("invalid wm size output must fail")
+	}
+}
+
+func TestParseForegroundApp(t *testing.T) {
+	pkg, anr, err := parseForegroundApp("  mCurrentFocus=Window{123 u0 com.taidii.diibear.busybees/com.taidii.diibear.busybees.MainActivity}\n")
+	if err != nil || anr || pkg != appPackageName {
+		t.Fatalf("unexpected focus parse: %q, %v, %v", pkg, anr, err)
+	}
+	pkg, anr, err = parseForegroundApp("  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{abc u0 com.taidii.diibear.busybees/.PhotoActivity t10}\n")
+	if err != nil || anr || pkg != appPackageName {
+		t.Fatalf("expected fallback to mFocusedApp: %q, %v, %v", pkg, anr, err)
+	}
+	pkg, anr, err = parseForegroundApp("  mCurrentFocus=Window{999 u0 Application Not Responding: com.taidii.diibear.busybees}\n")
+	if err != nil || !anr || pkg != appPackageName {
+		t.Fatalf("expected ANR detection: %q, %v, %v", pkg, anr, err)
+	}
+}
+
+func TestParseGridBoundsAndANR(t *testing.T) {
+	xml := `<hierarchy>` +
+		`<node resource-id="` + gridDateID + `" text="19 Dec 2025"/>` +
+		`<node resource-id="` + dropOffID + `" text="08:45"/>` +
+		`<node resource-id="` + dropOffPhotoID + `" bounds="[150,913][537,1300]"/>` +
+		`<node resource-id="` + pickUpPhotoID + `" bounds="[807,913][1194,1300]"/>` +
+		`<node resource-id="` + prevDateID + `" bounds="[45,392][135,482]"/>` +
+		`</hierarchy>`
+	details, err := parseGrid([]byte(xml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !details.hasLeftPhoto || details.leftPhoto != (coordinate{343, 1106}) {
+		t.Fatalf("unexpected left photo center: %+v", details)
+	}
+	if !details.hasRightPhoto || details.rightPhoto != (coordinate{1000, 1106}) {
+		t.Fatalf("unexpected right photo center: %+v", details)
+	}
+	if !details.hasPrevious || details.previous != (coordinate{90, 437}) {
+		t.Fatalf("unexpected previous center: %+v", details)
+	}
+}
+
+func TestReadGridDismissesANRDialog(t *testing.T) {
+	dumps := 0
+	var tapped []string
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch {
+		case cmd == "shell rm -f '"+uiDumpPath+"'", cmd == "shell uiautomator dump '"+uiDumpPath+"'":
+			return nil, nil
+		case cmd == "exec-out cat "+uiDumpPath:
+			dumps++
+			if dumps == 1 {
+				return []byte(`<hierarchy><node resource-id="android:id/aerr_close" bounds="[82,1469][1262,1613]"/><node resource-id="android:id/aerr_wait" bounds="[82,1613][1262,1757]"/></hierarchy>`), nil
+			}
+			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="19 Dec 2025"/></hierarchy>`), nil
+		case strings.HasPrefix(cmd, "shell input tap "):
+			tapped = append(tapped, cmd)
+			return nil, nil
+		default:
+			t.Fatalf("unexpected command: %s", cmd)
+			return nil, nil
+		}
+	}}
+	details, err := readGrid(context.Background(), adb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !details.visible || details.date != "19 Dec 2025" {
+		t.Fatalf("expected grid after ANR dismissal: %+v", details)
+	}
+	if len(tapped) != 1 || tapped[0] != "shell input tap 672 1685" {
+		t.Fatalf("expected tap on Wait button center, got %v", tapped)
+	}
+}
+
+func TestAttendanceProfilePixel8ProAlias(t *testing.T) {
+	pro, err := attendanceProfile("pixel8pro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := attendanceProfile("pixel8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pro != legacy || pro.screen != (screenDimensions{1344, 2992}) {
+		t.Fatalf("unexpected pixel8pro profile: pro=%+v, legacy=%+v", pro, legacy)
+	}
+}
+
 func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 	toolDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(toolDir, "exiftool.cmd"), []byte("@exit /b 0\r\n"), 0o700); err != nil {
@@ -328,6 +428,8 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 		`<node resource-id="` + gridDateID + `" text="19 Dec 2025"/>` +
 		`<node resource-id="` + dropOffID + `" text="08:45"/>` +
 		`<node resource-id="` + pickUpID + `" text="00:00"/>` +
+		`<node resource-id="` + dropOffPhotoID + `" bounds="[150,913][537,1300]"/>` +
+		`<node resource-id="` + prevDateID + `" bounds="[45,392][135,482]"/>` +
 		`</hierarchy>`
 
 	listed := 0
@@ -335,6 +437,10 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
 		cmd := strings.Join(args, " ")
 		switch {
+		case cmd == "shell wm size":
+			return []byte("Physical size: 1344x2992\n"), nil
+		case cmd == "shell dumpsys window":
+			return []byte("  mCurrentFocus=Window{123 u0 " + appPackageName + "/.MainActivity}\n"), nil
 		case cmd == "shell rm -f '"+uiDumpPath+"'", cmd == "shell uiautomator dump '"+uiDumpPath+"'":
 			return nil, nil
 		case cmd == "exec-out cat "+uiDumpPath:
@@ -368,8 +474,12 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 	if _, err := os.Stat(savedFile); err != nil {
 		t.Fatalf("expected photo saved on inclusive --until date (%s): %v", savedFile, err)
 	}
+	// Verify left photo tap used node bounds center (343, 1106), and Previous (90, 437) was NOT tapped.
+	if len(taps) == 0 || taps[0] != "shell input tap 343 1106" {
+		t.Fatalf("expected first tap on left photo node bounds center, got %v", taps)
+	}
 	for _, tapCmd := range taps {
-		if tapCmd == "shell input tap 103 526" {
+		if tapCmd == "shell input tap 90 437" || tapCmd == "shell input tap 103 526" {
 			t.Fatalf("should stop after inclusive --until date without tapping Previous: %v", taps)
 		}
 	}
