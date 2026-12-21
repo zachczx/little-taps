@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -278,6 +279,7 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		}
 	}
 	warnedYears := map[int]bool{}
+	var first time.Time
 	for page := 0; page < maxPages; page++ {
 		var details gridDetails
 		if next != nil {
@@ -323,7 +325,12 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		if details.hasPrevious {
 			previousPoint = details.previous
 		}
-		adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Attendance %s: sign-in %q, sign-out %q", dateKey, details.signIn, details.signOut), Current: dateKey})
+		if first.IsZero() {
+			first = date
+		}
+		pageEvent := Event{Kind: "progress", Message: fmt.Sprintf("Attendance %s: sign-in %q, sign-out %q", dateKey, details.signIn, details.signOut), Current: dateKey, Page: page + 1}
+		pageEvent.DaysDone, pageEvent.DaysTotal = attendanceProgress(first, date, attendanceEnd(until, layout, date.Location()))
+		adb.emit(pageEvent)
 		for _, photo := range []struct {
 			side  attendanceSide
 			clock string
@@ -387,6 +394,34 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		next = &nextDetails
 	}
 	return nil
+}
+
+// attendanceEnd is the earliest date a run will read: the later of the stop
+// date and the start of a year folder. It is zero when neither applies, and
+// the run then ends only at its page limit.
+func attendanceEnd(until time.Time, layout saveLayout, location *time.Location) time.Time {
+	end := until
+	if floor := layout.yearStart(location); !floor.IsZero() && (end.IsZero() || floor.After(end)) {
+		end = floor
+	}
+	return end
+}
+
+// attendanceProgress is how many calendar days a run walking back from first
+// has behind it at date, out of the days from first to end. Both are 0 when
+// end is not known or not before first.
+func attendanceProgress(first, date, end time.Time) (done, total int) {
+	if end.IsZero() || end.After(first) {
+		return 0, 0
+	}
+	total = calendarDays(end, first) + 1
+	done = min(max(calendarDays(date, first), 0), total)
+	return done, total
+}
+
+// calendarDays is the number of whole days from a to b.
+func calendarDays(a, b time.Time) int {
+	return int(math.Round(b.Sub(a).Hours() / 24))
 }
 
 // jumpBatch is how many Previous taps are made between screen reads when

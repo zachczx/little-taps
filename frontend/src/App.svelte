@@ -4,6 +4,7 @@
   import mark from './assets/mark.svg';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
+  import DayInspector from './DayInspector.svelte';
 
   function todayLocalISO() {
     const now = new Date();
@@ -92,6 +93,16 @@
   let notedCount = $state(0);
   let retryCount = $state(0);
   let runStartedAt = $state(0);
+  // Attendance dates read in this run, and how far it has to go when a stop
+  // date or year folder says where it ends; daysTotal is 0 otherwise.
+  let pagesRead = $state(0);
+  let daysDone = $state(0);
+  let daysTotal = $state(0);
+  // The mode of the last run, whose result the monitor shows.
+  let runMode = $state('');
+  // The date inspected in the side pane, and the latest stocktake of the folder.
+  let selectedDate = $state('');
+  let stock = $state(null);
   let elapsedSeconds = $state(0);
 
   // Newest first, capped so long runs stay responsive; the log file keeps every event.
@@ -149,9 +160,58 @@
       adbPath.trim() !== ''
   );
 
+  // The item limit is a safety cap, not the amount of work, so the bar fills
+  // only when the run knows where it ends; otherwise it stays indeterminate.
   let progressPercent = $derived(
-    busy && maxItems > 0 && saved > 0 ? Math.min(100, Math.round((saved / maxItems) * 100)) : 0
+    busy && daysTotal > 0 ? Math.min(100, Math.round((daysDone / daysTotal) * 100)) : null
   );
+  let progressText = $derived.by(() => {
+    if (progressPercent !== null) {
+      const end = until || `the start of the ${outputYear} folder`;
+      return `Day ${Math.min(daysDone + 1, daysTotal)} of ${daysTotal}, back to ${end}`;
+    }
+    if (runMode === 'attendance') {
+      return until
+        ? 'Measuring once the first date is read'
+        : 'No stop date set, so the end is not known';
+    }
+    return 'The number of photos in the app is not known in advance';
+  });
+
+  let inspectedRecord = $derived.by(() => {
+    if (!selectedDate || !stock) return null;
+    if (mode === 'attendance')
+      return (stock.attendance ?? []).find((day) => day.date === selectedDate) ?? null;
+    return (stock.activity ?? []).find((day) => day.date === selectedDate) ?? null;
+  });
+  let inspectedHoliday = $derived(
+    (stock?.holidays ?? []).find((day) => day.date === selectedDate)?.name ?? ''
+  );
+  let showInspector = $derived(!!selectedDate && !(question && busy));
+
+  // The next step after a run stopped or failed. Continue jumps to the
+  // earliest saved date, which is where an interrupted run stopped only when
+  // nothing older is saved; otherwise a run from the app's date re-reads the
+  // saved dates and skips their photos.
+  let resume = $derived.by(() => {
+    if (busy || !['error', 'stopped'].includes(status) || runMode !== mode) return null;
+    if (mode === 'activity') return { label: `Resume ${date}`, continueRun: false };
+    const earliest = stock?.attendance?.[0]?.date;
+    if (earliest && current && earliest >= current) {
+      return { label: `Resume from ${earliest}`, continueRun: true };
+    }
+    return { label: "Run again from the app's date", continueRun: false };
+  });
+
+  let runSummary = $derived.by(() => {
+    const parts = [serial.trim()];
+    if (mode === 'activity') parts.push(`${date} from ${startTime}`);
+    else {
+      parts.push(continueRun ? 'from the earliest saved date' : "from the app's date");
+      parts.push(until ? `back to ${until}` : 'no stop date');
+    }
+    return parts.join(' · ');
+  });
 
   const eventLabels = {
     progress: 'Progress',
@@ -196,7 +256,7 @@
 
   // A question can appear below the fold when the panes are stacked.
   $effect(() => {
-    if (question && questionPanel) questionPanel.scrollIntoView({ block: 'nearest' });
+    if (question && busy && questionPanel) questionPanel.scrollIntoView({ block: 'nearest' });
   });
 
   let statusText = $derived(
@@ -419,6 +479,11 @@
     events = [item, ...events.slice(0, maxShownEvents - 1)];
     totalEvents += 1;
     if (event.current) current = event.current;
+    if (event.page) {
+      pagesRead = event.page;
+      daysDone = event.daysDone ?? 0;
+      daysTotal = event.daysTotal ?? 0;
+    }
     if (event.logFile) logFile = event.logFile;
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
     if (event.kind === 'saved') {
@@ -454,6 +519,8 @@
     if (['finished', 'stopped', 'error'].includes(event.kind)) {
       question = null;
       lightboxSrc = '';
+      // Show the outcome, not a date inspected during the run.
+      selectedDate = '';
     }
     if (event.kind === 'finished' || event.kind === 'stopped') {
       status = event.kind;
@@ -470,6 +537,11 @@
     skippedCount = 0;
     notedCount = 0;
     retryCount = 0;
+    pagesRead = 0;
+    daysDone = 0;
+    daysTotal = 0;
+    runMode = mode;
+    selectedDate = '';
     elapsedSeconds = 0;
     runStartedAt = Date.now();
     events = [];
@@ -563,6 +635,18 @@
     }
   }
 
+  function resumeRun() {
+    if (!resume || busy) return;
+    continueRun = resume.continueRun;
+    start();
+  }
+
+  function fillGaps(earliestGap) {
+    if (busy) return;
+    until = earliestGap;
+    continueRun = false;
+  }
+
   function pickDateFromStocktake(chosenDate) {
     if (busy) return;
     if (mode === 'activity') {
@@ -588,6 +672,10 @@
         event.preventDefault();
         settingsOpen = false;
         return;
+      }
+      if (selectedDate && !isEditableTarget(event.target)) {
+        event.preventDefault();
+        selectedDate = '';
       }
       return;
     }
@@ -710,240 +798,252 @@
     </div>
   </header>
 
-  <main class="workspace">
-    <section class="setup" aria-labelledby="setup-heading">
-      <div class="section-heading">
-        <h2 id="setup-heading">Set up a run</h2>
-        <p>Choose what to save, check the screen, then start.</p>
-      </div>
+  <main class={['workspace', busy ? 'phase-run' : 'phase-idle']}>
+    {#if busy}
+      <section class="run-bar" aria-label="Current run">
+        <div class="run-bar-text">
+          <strong>{mode === 'activity' ? 'Activity' : 'Attendance'} run</strong>
+          <span>{runSummary}</span>
+          <span class="path-text" title={output}>{output}</span>
+        </div>
+        <button
+          class="button stop run-bar-stop"
+          type="button"
+          onclick={stop}
+          disabled={status === 'stopping'}
+          title="Stop the run"
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
+          </svg>
+          <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
+        </button>
+      </section>
+    {:else}
+      <section class="setup" aria-labelledby="setup-heading">
+        <div class="section-heading">
+          <h2 id="setup-heading">Set up a run</h2>
+        </div>
 
-      <form
-        class="setup-form"
-        onsubmit={(event) => {
-          event.preventDefault();
-          start();
-        }}
-      >
-        <fieldset class="setup-fields" disabled={busy}>
-          <div class="field-group">
-            <span class="field-label">Save from</span>
-            <div class="mode-switch" aria-label="Scrape mode">
-              <button
-                type="button"
-                class={{ selected: mode === 'activity' }}
-                aria-pressed={mode === 'activity'}
-                onclick={() => chooseMode('activity')}
-              >
-                Activity photos
-              </button>
-              <button
-                type="button"
-                class={{ selected: mode === 'attendance' }}
-                aria-pressed={mode === 'attendance'}
-                onclick={() => chooseMode('attendance')}
-              >
-                Attendance
-              </button>
-            </div>
-          </div>
-
-          <div class="device-row">
+        <form
+          class="setup-form"
+          onsubmit={(event) => {
+            event.preventDefault();
+            start();
+          }}
+        >
+          <fieldset class="setup-fields" disabled={busy}>
             <div class="field-group">
-              <div class="label-row">
-                <label class="field-label" for="device">Android device</label>
-                {#if showDeviceInput && devices.length}
-                  <button class="link-button" type="button" onclick={pickDetectedDevice}>
-                    Pick a detected device
-                  </button>
-                {/if}
-              </div>
-              {#if showDeviceInput}
-                <input
-                  id="device"
-                  class="path-input"
-                  bind:value={serial}
-                  placeholder="emulator-5554"
-                  spellcheck="false"
-                  autocomplete="off"
-                  required
-                />
-              {:else}
-                <select
-                  id="device"
-                  class="path-input"
-                  value={serial}
-                  onchange={(event) => chooseDevice(event.currentTarget.value)}
+              <span class="field-label">Save from</span>
+              <div class="mode-switch" aria-label="Scrape mode">
+                <button
+                  type="button"
+                  class={{ selected: mode === 'activity' }}
+                  aria-pressed={mode === 'activity'}
+                  onclick={() => chooseMode('activity')}
                 >
-                  {#each devices as device (device.serial)}
-                    <option value={device.serial}>{describeDevice(device)}</option>
-                  {/each}
-                  <option value="">Enter a serial manually…</option>
-                </select>
-              {/if}
+                  Activity photos
+                </button>
+                <button
+                  type="button"
+                  class={{ selected: mode === 'attendance' }}
+                  aria-pressed={mode === 'attendance'}
+                  onclick={() => chooseMode('attendance')}
+                >
+                  Attendance
+                </button>
+              </div>
             </div>
-            <button
-              class="button secondary refresh"
-              type="button"
-              onclick={refreshDevices}
-              disabled={refreshing}
-              aria-label="Refresh connected devices"
-              title="Refresh devices (F5)"
-            >
-              {refreshing ? 'Checking…' : 'Refresh'}
-            </button>
-          </div>
-          <div class={['device-note', { problem: !ready }]} role="status">
-            <span class="tiny-dot"></span>{deviceNote}
-          </div>
 
-          {#if mode === 'activity'}
-            <div class="paired-fields">
-              <label class="field-group" for="activity-date">
-                <span class="field-label">Photo date</span>
-                <input id="activity-date" type="date" bind:value={date} required />
-              </label>
-              <label class="field-group" for="start-time">
-                <span class="field-label">First photo time</span>
-                <input id="start-time" type="time" step="1" bind:value={startTime} required />
-              </label>
-            </div>
-          {:else}
-            <div class="field-group">
-              <div class="label-row">
-                <label class="field-label" for="until">
-                  Stop at date <span class="optional">optional</span>
-                </label>
-                {#if until}
-                  <button class="link-button" type="button" onclick={() => (until = '')}>
-                    Clear
-                  </button>
+            <div class="device-row">
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="field-label" for="device">Android device</label>
+                  {#if showDeviceInput && devices.length}
+                    <button class="link-button" type="button" onclick={pickDetectedDevice}>
+                      Pick a detected device
+                    </button>
+                  {/if}
+                </div>
+                {#if showDeviceInput}
+                  <input
+                    id="device"
+                    class="path-input"
+                    bind:value={serial}
+                    placeholder="emulator-5554"
+                    spellcheck="false"
+                    autocomplete="off"
+                    required
+                  />
+                {:else}
+                  <select
+                    id="device"
+                    class="path-input"
+                    value={serial}
+                    onchange={(event) => chooseDevice(event.currentTarget.value)}
+                  >
+                    {#each devices as device (device.serial)}
+                      <option value={device.serial}>{describeDevice(device)}</option>
+                    {/each}
+                    <option value="">Enter a serial manually…</option>
+                  </select>
                 {/if}
               </div>
-              <input id="until" type="date" bind:value={until} />
+              <button
+                class="button secondary refresh"
+                type="button"
+                onclick={refreshDevices}
+                disabled={refreshing}
+                aria-label="Refresh connected devices"
+                title="Refresh devices (F5)"
+              >
+                {refreshing ? 'Checking…' : 'Refresh'}
+              </button>
+            </div>
+            <div class={['device-note', { problem: !ready }]} role="status">
+              <span class="tiny-dot"></span>{deviceNote}
             </div>
 
-            <div class="field-group">
-              <label class="switch" for="continue-run">
-                <input id="continue-run" type="checkbox" role="switch" bind:checked={continueRun} />
-                <span class="switch-track" aria-hidden="true"></span>
-                <span class="field-label">Continue from earliest saved date</span>
-              </label>
-              <p class="help">
-                {continueRun
-                  ? 'Jumps straight back to the oldest saved date in this folder and carries on from there.'
-                  : 'Starts from the date the app shows, usually today.'}
-              </p>
-            </div>
-          {/if}
+            {#if mode === 'activity'}
+              <div class="paired-fields">
+                <label class="field-group" for="activity-date">
+                  <span class="field-label">Photo date</span>
+                  <input id="activity-date" type="date" bind:value={date} required />
+                </label>
+                <label class="field-group" for="start-time">
+                  <span class="field-label">First photo time</span>
+                  <input id="start-time" type="time" step="1" bind:value={startTime} required />
+                </label>
+              </div>
+            {:else}
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="field-label" for="until">
+                    Stop at date <span class="optional">optional</span>
+                  </label>
+                  {#if until}
+                    <button class="link-button" type="button" onclick={() => (until = '')}>
+                      Clear
+                    </button>
+                  {/if}
+                </div>
+                <input id="until" type="date" bind:value={until} />
+              </div>
 
-          <div class="field-group">
-            <label class="field-label" for="output">Save photos to</label>
-            <div class="output-row">
-              <input
-                class="path-input"
-                id="output"
-                bind:value={output}
-                spellcheck="false"
-                required
-              />
-              <button class="button secondary" type="button" onclick={chooseOutput}>Browse</button>
-            </div>
-          </div>
-
-          <div class="settings-summary-bar">
-            <span class="settings-summary-text" title={settingsSummary}>{settingsSummary}</span>
-            <button class="link-button" type="button" onclick={() => (settingsOpen = true)}>
-              Configure
-            </button>
-          </div>
-
-          <div class="preflight-card">
-            <div class="preflight-head">
-              <div>
-                <strong>Preflight check</strong>
-                <p>
-                  {mode === 'activity'
-                    ? 'Open the first unsaved activity photo in the Android app.'
-                    : 'Open the attendance grid in the Android app.'}
+              <div class="field-group">
+                <label class="switch" for="continue-run">
+                  <input
+                    id="continue-run"
+                    type="checkbox"
+                    role="switch"
+                    bind:checked={continueRun}
+                  />
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="field-label">Continue from earliest saved date</span>
+                </label>
+                <p class="help">
+                  {continueRun
+                    ? 'Jumps straight back to the oldest saved date in this folder and carries on from there.'
+                    : 'Starts from the date the app shows, usually today.'}
                 </p>
               </div>
-              <button
-                class="button secondary compact"
-                type="button"
-                onclick={runDoctor}
-                disabled={checkingDoctor || !serial.trim()}
-              >
-                {checkingDoctor ? 'Checking…' : 'Check screen'}
+            {/if}
+
+            <div class="field-group">
+              <label class="field-label" for="output">Save photos to</label>
+              <div class="output-row">
+                <input
+                  class="path-input"
+                  id="output"
+                  bind:value={output}
+                  spellcheck="false"
+                  required
+                />
+                <button class="button secondary" type="button" onclick={chooseOutput}>
+                  Browse
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-summary-bar">
+              <span class="settings-summary-text" title={settingsSummary}>{settingsSummary}</span>
+              <button class="link-button" type="button" onclick={() => (settingsOpen = true)}>
+                Configure
               </button>
             </div>
 
-            <p class="preflight-tip">
-              Tip: Please disable app notifications for Small Wonder on the emulator.
-            </p>
+            <div class="preflight-card">
+              <div class="preflight-head">
+                <div>
+                  <strong>Preflight check</strong>
+                  <p>
+                    {mode === 'activity'
+                      ? 'Open the first unsaved activity photo in the Android app.'
+                      : 'Open the attendance grid in the Android app.'}
+                  </p>
+                </div>
+                <button
+                  class="button secondary compact"
+                  type="button"
+                  onclick={runDoctor}
+                  disabled={checkingDoctor || !serial.trim()}
+                >
+                  {checkingDoctor ? 'Checking…' : 'Check screen'}
+                </button>
+              </div>
 
-            {#if doctorReport}
-              <ul class="doctor-list" role="status">
-                {#each doctorReport.items as item, idx (idx)}
-                  <li class={`doctor-${item.status}`}>
-                    <span class="doctor-icon" aria-hidden="true">
-                      {#if item.status === 'ok'}
-                        <svg viewBox="0 0 16 16" width="13" height="13">
-                          <path
-                            d="M3.2 8.4l3 3 6.6-6.8"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                          />
-                        </svg>
-                      {:else if item.status === 'warn'}
-                        <svg viewBox="0 0 16 16" width="13" height="13">
-                          <path
-                            d="M8 3.2v5.4M8 12h.01"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                          />
-                        </svg>
-                      {:else}
-                        <svg viewBox="0 0 16 16" width="13" height="13">
-                          <path
-                            d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                          />
-                        </svg>
-                      {/if}
-                    </span>
-                    <span class="doctor-text">
-                      <strong>{item.label}:</strong>
-                      {item.detail}
-                    </span>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
-        </fieldset>
+              <p class="preflight-tip">Turn off Small Wonder notifications on the device first.</p>
 
-        <div class="actions">
-          {#if busy}
-            <button
-              class="button stop primary-cta"
-              type="button"
-              onclick={stop}
-              disabled={status === 'stopping'}
-            >
-              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
-              </svg>
-              <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
-            </button>
-          {:else}
+              {#if doctorReport}
+                <ul class="doctor-list" role="status">
+                  {#each doctorReport.items as item, idx (idx)}
+                    <li class={`doctor-${item.status}`}>
+                      <span class="doctor-icon" aria-hidden="true">
+                        {#if item.status === 'ok'}
+                          <svg viewBox="0 0 16 16" width="13" height="13">
+                            <path
+                              d="M3.2 8.4l3 3 6.6-6.8"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            />
+                          </svg>
+                        {:else if item.status === 'warn'}
+                          <svg viewBox="0 0 16 16" width="13" height="13">
+                            <path
+                              d="M8 3.2v5.4M8 12h.01"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                            />
+                          </svg>
+                        {:else}
+                          <svg viewBox="0 0 16 16" width="13" height="13">
+                            <path
+                              d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                            />
+                          </svg>
+                        {/if}
+                      </span>
+                      <span class="doctor-text">
+                        <strong>{item.label}:</strong>
+                        {item.detail}
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+          </fieldset>
+
+          <div class="actions">
             <button
               class="button primary primary-cta"
               type="submit"
@@ -961,76 +1061,18 @@
             {#if !ready}
               <span class="start-hint" id="start-hint">Connect a ready device to start.</span>
             {/if}
-          {/if}
-        </div>
-      </form>
-    </section>
+          </div>
+        </form>
+      </section>
+    {/if}
 
-    <section class="stock-pane" aria-labelledby="stock-heading">
-      <div class="pane-heading">
-        <h2 id="stock-heading">Stocktake</h2>
-        <p>
-          What <span class="path-text">{output.trim() || 'the save folder'}</span> already holds,
-          read from the {mode === 'activity' ? 'activity' : 'attendance'} filenames.
-        </p>
-      </div>
-      <Stocktake
-        {mode}
-        folder={output}
-        {current}
-        refresh={stockRefresh}
-        {monthFolders}
-        {busy}
-        onPickDate={pickDateFromStocktake}
-        onOpenPath={openPath}
-      />
-    </section>
-
-    <section class="monitor" aria-labelledby="monitor-heading">
-      <div class="pane-heading monitor-heading">
-        <h2 id="monitor-heading">Run monitor</h2>
-        {#if busy}<span class="live-label"><span></span>Live</span>{/if}
-      </div>
-
-      {#if busy}
-        <div
-          class={['progress-track', { indeterminate: progressPercent === 0 }]}
-          role="progressbar"
-          aria-label="Run progress"
-          aria-valuenow={progressPercent || undefined}
-          aria-valuemin="0"
-          aria-valuemax="100"
-        >
-          <div class="progress-fill" style:width={`${progressPercent}%`}></div>
-        </div>
-      {/if}
-
-      <div class="run-summary">
-        <div>
-          <span class="summary-label">Saved</span>
-          <strong>{saved}</strong>
-        </div>
-        <div>
-          <span class="summary-label">Current date</span>
-          <strong class="summary-date">{current || '—'}</strong>
-        </div>
-        <div>
-          <span class="summary-label">Elapsed</span>
-          <strong class="summary-time">{runStartedAt ? formatElapsed(elapsedSeconds) : '—'}</strong>
-        </div>
-      </div>
-
-      {#if skippedCount || notedCount || retryCount}
-        <div class="telemetry-strip">
-          {#if skippedCount}<span>{skippedCount} skipped</span>{/if}
-          {#if notedCount}<span>{notedCount} noted missing</span>{/if}
-          {#if retryCount}<span>{retryCount} retries</span>{/if}
-        </div>
-      {/if}
-
+    <section
+      class={['stock-pane', { asking: question && busy }]}
+      aria-labelledby={question && busy ? 'question-title' : 'stock-heading'}
+    >
       {#if question && busy}
         <div
-          class="question"
+          class="question question-pane"
           bind:this={questionPanel}
           role="alertdialog"
           aria-labelledby="question-title"
@@ -1053,7 +1095,7 @@
           </div>
           <p id="question-text">
             The {question.side} photo for {question.date} ({question.time}) did not download. Check
-            the screen below, then choose.
+            the screen, then choose.
           </p>
 
           {#if question.screenshot}
@@ -1099,97 +1141,210 @@
             diagnostics, for a photo the app shows that would not download.
           </p>
         </div>
-      {/if}
-
-      {#if message}
-        <div
-          class={[
-            'notice',
-            {
-              'error-message': status === 'error',
-              'success-message': status === 'finished'
-            }
-          ]}
-          role={status === 'error' ? 'alert' : 'status'}
-        >
-          {message}
-        </div>
-      {/if}
-
-      <div class="event-heading">
-        <h3>Run log</h3>
-        <div class="log-mode" role="group" aria-label="Run log detail">
-          <button
-            type="button"
-            aria-pressed={logMode === 'readable'}
-            onclick={() => chooseLogMode('readable')}
-          >
-            Readable
-          </button>
-          <button
-            type="button"
-            aria-pressed={logMode === 'verbose'}
-            onclick={() => chooseLogMode('verbose')}
-          >
-            Verbose
-          </button>
-        </div>
-        <div class="event-tools">
-          <span>
-            {totalEvents
-              ? totalEvents > events.length
-                ? `${totalEvents} events, latest ${events.length} shown`
-                : `${totalEvents} events`
-              : 'Waiting for a run'}
-          </span>
-          {#if output.trim()}
-            <button class="link-button" type="button" onclick={() => openPath(output)}>
-              Open folder
-            </button>
-          {/if}
-          {#if logFile}
-            <button class="link-button" type="button" onclick={() => openPath(logFile)}>
-              Open log
-            </button>
-          {/if}
-          {#if diagnosticsDir}
-            <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
-              Open diagnostics
-            </button>
-          {/if}
-        </div>
-      </div>
-      {#if shownEvents.length}
-        <ol class={['event-list', logMode]} aria-live="polite" aria-relevant="additions">
-          {#each shownEvents as event (event.id)}
-            <li class={`event-${event.kind}`}>
-              <time>{event.time}</time>
-              <div>
-                <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
-                <p>{event.message}</p>
-                {#if logMode === 'verbose' && event.file}
-                  <small title={event.file}>{event.file}</small>
-                {:else if logMode === 'readable' && event.current && event.kind !== 'progress'}
-                  <small>{event.current}</small>
-                {/if}
-              </div>
-            </li>
-          {/each}
-        </ol>
       {:else}
-        <div class="empty-events">
-          <div class="empty-lines" aria-hidden="true">
-            <span></span><span></span><span></span>
-          </div>
-          <strong>{events.length ? 'Nothing to show yet' : 'Nothing running yet'}</strong>
+        <div class="pane-heading">
+          <h2 id="stock-heading">Stocktake</h2>
           <p>
-            {events.length
-              ? 'Progress steps are hidden in the readable log. Choose Verbose to see them.'
-              : 'Your saved photos, retries, and alerts will appear here.'}
+            What <span class="path-text">{output.trim() || 'the save folder'}</span> already holds.
           </p>
         </div>
       {/if}
+      <div class="stock-body" hidden={question && busy}>
+        <Stocktake
+          {mode}
+          folder={output}
+          {current}
+          refresh={stockRefresh}
+          {monthFolders}
+          {busy}
+          {skipWeekends}
+          {skipHolidays}
+          {selectedDate}
+          onSelect={(next) => (selectedDate = next)}
+          onLoaded={(next) => (stock = next)}
+          onFillGaps={fillGaps}
+        />
+      </div>
     </section>
+
+    {#if showInspector}
+      <section class="side-pane inspector-pane" aria-label="Date details">
+        <DayInspector
+          {mode}
+          folder={output}
+          date={selectedDate}
+          record={inspectedRecord}
+          holiday={inspectedHoliday}
+          {busy}
+          onPickDate={pickDateFromStocktake}
+          onOpenPath={openPath}
+          onChanged={() => (stockRefresh += 1)}
+          onClose={() => (selectedDate = '')}
+        />
+        {#if busy || events.length}
+          <button class="link-button back-to-run" type="button" onclick={() => (selectedDate = '')}>
+            {busy ? 'Back to the live run' : 'Back to the last run'}
+          </button>
+        {/if}
+      </section>
+    {:else}
+      <section class="side-pane monitor" aria-labelledby="monitor-heading">
+        <div class="pane-heading monitor-heading">
+          <h2 id="monitor-heading">Run monitor</h2>
+          {#if busy}<span class="live-label"><span></span>Live</span>{/if}
+        </div>
+
+        {#if busy}
+          <div class="progress">
+            <div
+              class={['progress-track', { indeterminate: progressPercent === null }]}
+              role="progressbar"
+              aria-label="Run progress"
+              aria-valuetext={progressText}
+              aria-valuenow={progressPercent ?? undefined}
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <div class="progress-fill" style:width={`${progressPercent ?? 0}%`}></div>
+            </div>
+            <span class="progress-text">
+              {progressText}{#if progressPercent !== null}<strong>{progressPercent}%</strong>{/if}
+            </span>
+          </div>
+        {/if}
+
+        <div class="run-summary">
+          <div>
+            <span class="summary-label">Saved</span>
+            <strong>{saved}</strong>
+          </div>
+          {#if runMode === 'attendance' && busy}
+            <div>
+              <span class="summary-label">Dates read</span>
+              <strong>{pagesRead}</strong>
+            </div>
+          {/if}
+          <div>
+            <span class="summary-label">Current date</span>
+            <strong class="summary-date">{current || '—'}</strong>
+          </div>
+          <div>
+            <span class="summary-label">Elapsed</span>
+            <strong class="summary-time">
+              {runStartedAt ? formatElapsed(elapsedSeconds) : '—'}
+            </strong>
+          </div>
+        </div>
+
+        {#if skippedCount || notedCount || retryCount}
+          <div class="telemetry-strip">
+            {#if skippedCount}<span>{skippedCount} skipped</span>{/if}
+            {#if notedCount}<span>{notedCount} noted missing</span>{/if}
+            {#if retryCount}<span>{retryCount} retries</span>{/if}
+          </div>
+        {/if}
+
+        {#if message}
+          <div
+            class={[
+              'notice',
+              {
+                'error-message': status === 'error',
+                'success-message': status === 'finished'
+              }
+            ]}
+            role={status === 'error' ? 'alert' : 'status'}
+          >
+            <p>{message}</p>
+            {#if resume}
+              <button
+                class="button primary compact"
+                type="button"
+                disabled={!ready}
+                onclick={resumeRun}
+              >
+                {resume.label}
+              </button>
+              {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
+            {/if}
+          </div>
+        {/if}
+
+        <div class="event-heading">
+          <h3>Run log</h3>
+          <div class="log-mode" role="group" aria-label="Run log detail">
+            <button
+              type="button"
+              aria-pressed={logMode === 'readable'}
+              onclick={() => chooseLogMode('readable')}
+            >
+              Readable
+            </button>
+            <button
+              type="button"
+              aria-pressed={logMode === 'verbose'}
+              onclick={() => chooseLogMode('verbose')}
+            >
+              Verbose
+            </button>
+          </div>
+          <div class="event-tools">
+            <span>
+              {totalEvents
+                ? totalEvents > events.length
+                  ? `${totalEvents} events, latest ${events.length} shown`
+                  : `${totalEvents} events`
+                : 'Waiting for a run'}
+            </span>
+            {#if output.trim()}
+              <button class="link-button" type="button" onclick={() => openPath(output)}>
+                Open folder
+              </button>
+            {/if}
+            {#if logFile}
+              <button class="link-button" type="button" onclick={() => openPath(logFile)}>
+                Open log
+              </button>
+            {/if}
+            {#if diagnosticsDir}
+              <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
+                Open diagnostics
+              </button>
+            {/if}
+          </div>
+        </div>
+        {#if shownEvents.length}
+          <ol class={['event-list', logMode]} aria-live="polite" aria-relevant="additions">
+            {#each shownEvents as event (event.id)}
+              <li class={`event-${event.kind}`}>
+                <time>{event.time}</time>
+                <div>
+                  <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
+                  <p>{event.message}</p>
+                  {#if logMode === 'verbose' && event.file}
+                    <small title={event.file}>{event.file}</small>
+                  {:else if logMode === 'readable' && event.current && event.kind !== 'progress'}
+                    <small>{event.current}</small>
+                  {/if}
+                </div>
+              </li>
+            {/each}
+          </ol>
+        {:else}
+          <div class="empty-events">
+            <div class="empty-lines" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <strong>{events.length ? 'Nothing to show yet' : 'Nothing running yet'}</strong>
+            <p>
+              {events.length
+                ? 'Progress steps are hidden in the readable log. Choose Verbose to see them.'
+                : 'Your saved photos, retries, and alerts will appear here.'}
+            </p>
+          </div>
+        {/if}
+      </section>
+    {/if}
   </main>
 </div>
 

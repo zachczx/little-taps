@@ -133,13 +133,15 @@ type doctorReport struct {
 }
 
 type activeRun struct {
-	id       int
-	serial   string
-	adbPath  string
-	maxItems int
-	saved    int
-	cancel   context.CancelFunc
-	done     chan struct{}
+	id      int
+	serial  string
+	adbPath string
+	// daysDone and daysTotal are the run's last known progress, for the
+	// taskbar. daysTotal is 0 while the amount of work is not known.
+	daysDone  int
+	daysTotal int
+	cancel    context.CancelFunc
+	done      chan struct{}
 }
 
 // pendingQuestion is a missing-photo question the run is waiting on.
@@ -500,12 +502,11 @@ func (a *App) Start(request scrapeRequest) (int, error) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.runID++
 	run := &activeRun{
-		id:       a.runID,
-		serial:   strings.TrimSpace(request.Serial),
-		adbPath:  strings.TrimSpace(request.ADBPath),
-		maxItems: request.MaxItems,
-		cancel:   cancel,
-		done:     make(chan struct{}),
+		id:      a.runID,
+		serial:  strings.TrimSpace(request.Serial),
+		adbPath: strings.TrimSpace(request.ADBPath),
+		cancel:  cancel,
+		done:    make(chan struct{}),
 	}
 	a.active = run
 	a.setTaskbar(taskbarIndeterminate, 0, 0)
@@ -561,18 +562,7 @@ func (a *App) emit(event scraper.Event) {
 func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 	report := func(event scraper.Event) {
 		event.RunID = run.id
-		if event.Kind == "saved" {
-			a.mu.Lock()
-			run.saved++
-			completed, total := uint64(run.saved), uint64(run.maxItems)
-			a.mu.Unlock()
-			if total > 0 {
-				if completed > total {
-					completed = total
-				}
-				a.setTaskbar(taskbarNormal, completed, total)
-			}
-		}
+		a.trackProgress(run, event)
 		a.emit(event)
 	}
 	err := scraper.Execute(ctx, plan, scraper.Interaction{
@@ -595,6 +585,19 @@ func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 		a.setTaskbar(taskbarNone, 0, 0)
 	}
 	a.finishRun(run, event)
+}
+
+// trackProgress fills the taskbar button when an event says how far the run
+// has to go. The item limit is a safety cap, not the amount of work, so
+// without that the taskbar stays indeterminate.
+func (a *App) trackProgress(run *activeRun, event scraper.Event) {
+	if event.DaysTotal <= 0 {
+		return
+	}
+	a.mu.Lock()
+	run.daysDone, run.daysTotal = event.DaysDone, event.DaysTotal
+	a.mu.Unlock()
+	a.setTaskbar(taskbarNormal, uint64(event.DaysDone), uint64(event.DaysTotal))
 }
 
 // confirmExifTool asks in a native dialog whether ExifTool may write capture
@@ -678,13 +681,10 @@ func (a *App) askMissingPhoto(ctx context.Context, runID int, photo scraper.Miss
 		a.mu.Lock()
 		var completed, total uint64
 		if a.active != nil && a.active.id == runID {
-			completed, total = uint64(a.active.saved), uint64(a.active.maxItems)
+			completed, total = uint64(a.active.daysDone), uint64(a.active.daysTotal)
 		}
 		a.mu.Unlock()
-		if total > 0 && completed > 0 {
-			if completed > total {
-				completed = total
-			}
+		if total > 0 {
 			a.setTaskbar(taskbarNormal, completed, total)
 		} else {
 			a.setTaskbar(taskbarIndeterminate, 0, 0)
