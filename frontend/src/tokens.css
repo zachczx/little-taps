@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --font-ui: 'IBM Plex Sans', sans-serif;
   --font-data: 'IBM Plex Mono', monospace;
   --color-paper: #f7f6f2;
@@ -40,29 +40,30 @@
 }
 
 /* Dark mode keeps the same roles: deep evergreen paper, pale ink, a lighter
-   action green with dark text on it, and the same yellow alert fill. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-paper: #141b18;
-    --color-sheet: #19211e;
-    --color-inset: #232d29;
-    --color-ink: #e4ebe7;
-    --color-muted: #9fb0a8;
-    --color-rule: #34423c;
-    --color-action: #5bb592;
-    --color-action-hover: #71c4a3;
-    --color-action-ink: #0c1712;
-    --color-alert: #e8b261;
-    --color-alert-fill: #e9bd45;
-    --color-alert-fill-ink: #16140c;
-    --color-missing: #d9984a;
-    --color-missing-ink: #1a1206;
-    --color-error: #d64545;
-    --color-error-ink: #ffffff;
-    --color-success: #2e9a5d;
-    --color-success-ink: #f3fff7;
-    --color-focus: #6fd0a8;
-    --shadow-panel: 0 12px 32px -22px #000000aa;
-    --color-selected-ring: #5bb59244;
-  }
+   action green with dark text on it, and the same yellow alert fill.
+   theme.js sets data-theme from the Theme setting and, for System, from
+   Windows. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-paper: #141b18;
+  --color-sheet: #19211e;
+  --color-inset: #232d29;
+  --color-ink: #e4ebe7;
+  --color-muted: #9fb0a8;
+  --color-rule: #34423c;
+  --color-action: #5bb592;
+  --color-action-hover: #71c4a3;
+  --color-action-ink: #0c1712;
+  --color-alert: #e8b261;
+  --color-alert-fill: #e9bd45;
+  --color-alert-fill-ink: #16140c;
+  --color-missing: #d9984a;
+  --color-missing-ink: #1a1206;
+  --color-error: #d64545;
+  --color-error-ink: #ffffff;
+  --color-success: #2e9a5d;
+  --color-success-ink: #f3fff7;
+  --color-focus: #6fd0a8;
+  --shadow-panel: 0 12px 32px -22px #000000aa;
+  --color-selected-ring: #5bb59244;
 }

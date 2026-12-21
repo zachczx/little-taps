@@ -7,6 +7,7 @@
     skipWeekends = $bindable(true),
     skipHolidays = $bindable(true),
     monthFolders = $bindable(false),
+    theme = $bindable('system'),
     pace = $bindable(1),
     alertMode = $bindable('toast'),
     stallEnabled = $bindable(true),
@@ -77,6 +78,18 @@
             A run is in progress. Stop the run to change settings.
           </p>
         {/if}
+
+        <section class="settings-section">
+          <h3>Appearance</h3>
+          <div class="field-group">
+            <label class="field-label" for="settings-theme">Theme</label>
+            <select id="settings-theme" bind:value={theme}>
+              <option value="system">Same as Windows</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </div>
+        </section>
 
         <fieldset disabled={busy}>
           <section class="settings-section">

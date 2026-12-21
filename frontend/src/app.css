@@ -1867,7 +1867,8 @@ input.slider:disabled {
   font-size: 13px;
   font-weight: 600;
 }
-.settings-section + .settings-section {
+.settings-section + .settings-section,
+.settings-section + fieldset > .settings-section:first-child {
   margin-top: var(--space-5);
   padding-top: var(--space-5);
   border-top: 1px solid var(--color-rule);

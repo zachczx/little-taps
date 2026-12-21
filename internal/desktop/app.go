@@ -117,12 +117,14 @@ type appSettings struct {
 	IncludeHolidays  bool    `json:"includeHolidays"`
 	MonthFolders     bool    `json:"monthFolders"`
 	Continue         bool    `json:"continue"`
-	WindowWidth      int     `json:"windowWidth,omitempty"`
-	WindowHeight     int     `json:"windowHeight,omitempty"`
-	WindowX          int     `json:"windowX,omitempty"`
-	WindowY          int     `json:"windowY,omitempty"`
-	WindowHasPos     bool    `json:"windowHasPos,omitempty"`
-	WindowMaximized  bool    `json:"windowMaximized,omitempty"`
+	// Theme is system, light or dark.
+	Theme           string `json:"theme"`
+	WindowWidth     int    `json:"windowWidth,omitempty"`
+	WindowHeight    int    `json:"windowHeight,omitempty"`
+	WindowX         int    `json:"windowX,omitempty"`
+	WindowY         int    `json:"windowY,omitempty"`
+	WindowHasPos    bool   `json:"windowHasPos,omitempty"`
+	WindowMaximized bool   `json:"windowMaximized,omitempty"`
 }
 
 type deviceInfo struct {
@@ -323,7 +325,52 @@ func (a *App) defaultSettings() appSettings {
 		Pace:             1,
 		PhotoSource:      string(scraper.OriginalPhotos),
 		Alert:            "toast",
+		Theme:            themeSystem,
 	}
+}
+
+const (
+	themeSystem = "system"
+	themeLight  = "light"
+	themeDark   = "dark"
+)
+
+// usesDark reports whether the window is dark for a theme setting.
+func usesDark(theme string) bool {
+	return theme == themeDark || (theme != themeLight && systemPrefersDark())
+}
+
+// windowBackground is the colour the window shows before the page paints,
+// the page's paper colour in light or dark.
+func windowBackground(dark bool) (r, g, b uint8) {
+	if dark {
+		return 20, 27, 24
+	}
+	return 247, 246, 242
+}
+
+// SetTheme applies a theme setting, system, light or dark, to the title bar
+// and window background. The page applies it to itself.
+func (a *App) SetTheme(theme string) error {
+	switch theme {
+	case themeSystem, themeLight, themeDark:
+	default:
+		return fmt.Errorf("unknown theme %q", theme)
+	}
+	if a.ctx == nil {
+		return errors.New("the app has not started")
+	}
+	switch theme {
+	case themeLight:
+		wailsruntime.WindowSetLightTheme(a.ctx)
+	case themeDark:
+		wailsruntime.WindowSetDarkTheme(a.ctx)
+	default:
+		wailsruntime.WindowSetSystemDefaultTheme(a.ctx)
+	}
+	r, g, b := windowBackground(usesDark(theme))
+	wailsruntime.WindowSetBackgroundColour(a.ctx, r, g, b, 255)
+	return nil
 }
 
 func sanitizeSettings(loaded, fallback appSettings) appSettings {
@@ -378,6 +425,10 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result.IncludeHolidays = loaded.IncludeHolidays
 	result.MonthFolders = loaded.MonthFolders
 	result.Continue = loaded.Continue
+	switch loaded.Theme {
+	case themeLight, themeDark:
+		result.Theme = loaded.Theme
+	}
 	if loaded.WindowWidth >= minWindowWidth && loaded.WindowWidth <= maxWindowWidth {
 		result.WindowWidth = loaded.WindowWidth
 	}
