@@ -27,11 +27,11 @@ var activityCoordinates = struct {
 // compared without decoding the saved file again.
 type activityPhoto struct {
 	digest    [sha256.Size]byte
-	hasDigest bool // false for a photo saved by an earlier run, whose bytes ExifTool changed
+	hasDigest bool // false for a photo saved by an earlier run, whose bytes the date writer changed
 	img       image.Image
 }
 
-func runActivity(ctx context.Context, adb *adbClient, meta *exifTool, output string, start time.Time, maxPhotos, downloadAttempts int, notify *alert.Notifier, stallAfter time.Duration, confirmStart func(context.Context, int) error) (runErr error) {
+func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, output string, start time.Time, maxPhotos, downloadAttempts int, notify *alert.Notifier, stallAfter time.Duration, confirmStart func(context.Context, int) error) (runErr error) {
 	if err := os.MkdirAll(output, 0o700); err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func runActivity(ctx context.Context, adb *adbClient, meta *exifTool, output str
 		ext := strings.ToLower(filepath.Ext(name))
 		filename := fmt.Sprintf("%s_%s_%03d%s", start.Format("2006-01-02"), stamp.Format("150405"), saved, ext)
 		final := filepath.Join(output, filename)
-		if err := finalizePhoto(ctx, meta, staged, final, stamp); err != nil {
+		if err := finalizePhoto(adb, undated, staged, final, stamp); err != nil {
 			os.Remove(staged)
 			return err
 		}

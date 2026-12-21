@@ -1,6 +1,6 @@
 # Small Wonder photo scraper (Go)
 
-A Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and ExifTool to write image and file timestamps. It does not need Python.
+A Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and writes JPEG capture dates and file timestamps itself. It does not need Python or ExifTool.
 
 The `main` branch contains the Go CLI and desktop app. The original Python implementation is archived on `legacy-python-v1`.
 
@@ -34,10 +34,11 @@ Check before pushing with `just check` (CLI: gofmt, vet, tests and a build) or `
 - Go 1.25 or newer to build
 - Node.js 20.19 or newer, pnpm, and Wails CLI v2.15 to build the desktop app
 - Microsoft WebView2 Runtime to open the desktop window
-- Android platform-tools (`adb`) and ExifTool. ExifTool must be on `PATH`.
+- Android platform-tools (`adb`)
+- Optional: ExifTool on `PATH`, only to write capture dates into PNG or GIF photos
 - An emulator or device logged into the app
 
-The built executable still needs ADB and ExifTool at runtime. It finds ADB on `PATH`, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or in the usual Windows Android SDK location. Use `--adb PATH` for another installation. The default serial and coordinates target the emulated Pixel 8 Pro (1344x2992) used by the original scripts. Check connected devices before running and use `--serial` for another device. Attendance also has a `--profile pixel8pro` coordinate set for a physical Pixel 8 Pro (`--profile pixel8` is kept as an alias). Activity coordinates have only been recorded for the emulator.
+The built executable still needs ADB at runtime. It finds ADB on `PATH`, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or in the usual Windows Android SDK location. Use `--adb PATH` for another installation. The default serial and coordinates target the emulated Pixel 8 Pro (1344x2992) used by the original scripts. Check connected devices before running and use `--serial` for another device. Attendance also has a `--profile pixel8pro` coordinate set for a physical Pixel 8 Pro (`--profile pixel8` is kept as an alias). Activity coordinates have only been recorded for the emulator.
 
 For desktop builds, install the Wails CLI version used by `go.mod` once:
 
@@ -48,11 +49,10 @@ wails version
 
 Ensure Go's bin directory, usually `%USERPROFILE%\go\bin`, is on `PATH`. The app build installs frontend dependencies through `pnpm install --frozen-lockfile`.
 
-Before running either interface, start the emulator and sign into the Android app. With ADB on `PATH`, check the device and metadata tool:
+Before running either interface, start the emulator and sign into the Android app. With ADB on `PATH`, check the device:
 
 ```powershell
 adb devices
-exiftool -ver
 ```
 
 The intended device must have state `device`; resolve `offline` or `unauthorized` before starting. If ADB is not on `PATH`, use its full executable path as shown in the CLI example below.
@@ -78,7 +78,7 @@ In the desktop window:
 
 For local development after installing the desktop build dependencies, run `just dev`.
 
-The app still needs ADB and ExifTool at runtime. Keep the correct app screen open in the emulator before starting. The desktop app has not been verified against a live emulator yet; the layout and coordinates may need adjustment for your device.
+The app still needs ADB at runtime. It runs ADB without console windows, so they do not take focus. Keep the correct app screen open in the emulator before starting. The desktop app has not been verified against a live emulator yet; the layout and coordinates may need adjustment for your device.
 
 ## CLI
 
@@ -91,7 +91,7 @@ just cli
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
 ```
 
-`doctor` runs the same preflight checks used before a scrape: ADB and ExifTool discovery, device readiness, screen resolution against the selected profile, foreground app (`com.taidii.diibear.busybees`), and (for attendance mode) grid visibility.
+`doctor` runs the same preflight checks used before a scrape: ADB discovery, whether the optional ExifTool is installed, device readiness, screen resolution against the selected profile, foreground app (`com.taidii.diibear.busybees`), and (for attendance mode) grid visibility.
 
 If ADB is already on `PATH`, `adb devices` works as well.
 
@@ -102,7 +102,7 @@ Open the attendance grid in the app, then run:
 .\build\bin\small-app-scraper.exe attendance --until 2025-12-01
 ```
 
-Attendance saves `YYYY-MM-DD_HHMM_left.jpg` and `YYYY-MM-DD_HHMM_right.jpg` in `downloaded_photos/`. It skips an existing filename, retries a missing download on the same photo, and stops after the configured attempts or an unchanged date. It never moves past `--max-pages`. The `--until` date is inclusive.
+Attendance saves `YYYY-MM-DD_HHMM_sign-in.jpg` and `YYYY-MM-DD_HHMM_sign-out.jpg` in `downloaded_photos/`. It skips a photo already saved under that name or the earlier `_left`/`_right` name, retries a missing download on the same photo, and stops after the configured attempts or an unchanged date. It never moves past `--max-pages`. The `--until` date is inclusive.
 
 Open the **first** activity photo, then run:
 
@@ -127,13 +127,13 @@ Both interfaces accept item limits from 1 to 10,000, download attempts from 1 to
 
 Use `.\build\bin\small-app-scraper.exe alert-test` to check the Windows toast without connecting an emulator. Add `--alert sound` or `--alert popup` to test other alert modes.
 
-To apply the original manual timestamp repair rule to a file or a directory's immediate files:
+To set capture dates and file times again from the filenames of a file or a directory's immediate files:
 
 ```powershell
 .\build\bin\small-app-scraper.exe retime .\downloaded_photos
 ```
 
-`retime` looks for `YYYY-MM-DD` at the start and `left` or `right` in the filename. It assigns 08:30 or 17:00 Singapore time, respectively. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Filesystem creation time repair requires Windows.
+`retime` reads the Singapore time from activity names (`YYYY-MM-DD_HHMMSS_NNN`) and attendance names (`YYYY-MM-DD_HHMM_sign-in`, `_sign-out`, or the earlier `_left` and `_right`). Older names with only a date and `left` or `right` get 08:30 or 17:00. JPEGs are written directly; PNG, GIF and other formats need ExifTool on `PATH` and are skipped without it. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Only Windows can set the file creation time.
 
 ## Operational notes
 
@@ -141,13 +141,14 @@ To apply the original manual timestamp repair rule to a file or a directory's im
 - Every run writes a full log under `%APPDATA%\Small Wonder Scraper\logs\`. If a run stops on an error (rather than user cancellation), a diagnostics folder (`run.log`, `ui.xml`, and `screen.png`) is saved under `%APPDATA%\Small Wonder Scraper\diagnostics\`, outside the repository.
 - ADB waits up to eight seconds for a newly downloaded filename under the device's Pictures directory, then waits for its size to settle. It compares device and local sizes after the pull. Attendance leaves device downloads in place; activity checks the device size again before removing a verified download.
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
-- Files are first pulled into a temporary file in the output directory. Metadata must succeed before the file is moved to its final name. Existing final names are not overwritten.
+- Files are first pulled into a temporary file in the output directory. Their capture dates (EXIF `DateTimeOriginal` and `CreateDate`) and file times must be written before the file is moved to its final name. Existing EXIF data, such as orientation, is kept. Existing final names are not overwritten.
+- A photo that is not a JPEG is still saved, with only its file times set. At the end of the run the app alerts. If ExifTool is on `PATH`, the desktop app asks in a dialog, and the CLI asks when run from a terminal, whether ExifTool may write their capture dates. Otherwise it suggests running `retime` on the folder.
 - The output folders and local UI dumps are ignored by Git. Do not add personal photos or UI captures to Git.
 - Run `just check` for CLI/core validation or `just check-all` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. A real device run is still needed to verify navigation and download timing.
 
 ## Maintenance boundaries
 
-- `internal/scraper` is the engine. `scraper.Prepare` validates options into a data-only plan once; `scraper.Execute` runs it with fresh per-run resources. It owns shared limits, named scrape modes, tool discovery, ADB, ExifTool and the activity and attendance flows.
+- `internal/scraper` is the engine. `scraper.Prepare` validates options into a data-only plan once; `scraper.Execute` runs it with fresh per-run resources. It owns shared limits, named scrape modes, tool discovery, ADB, photo dates and the activity and attendance flows.
 - `internal/alert` delivers toast, sound, popup and terminal alerts.
 - `internal/cli` translates CLI flags, prints events and supplies process-scoped activity confirmation. The engine does not read terminal input.
 - `internal/desktop` translates form values, persists settings and manages a concrete active-run handle. It releases the run slot before publishing completion; the old run's cleanup cannot overwrite a restarted run. It builds only with the `desktop` or `bindings` tag, so the CLI never compiles Wails.

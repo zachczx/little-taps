@@ -24,7 +24,7 @@ func TestParseGrid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !details.visible || details.date != "19 Dec 2025" || details.dropOff != "08:45" || details.pickUp != "17:30" {
+	if !details.visible || details.date != "19 Dec 2025" || details.signIn != "08:45" || details.signOut != "17:30" {
 		t.Fatalf("unexpected grid: %+v", details)
 	}
 	if _, err := parseGrid([]byte("<hierarchy>")); err == nil {
@@ -103,12 +103,24 @@ func encodeJPEG(t *testing.T, fill color.Color) []byte {
 }
 
 func TestRetimeTarget(t *testing.T) {
-	stamp, applicable, err := retimeTarget("2025-12-19_0845_left.jpg")
-	if err != nil || !applicable || stamp.Format("2006-01-02 15:04:05 -0700") != "2025-12-19 08:30:00 +0800" {
-		t.Fatalf("unexpected retime target: %v, %v, %v", stamp, applicable, err)
+	for name, want := range map[string]string{
+		"2025-12-19_110005_005.jpg":    "2025-12-19 11:00:05 +0800",
+		"2025-12-19_0845_sign-in.jpg":  "2025-12-19 08:45:00 +0800",
+		"2025-12-19_1730_sign-out.png": "2025-12-19 17:30:00 +0800",
+		"2025-12-19_0845_left.jpg":     "2025-12-19 08:45:00 +0800",
+		"2025-12-19_1730_right.jpg":    "2025-12-19 17:30:00 +0800",
+		"2025-12-19 left.jpg":          "2025-12-19 08:30:00 +0800",
+		"2025-12-19 right.jpg":         "2025-12-19 17:00:00 +0800",
+	} {
+		stamp, applicable, err := retimeTarget(name)
+		if err != nil || !applicable || stamp.Format("2006-01-02 15:04:05 -0700") != want {
+			t.Errorf("%s: got %v, %v, %v; want %s", name, stamp, applicable, err, want)
+		}
 	}
-	if _, applicable, err := retimeTarget("unrelated.jpg"); err != nil || applicable {
-		t.Fatal("unrelated file should be skipped")
+	for _, name := range []string{"unrelated.jpg", "2025-12-19_2561_sign-in.jpg", "2025-12-19_0845_other.jpg"} {
+		if _, applicable, err := retimeTarget(name); err != nil || applicable {
+			t.Errorf("%s should be skipped: %v, %v", name, applicable, err)
+		}
 	}
 }
 
@@ -142,7 +154,7 @@ func TestFindActivityResume(t *testing.T) {
 	}
 }
 
-func TestWriteMetadataWithExifTool(t *testing.T) {
+func TestExifToolWrite(t *testing.T) {
 	if _, err := exec.LookPath("exiftool"); err != nil {
 		t.Skip("ExifTool is not installed")
 	}
@@ -164,7 +176,7 @@ func TestWriteMetadataWithExifTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeMetadata(context.Background(), file, stamp); err != nil {
+	if err := exifToolWrite(context.Background(), file, stamp); err != nil {
 		t.Fatal(err)
 	}
 	actual, err := exec.Command("exiftool", "-s3", "-DateTimeOriginal", file).Output()
@@ -367,11 +379,11 @@ func TestParseGridBoundsAndANR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !details.hasLeftPhoto || details.leftPhoto != (coordinate{343, 1106}) {
-		t.Fatalf("unexpected left photo center: %+v", details)
+	if !details.hasSignInPhoto || details.signInPhoto != (coordinate{343, 1106}) {
+		t.Fatalf("unexpected sign-in photo center: %+v", details)
 	}
-	if !details.hasRightPhoto || details.rightPhoto != (coordinate{1000, 1106}) {
-		t.Fatalf("unexpected right photo center: %+v", details)
+	if !details.hasSignOutPhoto || details.signOutPhoto != (coordinate{1000, 1106}) {
+		t.Fatalf("unexpected sign-out photo center: %+v", details)
 	}
 	if !details.hasPrevious || details.previous != (coordinate{90, 437}) {
 		t.Fatalf("unexpected previous center: %+v", details)
@@ -490,13 +502,13 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 	if err := runAttendance(context.Background(), adb, nil, plan.profile, output, plan.options.MaxItems, 2, plan.until, notify, 0); err != nil {
 		t.Fatalf("attendance run failed: %v", err)
 	}
-	savedFile := filepath.Join(output, "2025-12-19_0845_left.jpg")
+	savedFile := filepath.Join(output, "2025-12-19_0845_sign-in.jpg")
 	if _, err := os.Stat(savedFile); err != nil {
 		t.Fatalf("expected photo saved on inclusive --until date (%s): %v", savedFile, err)
 	}
-	// Verify left photo tap used node bounds center (343, 1106), and Previous (90, 437) was NOT tapped.
+	// Verify the sign-in photo tap used node bounds center (343, 1106), and Previous (90, 437) was NOT tapped.
 	if len(taps) == 0 || taps[0] != "shell input tap 343 1106" {
-		t.Fatalf("expected first tap on left photo node bounds center, got %v", taps)
+		t.Fatalf("expected first tap on sign-in photo node bounds center, got %v", taps)
 	}
 	for _, tapCmd := range taps {
 		if tapCmd == "shell input tap 90 437" || tapCmd == "shell input tap 103 526" {

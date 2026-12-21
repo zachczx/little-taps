@@ -10,20 +10,31 @@ import (
 	"time"
 )
 
+// retimeTarget reads a photo's Singapore timestamp from its filename:
+//   - activity: YYYY-MM-DD_HHMMSS_NNN
+//   - attendance: YYYY-MM-DD_HHMM_sign-in or _sign-out (or legacy _left/_right)
+//   - legacy attendance without a time: YYYY-MM-DD...left or right, which gets
+//     08:30 or 17:00
 func retimeTarget(filename string) (time.Time, bool, error) {
 	name := filepath.Base(filename)
-	if len(name) < 10 {
+	stem := strings.TrimSuffix(name, filepath.Ext(name))
+	if len(stem) < 10 {
 		return time.Time{}, false, nil
 	}
-	date, err := time.Parse("2006-01-02", name[:10])
-	if err != nil {
+	date := stem[:10]
+	if _, err := time.Parse("2006-01-02", date); err != nil {
 		return time.Time{}, false, nil
 	}
 	clock := ""
+	parts := strings.Split(stem, "_")
 	switch {
-	case strings.Contains(strings.ToLower(name), "left"):
+	case len(parts) == 3 && parts[0] == date && len(parts[1]) == 6 && allDigits(parts[1]) && allDigits(parts[2]):
+		clock = parts[1][:2] + ":" + parts[1][2:4] + ":" + parts[1][4:]
+	case len(parts) == 3 && parts[0] == date && len(parts[1]) == 4 && allDigits(parts[1]) && isAttendanceSide(parts[2]):
+		clock = parts[1][:2] + ":" + parts[1][2:] + ":00"
+	case strings.Contains(strings.ToLower(stem), "left"):
 		clock = "08:30:00"
-	case strings.Contains(strings.ToLower(name), "right"):
+	case strings.Contains(strings.ToLower(stem), "right"):
 		clock = "17:00:00"
 	default:
 		return time.Time{}, false, nil
@@ -32,12 +43,37 @@ func retimeTarget(filename string) (time.Time, bool, error) {
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	stamp, err := time.ParseInLocation("2006-01-02 15:04:05", date.Format("2006-01-02")+" "+clock, location)
-	return stamp, err == nil, err
+	stamp, err := time.ParseInLocation("2006-01-02 15:04:05", date+" "+clock, location)
+	if err != nil {
+		return time.Time{}, false, nil
+	}
+	return stamp, true, nil
 }
 
-// Retime sets the photo metadata and file times of a file, or of each image
-// in a directory, from the date and left/right marker in its name.
+func allDigits(text string) bool {
+	if text == "" {
+		return false
+	}
+	for _, r := range text {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isAttendanceSide(text string) bool {
+	for _, side := range []attendanceSide{signInSide, signOutSide} {
+		if text == side.name || text == side.legacy {
+			return true
+		}
+	}
+	return false
+}
+
+// Retime sets the capture dates and file times of a photo, or of each photo
+// in a directory, from its filename. JPEGs are written directly; other
+// formats need ExifTool on PATH.
 func Retime(ctx context.Context, target string) error {
 	info, err := os.Stat(target)
 	if err != nil {
@@ -57,11 +93,20 @@ func Retime(ctx context.Context, target string) error {
 	} else {
 		files = []string{target}
 	}
+	exifTool := exifToolAvailable()
 	var failures []error
 	updated := 0
 	for _, file := range files {
-		if !isImageFile(file) {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		jpeg, other := imageKind(file)
+		if !jpeg && !other {
 			fmt.Printf("Skipping %s: not a supported image extension\n", file)
+			continue
+		}
+		if other && !exifTool {
+			fmt.Printf("Skipping %s: install ExifTool to write dates into formats other than JPEG\n", file)
 			continue
 		}
 		stamp, applicable, err := retimeTarget(file)
@@ -70,14 +115,18 @@ func Retime(ctx context.Context, target string) error {
 			continue
 		}
 		if !applicable {
-			fmt.Printf("Skipping %s: expected YYYY-MM-DD and left or right in filename\n", file)
+			fmt.Printf("Skipping %s: filename has no recognised date and time\n", file)
 			continue
 		}
-		if err := writeMetadata(ctx, file, stamp); err != nil {
-			failures = append(failures, err)
-			continue
+		if jpeg {
+			err = writeJPEGDates(file, stamp)
+		} else {
+			err = exifToolWrite(ctx, file, stamp)
 		}
-		if err := setAllFileTimes(file, stamp); err != nil {
+		if err == nil {
+			err = setAllFileTimes(file, stamp)
+		}
+		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", file, err))
 			continue
 		}
@@ -88,11 +137,15 @@ func Retime(ctx context.Context, target string) error {
 	return errors.Join(failures...)
 }
 
-func isImageFile(file string) bool {
+// imageKind reports whether a file is a JPEG, or another image format
+// ExifTool can date.
+func imageKind(file string) (jpeg, other bool) {
 	switch strings.ToLower(filepath.Ext(file)) {
-	case ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".heif":
-		return true
+	case ".jpg", ".jpeg":
+		return true, false
+	case ".png", ".gif", ".tif", ".tiff", ".heic", ".heif":
+		return false, true
 	default:
-		return false
+		return false, false
 	}
 }

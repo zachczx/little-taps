@@ -31,22 +31,24 @@ var errANRDialog = errors.New("Small Wonder app 'isn't responding' dialog")
 
 type coordinate struct{ x, y int }
 
+// attendanceCoordinates are fallback taps for a profile. The sign-in photo is
+// on the left of the grid and the sign-out photo on the right.
 type attendanceCoordinates struct {
-	left, right, download, close, previous coordinate
-	screen                                 screenDimensions
+	signIn, signOut, download, close, previous coordinate
+	screen                                     screenDimensions
 }
 
 func attendanceProfile(name string) (attendanceCoordinates, error) {
 	switch name {
 	case "emulator":
 		return attendanceCoordinates{
-			left: coordinate{353, 1264}, right: coordinate{1011, 1234},
+			signIn: coordinate{353, 1264}, signOut: coordinate{1011, 1234},
 			download: coordinate{1257, 2798}, close: coordinate{115, 247}, previous: coordinate{103, 526},
 			screen: screenDimensions{width: 1344, height: 2992},
 		}, nil
 	case "pixel8pro", "pixel8":
 		return attendanceCoordinates{
-			left: coordinate{353, 1080}, right: coordinate{998, 1122},
+			signIn: coordinate{353, 1080}, signOut: coordinate{998, 1122},
 			download: coordinate{1224, 2834}, close: coordinate{108, 89}, previous: coordinate{128, 465},
 			screen: screenDimensions{width: 1344, height: 2992},
 		}, nil
@@ -67,12 +69,14 @@ type uiHierarchy struct {
 }
 
 type gridDetails struct {
-	date, dropOff, pickUp string
+	// signIn and signOut are the times shown in the grid; the app calls them
+	// drop-off and pick-up.
+	date, signIn, signOut string
 	visible               bool
-	hasLeftPhoto          bool
-	leftPhoto             coordinate
-	hasRightPhoto         bool
-	rightPhoto            coordinate
+	hasSignInPhoto        bool
+	signInPhoto           coordinate
+	hasSignOutPhoto       bool
+	signOutPhoto          coordinate
 	hasPrevious           bool
 	previous              coordinate
 	anrVisible            bool
@@ -104,16 +108,16 @@ func parseGrid(data []byte) (gridDetails, error) {
 			details.visible = true
 			details.date = node.Text
 		case dropOffID:
-			details.dropOff = node.Text
+			details.signIn = node.Text
 		case pickUpID:
-			details.pickUp = node.Text
+			details.signOut = node.Text
 		case dropOffPhotoID:
 			if center, ok := parseBoundsCenter(node.Bounds); ok {
-				details.leftPhoto, details.hasLeftPhoto = center, true
+				details.signInPhoto, details.hasSignInPhoto = center, true
 			}
 		case pickUpPhotoID:
 			if center, ok := parseBoundsCenter(node.Bounds); ok {
-				details.rightPhoto, details.hasRightPhoto = center, true
+				details.signOutPhoto, details.hasSignOutPhoto = center, true
 			}
 		case prevDateID:
 			if center, ok := parseBoundsCenter(node.Bounds); ok {
@@ -205,7 +209,7 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 	return errors.New("could not return to attendance grid; check the app screen")
 }
 
-func runAttendance(ctx context.Context, adb *adbClient, meta *exifTool, coords attendanceCoordinates, output string, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
+func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, output string, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
 	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
 	defer monitor.Close()
 	defer func() {
@@ -251,24 +255,24 @@ func runAttendance(ctx context.Context, adb *adbClient, meta *exifTool, coords a
 			monitor.StopAlert("Attendance reached the requested end date.")
 			return nil
 		}
-		leftPoint := coords.left
-		if details.hasLeftPhoto {
-			leftPoint = details.leftPhoto
+		signInPoint := coords.signIn
+		if details.hasSignInPhoto {
+			signInPoint = details.signInPhoto
 		}
-		rightPoint := coords.right
-		if details.hasRightPhoto {
-			rightPoint = details.rightPhoto
+		signOutPoint := coords.signOut
+		if details.hasSignOutPhoto {
+			signOutPoint = details.signOutPhoto
 		}
 		previousPoint := coords.previous
 		if details.hasPrevious {
 			previousPoint = details.previous
 		}
-		adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Attendance %s: drop-off %q, pick-up %q", dateKey, details.dropOff, details.pickUp), Current: dateKey})
+		adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Attendance %s: sign-in %q, sign-out %q", dateKey, details.signIn, details.signOut), Current: dateKey})
 		for _, photo := range []struct {
-			name  string
+			side  attendanceSide
 			clock string
 			point coordinate
-		}{{"left", details.dropOff, leftPoint}, {"right", details.pickUp, rightPoint}} {
+		}{{signInSide, details.signIn, signInPoint}, {signOutSide, details.signOut, signOutPoint}} {
 			stamp, present, err := attendanceTimestamp(date, photo.clock)
 			if err != nil {
 				return err
@@ -276,7 +280,7 @@ func runAttendance(ctx context.Context, adb *adbClient, meta *exifTool, coords a
 			if !present {
 				continue
 			}
-			if err := downloadAttendancePhoto(ctx, adb, meta, coords, output, dateKey, photo.name, photo.point, stamp, downloadAttempts); err != nil {
+			if err := downloadAttendancePhoto(ctx, adb, undated, coords, output, dateKey, photo.side, photo.point, stamp, downloadAttempts); err != nil {
 				return err
 			}
 			monitor.Progress()
@@ -343,15 +347,29 @@ func attendancePhotoSaved(output, base string) (bool, error) {
 	return false, nil
 }
 
-func downloadAttendancePhoto(ctx context.Context, adb *adbClient, meta *exifTool, coords attendanceCoordinates, output, dateKey, side string, point coordinate, stamp time.Time, downloadAttempts int) error {
-	base := dateKey + "_" + stamp.Format("1504") + "_" + side
-	saved, err := attendancePhotoSaved(output, base)
-	if err != nil {
-		return err
-	}
-	if saved {
-		adb.emit(Event{Kind: "progress", Message: side + " photo already saved; skipping", Current: dateKey})
-		return nil
+// attendanceSide names a photo in its filename.
+type attendanceSide struct {
+	name   string // used in new filenames
+	legacy string // used by earlier versions, still recognised when resuming
+}
+
+var (
+	signInSide  = attendanceSide{name: "sign-in", legacy: "left"}
+	signOutSide = attendanceSide{name: "sign-out", legacy: "right"}
+)
+
+func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, output, dateKey string, side attendanceSide, point coordinate, stamp time.Time, downloadAttempts int) error {
+	prefix := dateKey + "_" + stamp.Format("1504") + "_"
+	base := prefix + side.name
+	for _, existing := range []string{base, prefix + side.legacy} {
+		saved, err := attendancePhotoSaved(output, existing)
+		if err != nil {
+			return err
+		}
+		if saved {
+			adb.emit(Event{Kind: "progress", Message: side.name + " photo already saved; skipping", Current: dateKey})
+			return nil
+		}
 	}
 	if err := adb.tap(ctx, point); err != nil {
 		return err
@@ -373,10 +391,10 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, meta *exifTool
 			return err
 		}
 		final := filepath.Join(output, base+strings.ToLower(filepath.Ext(name)))
-		if err := finalizePhoto(ctx, meta, staged, final, stamp); err != nil {
+		if err := finalizePhoto(adb, undated, staged, final, stamp); err != nil {
 			return err
 		}
-		adb.emit(Event{Kind: "saved", Message: "Saved " + side + " attendance photo", Current: dateKey, File: final})
+		adb.emit(Event{Kind: "saved", Message: "Saved " + side.name + " attendance photo", Current: dateKey, File: final})
 		return nil
 	}()
 	closeErr := adb.tap(ctx, coords.close)

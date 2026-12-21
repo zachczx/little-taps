@@ -59,8 +59,8 @@ func lockSafeName(serial string) string {
 	}, serial)
 }
 
-// removeStagedDownloads deletes partial downloads left by a run that was
-// killed between pulling a photo and saving it. Call it only while holding
+// removeStagedDownloads deletes partial downloads and date-writing temporary
+// files left by a run that was killed between pulling a photo and saving it. Call it only while holding
 // the output folder lock, so another run's staged files are never touched.
 func removeStagedDownloads(output string) (int, error) {
 	entries, err := os.ReadDir(output)
@@ -71,7 +71,9 @@ func removeStagedDownloads(output string) (int, error) {
 	var failures []error
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, ".download-") || !strings.Contains(name, ".part") {
+		staged := strings.HasPrefix(name, ".download-") && strings.Contains(name, ".part")
+		dating := strings.HasPrefix(name, ".exif-") && strings.HasSuffix(name, ".tmp")
+		if entry.IsDir() || !staged && !dating {
 			continue
 		}
 		if err := os.Remove(filepath.Join(output, name)); err != nil {

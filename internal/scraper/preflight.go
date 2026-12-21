@@ -235,10 +235,10 @@ func Doctor(ctx context.Context, options DoctorOptions, report func(Event)) erro
 		recordOK("ADB", adbExec)
 	}
 
-	if err := RequireTools("exiftool"); err != nil {
-		recordFail("ExifTool", err)
+	if exifToolAvailable() {
+		recordOK("ExifTool", "found on PATH (optional, for PNG and GIF photos)")
 	} else {
-		recordOK("ExifTool", "found on PATH")
+		recordOK("ExifTool", "not found; optional, needed only for PNG and GIF photos")
 	}
 
 	if adbExec != "" {
@@ -281,7 +281,7 @@ func Doctor(ctx context.Context, options DoctorOptions, report func(Event)) erro
 				} else if !details.visible {
 					recordFail("Attendance grid", errors.New("grid date element not visible on current screen"))
 				} else {
-					recordOK("Attendance grid", fmt.Sprintf("visible (date=%q, drop-off=%q, pick-up=%q)", details.date, details.dropOff, details.pickUp))
+					recordOK("Attendance grid", fmt.Sprintf("visible (date=%q, sign-in=%q, sign-out=%q)", details.date, details.signIn, details.signOut))
 				}
 			}
 		}

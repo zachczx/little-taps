@@ -54,6 +54,9 @@ type Interaction struct {
 	// Report may be called concurrently by the scraper and its stall monitor.
 	Report          func(Event)
 	ConfirmActivity func(context.Context, int) error
+	// ConfirmExifTool asks whether ExifTool may write capture dates into saved
+	// photos that are not JPEGs. Nil means do not ask.
+	ConfirmExifTool func(ctx context.Context, count int) (bool, error)
 	WaitForAlerts   bool
 }
 
@@ -162,7 +165,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 		}
 	}()
 
-	report(Event{Kind: "progress", Message: "Checking ADB and ExifTool", LogFile: recorder.LogPath()})
+	report(Event{Kind: "progress", Message: "Checking ADB", LogFile: recorder.LogPath()})
 	if recorderErr != nil {
 		report(Event{Kind: "warning", Message: "Could not create a run log file: " + recorderErr.Error()})
 	}
@@ -183,11 +186,10 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	if err != nil {
 		return err
 	}
-	if err := RequireTools("exiftool"); err != nil {
-		return err
-	}
-	meta := newExifTool()
-	defer meta.Close()
+	undated := &undatedPhotos{}
+	defer func() {
+		runErr = errors.Join(runErr, offerExifTool(ctx, undated, plan.options.Output, notify, interaction, report))
+	}()
 	adb = newADB(plan.options.Serial, executable)
 	adb.report = report
 	if err := adb.checkDevice(ctx); err != nil {
@@ -195,12 +197,46 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	}
 	switch plan.options.Mode {
 	case ActivityMode:
-		return runActivity(ctx, adb, meta, plan.options.Output, plan.start, plan.options.MaxItems,
+		return runActivity(ctx, adb, undated, plan.options.Output, plan.start, plan.options.MaxItems,
 			plan.options.DownloadAttempts, notify, plan.options.StallAfter, interaction.ConfirmActivity)
 	case AttendanceMode:
-		return runAttendance(ctx, adb, meta, plan.profile, plan.options.Output, plan.options.MaxItems,
+		return runAttendance(ctx, adb, undated, plan.profile, plan.options.Output, plan.options.MaxItems,
 			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter)
 	default:
 		return fmt.Errorf("unsupported scrape mode %q", plan.options.Mode)
 	}
+}
+
+// offerExifTool alerts about saved photos that are not JPEGs, whose capture
+// dates are only in their file times, and, with the user's permission, writes
+// the dates with ExifTool.
+func offerExifTool(ctx context.Context, undated *undatedPhotos, output string, notify *alert.Notifier, interaction Interaction, report func(Event)) error {
+	count := len(undated.photos)
+	if count == 0 {
+		return nil
+	}
+	notify.Alert(fmt.Sprintf("%d saved photo(s) are PNG or GIF, not JPEG. Only their file times were set.", count))
+	later := "ExifTool can write their capture dates later: run retime on " + output
+	switch {
+	case !exifToolAvailable():
+		report(Event{Kind: "warning", Message: "Install ExifTool and run retime on the folder to write capture dates into the PNG or GIF photos", File: output})
+		return nil
+	case interaction.ConfirmExifTool == nil || ctx.Err() != nil:
+		report(Event{Kind: "warning", Message: later})
+		return nil
+	}
+	allowed, err := interaction.ConfirmExifTool(ctx, count)
+	if err != nil || !allowed {
+		report(Event{Kind: "warning", Message: later})
+		return nil
+	}
+	var failures []error
+	for _, photo := range undated.photos {
+		if err := exifToolWrite(ctx, photo.file, photo.stamp); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		report(Event{Kind: "progress", Message: "Wrote capture date with ExifTool", File: photo.file})
+	}
+	return errors.Join(failures...)
 }
