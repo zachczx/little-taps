@@ -591,3 +591,43 @@ func TestAppReadDiagnosticsScreenshot(t *testing.T) {
 		}
 	}
 }
+
+func TestRestorablePositionNeedsTheTitleBarOnAMonitor(t *testing.T) {
+	// A primary monitor at 0,0 and a second one to its left.
+	monitors := [][4]int{{0, 0, 1920, 1080}, {-2560, 0, 0, 1440}}
+	onMonitor := func(x, y int) bool {
+		for _, m := range monitors {
+			if x >= m[0] && x < m[2] && y >= m[1] && y < m[3] {
+				return true
+			}
+		}
+		return false
+	}
+	at := func(x, y int) appSettings {
+		return appSettings{WindowX: x, WindowY: y, WindowWidth: 1360, WindowHeight: 840, WindowHasPos: true}
+	}
+	for _, test := range []struct {
+		name string
+		at   appSettings
+		ok   bool
+	}{
+		{"primary monitor", at(200, 100), true},
+		{"monitor left of the primary", at(-2400, 50), true},
+		{"hanging off the left edge with the title bar's right end on screen", at(-1100, 100), true},
+		{"a right-hand monitor since disconnected", at(2200, 100), false},
+		{"above every monitor", at(200, -400), false},
+	} {
+		x, y, ok := restorablePosition(test.at, onMonitor)
+		if ok != test.ok || (ok && (x != test.at.WindowX || y != test.at.WindowY)) {
+			t.Errorf("%s: got %d,%d %v, want ok=%v", test.name, x, y, ok, test.ok)
+		}
+	}
+	maximised := at(200, 100)
+	maximised.WindowMaximized = true
+	if _, _, ok := restorablePosition(maximised, onMonitor); ok {
+		t.Error("a maximised window keeps Windows' placement")
+	}
+	if _, _, ok := restorablePosition(appSettings{}, onMonitor); ok {
+		t.Error("no saved position, nothing to restore")
+	}
+}

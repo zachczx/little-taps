@@ -1,7 +1,6 @@
 <script>
   import { onMount } from 'svelte';
   import { callGo, onScrapeEvent } from './bridge.js';
-  import mark from './assets/mark.svg';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
   import DayInspector from './DayInspector.svelte';
@@ -122,6 +121,23 @@
   let logFile = $state('');
   let diagnosticsDir = $state('');
   let testingAlert = $state(false);
+  // The settings dialog and the lightbox make the page inert. The control
+  // focused before one opened gets focus back when it closes.
+  let overlayOpen = $derived(settingsOpen || !!lightboxSrc);
+  let returnFocus = null;
+  $effect.pre(() => {
+    if (overlayOpen && !returnFocus) {
+      returnFocus = document.activeElement;
+    } else if (!overlayOpen && returnFocus) {
+      const target = returnFocus;
+      returnFocus = null;
+      queueMicrotask(() => {
+        if (target instanceof HTMLElement && target.isConnected) target.focus();
+      });
+    }
+  });
+  // Shown in the Settings dialog, where the Test button is.
+  let testAlertNote = $state('');
   let settingsLoaded = false;
   let saveTimer = null;
 
@@ -701,9 +717,9 @@
     testingAlert = true;
     try {
       await callGo('TestAlert', alertMode);
-      message = alertMode === 'off' ? 'Alerts are off.' : 'Test alert sent.';
+      testAlertNote = 'Test alert sent.';
     } catch (error) {
-      message = String(error);
+      testAlertNote = String(error);
     } finally {
       testingAlert = false;
     }
@@ -837,15 +853,10 @@
   <title>Small Wonder Scraper</title>
 </svelte:head>
 
-<div class="app-shell">
+<!-- The page behind a dialog or the lightbox is inert, so Tab stays inside. -->
+<div class="app-shell" inert={overlayOpen}>
   <header class="topbar">
-    <div class="brand">
-      <img class="brand-mark" src={mark} alt="" />
-      <div>
-        <h1>Small Wonder Scraper</h1>
-        <p>Photo downloads from your Android app</p>
-      </div>
-    </div>
+    <h1 class="visually-hidden">Small Wonder Scraper</h1>
     <div class="topbar-right">
       <button
         class="settings-trigger"
@@ -1103,7 +1114,7 @@
 
               {#if !tipDismissed}
                 <p class="preflight-tip">
-                  Turn off Small Wonder notifications on the device first.
+                  Turn off app notifications on the device.
                   <button class="link-button" type="button" onclick={dismissTip}>Got it</button>
                 </p>
               {/if}
@@ -1262,9 +1273,6 @@
       {:else}
         <div class="pane-heading">
           <h2 id="stock-heading">Stocktake</h2>
-          <p>
-            What <span class="path-text">{output.trim() || 'the save folder'}</span> already holds.
-          </p>
         </div>
       {/if}
       <div class="stock-body" hidden={question && busy}>
@@ -1519,8 +1527,12 @@
   bind:photoSource
   bind:adbPath
   {testingAlert}
+  {testAlertNote}
   onTestAlert={testAlert}
-  onClose={() => (settingsOpen = false)}
+  onClose={() => {
+    settingsOpen = false;
+    testAlertNote = '';
+  }}
 />
 
 {#if lightboxSrc}
