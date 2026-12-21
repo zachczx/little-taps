@@ -3,10 +3,12 @@
 package scraper
 
 import (
-	"fmt"
+	"os"
 	"time"
 )
 
+// setAllFileTimes sets access and modification times; other systems do not
+// let a program set the creation time.
 func setAllFileTimes(file string, stamp time.Time) error {
-	return fmt.Errorf("retime requires Windows to set creation, access and modification times")
+	return os.Chtimes(file, stamp, stamp)
 }

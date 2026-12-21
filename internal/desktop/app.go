@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"small-app-scraper/internal/alert"
+	"small-app-scraper/internal/proc"
 	"small-app-scraper/internal/scraper"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -265,7 +266,9 @@ func (a *App) ListDevices(adbPath string) ([]deviceInfo, error) {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, executable, "devices").CombinedOutput()
+	cmd := exec.CommandContext(ctx, executable, "devices")
+	proc.HideWindow(cmd)
+	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("adb devices: %w: %s", err, strings.TrimSpace(string(output)))
 	}
@@ -357,7 +360,7 @@ func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 		event.RunID = run.id
 		a.emit(event)
 	}
-	err := scraper.Execute(ctx, plan, scraper.Interaction{Report: report})
+	err := scraper.Execute(ctx, plan, scraper.Interaction{Report: report, ConfirmExifTool: a.confirmExifTool})
 	event := scraper.Event{RunID: run.id, Kind: "finished", Message: "Run completed"}
 	switch {
 	case ctx.Err() != nil:
@@ -366,6 +369,27 @@ func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 		event.Kind, event.Message = "error", err.Error()
 	}
 	a.finishRun(run, event)
+}
+
+// confirmExifTool asks in a native dialog whether ExifTool may write capture
+// dates into saved photos that are not JPEGs.
+func (a *App) confirmExifTool(ctx context.Context, count int) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	answer, err := wailsruntime.MessageDialog(a.ctx, wailsruntime.MessageDialogOptions{
+		Type:  wailsruntime.QuestionDialog,
+		Title: "Write photo dates with ExifTool?",
+		Message: fmt.Sprintf("%d saved photo(s) are PNG or GIF, not JPEG, so only their file times were set.\n\n"+
+			"ExifTool is installed. Use it to write their capture dates?", count),
+		Buttons:       []string{"Yes", "No"},
+		DefaultButton: "Yes",
+		CancelButton:  "No",
+	})
+	if err != nil {
+		return false, err
+	}
+	return answer == "Yes", nil
 }
 
 // finishRun releases ownership before observers can request another run.

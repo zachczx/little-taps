@@ -10,7 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"runtime"
+	"strings"
 
 	"small-app-scraper/internal/alert"
 	"small-app-scraper/internal/scraper"
@@ -37,6 +37,9 @@ func Run(args []string) error {
 		if options.Mode == scraper.ActivityMode && !yes {
 			interaction.ConfirmActivity = confirmActivityStart
 		}
+		if stdinIsTerminal() {
+			interaction.ConfirmExifTool = confirmExifTool
+		}
 		plan, err := scraper.Prepare(options)
 		if err != nil {
 			return err
@@ -49,12 +52,6 @@ func Run(args []string) error {
 		}
 		if fs.NArg() != 1 {
 			return errors.New("usage: retime FILE_OR_DIRECTORY")
-		}
-		if runtime.GOOS != "windows" {
-			return errors.New("retime requires Windows to set creation, access and modification times")
-		}
-		if err := scraper.RequireTools("exiftool"); err != nil {
-			return err
 		}
 		return scraper.Retime(ctx, fs.Arg(0))
 	case "doctor":
@@ -202,6 +199,42 @@ func confirmActivityStart(ctx context.Context, photo int) error {
 			return fmt.Errorf("read start confirmation: %w", err)
 		}
 		return ctx.Err()
+	}
+}
+
+// stdinIsTerminal reports whether someone can answer a prompt, so a scripted
+// run never waits on one.
+func stdinIsTerminal() bool {
+	info, err := os.Stdin.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// confirmExifTool asks at the end of a run whether ExifTool may write capture
+// dates into photos that are not JPEGs. Like confirmActivityStart, it is only
+// for a CLI command that exits after the run.
+func confirmExifTool(ctx context.Context, count int) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	fmt.Fprintf(os.Stdout, "Write capture dates into %d PNG or GIF photo(s) with ExifTool? [y/N] ", count)
+	type answer struct {
+		text string
+		err  error
+	}
+	read := make(chan answer, 1)
+	go func() {
+		text, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		read <- answer{text, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case got := <-read:
+		if got.err != nil && got.text == "" {
+			return false, nil
+		}
+		reply := strings.ToLower(strings.TrimSpace(got.text))
+		return reply == "y" || reply == "yes", nil
 	}
 }
 

@@ -1,0 +1,322 @@
+package scraper
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+)
+
+// EXIF tags the scraper writes. CreateDate is ExifTool's name for
+// DateTimeDigitized.
+const (
+	tagExifIFD          = 0x8769
+	tagDateTimeOriginal = 0x9003
+	tagCreateDate       = 0x9004
+
+	tagYCbCrPositioning        = 0x0213
+	tagExifVersion             = 0x9000
+	tagComponentsConfiguration = 0x9101
+	tagColorSpace              = 0xA001
+
+	tiffASCII     = 2
+	tiffShort     = 3
+	tiffLong      = 4
+	tiffUndefined = 7
+	tiffIFD       = 13
+
+	exifDateLength = 20 // "YYYY:MM:DD HH:MM:SS" plus NUL
+)
+
+var exifHeader = []byte("Exif\x00\x00")
+
+// errNotJPEG marks a file the scraper cannot write EXIF dates into.
+var errNotJPEG = errors.New("not a JPEG file")
+
+// stampPhoto sets a photo's EXIF capture dates and its file times to stamp.
+// A file that is not a JPEG gets only file times; exif reports which happened.
+func stampPhoto(file string, stamp time.Time) (exif bool, err error) {
+	err = writeJPEGDates(file, stamp)
+	switch {
+	case errors.Is(err, errNotJPEG):
+	case err != nil:
+		return false, err
+	default:
+		exif = true
+	}
+	if err := setAllFileTimes(file, stamp); err != nil {
+		return exif, fmt.Errorf("set file times on %s: %w", file, err)
+	}
+	return exif, nil
+}
+
+// writeJPEGDates rewrites file with DateTimeOriginal and CreateDate set to
+// stamp, replacing it through a temporary file in the same folder.
+func writeJPEGDates(file string, stamp time.Time) error {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	updated, err := setJPEGDates(data, stamp)
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	temp, err := os.CreateTemp(filepath.Dir(file), ".exif-*.tmp")
+	if err != nil {
+		return err
+	}
+	tempName := temp.Name()
+	_, writeErr := temp.Write(updated)
+	closeErr := temp.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		os.Remove(tempName)
+		return err
+	}
+	if err := os.Rename(tempName, file); err != nil {
+		os.Remove(tempName)
+		return err
+	}
+	return nil
+}
+
+// setJPEGDates returns a copy of a JPEG with its EXIF dates set to stamp. Other
+// EXIF data is kept where it is, so offsets inside it, such as maker notes,
+// stay valid.
+func setJPEGDates(data []byte, stamp time.Time) ([]byte, error) {
+	if len(data) < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+		return nil, errNotJPEG
+	}
+	insertAt := 2 // a new EXIF segment goes after SOI, or after a leading JFIF APP0
+	for pos := 2; ; {
+		if pos+4 > len(data) || data[pos] != 0xFF {
+			return nil, errors.New("malformed JPEG segment")
+		}
+		marker := data[pos+1]
+		if marker == 0xFF { // fill byte
+			pos++
+			continue
+		}
+		if marker == 0xDA || marker == 0xD9 { // start of scan or end of image
+			break
+		}
+		end := pos + 2 + int(binary.BigEndian.Uint16(data[pos+2:]))
+		if end > len(data) || end < pos+4 {
+			return nil, errors.New("malformed JPEG segment length")
+		}
+		content := data[pos+4 : end]
+		if marker == 0xE1 && bytes.HasPrefix(content, exifHeader) {
+			tiff, err := setTIFFDates(content[len(exifHeader):], stamp)
+			if err != nil {
+				return nil, err
+			}
+			return replaceSegment(data, pos, end, tiff)
+		}
+		if marker == 0xE0 && pos == 2 {
+			insertAt = end
+		}
+		pos = end
+	}
+	empty := []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	tiff, err := setTIFFDates(empty, stamp)
+	if err != nil {
+		return nil, err
+	}
+	return replaceSegment(data, insertAt, insertAt, tiff)
+}
+
+func replaceSegment(data []byte, start, end int, tiff []byte) ([]byte, error) {
+	length := 2 + len(exifHeader) + len(tiff)
+	if length > 0xFFFF {
+		return nil, errors.New("EXIF data is too large for a JPEG segment")
+	}
+	out := make([]byte, 0, len(data)-(end-start)+2+length)
+	out = append(out, data[:start]...)
+	out = append(out, 0xFF, 0xE1, byte(length>>8), byte(length))
+	out = append(out, exifHeader...)
+	out = append(out, tiff...)
+	return append(out, data[end:]...), nil
+}
+
+type ifdEntry struct {
+	tag, kind uint16
+	count     uint32
+	value     [4]byte // the value itself, or its offset in the TIFF data
+}
+
+// byteOrder reads and appends in the TIFF data's byte order.
+type byteOrder interface {
+	binary.ByteOrder
+	binary.AppendByteOrder
+}
+
+type tiffData struct {
+	data  []byte
+	order byteOrder
+}
+
+func (t *tiffData) readIFD(offset uint32) ([]ifdEntry, uint32, error) {
+	start := int(offset)
+	if offset > uint32(len(t.data)) || start+2 > len(t.data) {
+		return nil, 0, errors.New("EXIF directory is out of range")
+	}
+	count := int(t.order.Uint16(t.data[start:]))
+	end := start + 2 + 12*count + 4
+	if end > len(t.data) {
+		return nil, 0, errors.New("EXIF directory is out of range")
+	}
+	entries := make([]ifdEntry, count)
+	for i := range entries {
+		raw := t.data[start+2+12*i:]
+		entries[i] = ifdEntry{tag: t.order.Uint16(raw), kind: t.order.Uint16(raw[2:]), count: t.order.Uint32(raw[4:])}
+		copy(entries[i].value[:], raw[8:12])
+	}
+	return entries, t.order.Uint32(t.data[end-4:]), nil
+}
+
+// appendIFD writes a directory at the end of the data and returns its offset.
+func (t *tiffData) appendIFD(entries []ifdEntry, next uint32) uint32 {
+	t.align()
+	offset := uint32(len(t.data))
+	sort.Slice(entries, func(i, j int) bool { return entries[i].tag < entries[j].tag })
+	t.data = t.order.AppendUint16(t.data, uint16(len(entries)))
+	for _, entry := range entries {
+		t.data = t.order.AppendUint16(t.data, entry.tag)
+		t.data = t.order.AppendUint16(t.data, entry.kind)
+		t.data = t.order.AppendUint32(t.data, entry.count)
+		t.data = append(t.data, entry.value[:]...)
+	}
+	t.data = t.order.AppendUint32(t.data, next)
+	return offset
+}
+
+// appendValue writes value at the end of the data and returns its offset.
+func (t *tiffData) appendValue(value []byte) uint32 {
+	t.align()
+	offset := uint32(len(t.data))
+	t.data = append(t.data, value...)
+	return offset
+}
+
+func (t *tiffData) align() {
+	if len(t.data)%2 != 0 {
+		t.data = append(t.data, 0)
+	}
+}
+
+func (t *tiffData) offsetEntry(tag, kind uint16, count, offset uint32) ifdEntry {
+	entry := ifdEntry{tag: tag, kind: kind, count: count}
+	t.order.PutUint32(entry.value[:], offset)
+	return entry
+}
+
+func (t *tiffData) shortEntry(tag, value uint16) ifdEntry {
+	entry := ifdEntry{tag: tag, kind: tiffShort, count: 1}
+	t.order.PutUint16(entry.value[:], value)
+	return entry
+}
+
+func hasTag(entries []ifdEntry, tag uint16) bool {
+	for _, entry := range entries {
+		if entry.tag == tag {
+			return true
+		}
+	}
+	return false
+}
+
+// setTIFFDates returns a copy of EXIF TIFF data with both date tags set. Tags
+// that already hold a date are overwritten in place. Otherwise a new Exif
+// directory, and if needed a new IFD0, is appended and pointed to, leaving the
+// old bytes in place.
+func setTIFFDates(original []byte, stamp time.Time) ([]byte, error) {
+	if len(original) < 8 {
+		return nil, errors.New("EXIF data is too short")
+	}
+	t := &tiffData{data: bytes.Clone(original)}
+	switch string(original[:2]) {
+	case "II":
+		t.order = binary.LittleEndian
+	case "MM":
+		t.order = binary.BigEndian
+	default:
+		return nil, errors.New("EXIF data has an unknown byte order")
+	}
+	if t.order.Uint16(original[2:]) != 42 {
+		return nil, errors.New("EXIF data is not TIFF")
+	}
+	value := []byte(stamp.Format("2006:01:02 15:04:05") + "\x00")
+	if len(value) != exifDateLength {
+		return nil, fmt.Errorf("cannot write EXIF date for year %d", stamp.Year())
+	}
+
+	ifd0Offset := t.order.Uint32(t.data[4:])
+	ifd0, ifd0Next, err := t.readIFD(ifd0Offset)
+	if err != nil {
+		return nil, err
+	}
+	pointer := -1
+	for i, entry := range ifd0 {
+		if entry.tag == tagExifIFD && (entry.kind == tiffLong || entry.kind == tiffIFD) && entry.count == 1 {
+			pointer = i
+		}
+	}
+
+	var exifEntries []ifdEntry
+	var exifNext uint32
+	if pointer >= 0 {
+		if exifEntries, exifNext, err = t.readIFD(t.order.Uint32(ifd0[pointer].value[:])); err != nil {
+			return nil, err
+		}
+	}
+	missing := map[uint16]bool{tagDateTimeOriginal: true, tagCreateDate: true}
+	kept := exifEntries[:0:0]
+	for _, entry := range exifEntries {
+		if !missing[entry.tag] {
+			kept = append(kept, entry)
+			continue
+		}
+		offset := t.order.Uint32(entry.value[:])
+		if entry.kind == tiffASCII && entry.count == exifDateLength && uint64(offset)+exifDateLength <= uint64(len(t.data)) {
+			copy(t.data[offset:], value)
+			missing[entry.tag] = false
+			kept = append(kept, entry)
+		}
+		// A date tag of any other shape is dropped and written again below.
+	}
+	if !missing[tagDateTimeOriginal] && !missing[tagCreateDate] && len(kept) == len(exifEntries) {
+		return t.data, nil
+	}
+
+	for _, tag := range []uint16{tagDateTimeOriginal, tagCreateDate} {
+		if missing[tag] {
+			kept = append(kept, t.offsetEntry(tag, tiffASCII, exifDateLength, t.appendValue(value)))
+		}
+	}
+	if pointer < 0 {
+		// A new Exif directory gets the small tags the EXIF standard requires,
+		// as ExifTool adds them. Image width and height are left out.
+		kept = append(kept,
+			ifdEntry{tag: tagExifVersion, kind: tiffUndefined, count: 4, value: [4]byte{'0', '2', '3', '2'}},
+			ifdEntry{tag: tagComponentsConfiguration, kind: tiffUndefined, count: 4, value: [4]byte{1, 2, 3, 0}},
+			t.shortEntry(tagColorSpace, 1), // sRGB
+		)
+	}
+	exifOffset := t.appendIFD(kept, exifNext)
+	if pointer >= 0 {
+		// The pointer's value sits in IFD0 itself; repoint it in place.
+		t.order.PutUint32(t.data[int(ifd0Offset)+2+12*pointer+8:], exifOffset)
+		return t.data, nil
+	}
+	ifd0 = append(ifd0, t.offsetEntry(tagExifIFD, tiffLong, 1, exifOffset))
+	if !hasTag(ifd0, tagYCbCrPositioning) {
+		ifd0 = append(ifd0, t.shortEntry(tagYCbCrPositioning, 1)) // centered
+	}
+	// Append first: appending may move t.data, so slice it afterwards.
+	newIFD0 := t.appendIFD(ifd0, ifd0Next)
+	t.order.PutUint32(t.data[4:], newIFD0)
+	return t.data, nil
+}

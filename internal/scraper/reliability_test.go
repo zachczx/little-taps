@@ -8,9 +8,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +21,7 @@ func TestAttendancePhotoSavedHandlesGlobCharacters(t *testing.T) {
 	if err := os.MkdirAll(output, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	base := "2025-12-19_0845_left"
+	base := "2025-12-19_0845_sign-in"
 	if saved, err := attendancePhotoSaved(output, base); err != nil || saved {
 		t.Fatalf("empty folder: saved=%v err=%v", saved, err)
 	}
@@ -39,7 +37,7 @@ func TestAttendancePhotoSavedHandlesGlobCharacters(t *testing.T) {
 	if saved, err := attendancePhotoSaved(output, base); err != nil || !saved {
 		t.Fatalf("saved photo in a folder with [ ] was not found: saved=%v err=%v", saved, err)
 	}
-	if saved, _ := attendancePhotoSaved(output, "2025-12-19_0845_right"); saved {
+	if saved, _ := attendancePhotoSaved(output, "2025-12-19_0845_sign-out"); saved {
 		t.Fatal("other side must not match")
 	}
 }
@@ -179,17 +177,17 @@ func TestRunLocksRejectSecondRun(t *testing.T) {
 
 func TestRemoveStagedDownloads(t *testing.T) {
 	output := t.TempDir()
-	for _, name := range []string{".download-1.part.jpg", ".download-2.part.png", "2025-12-19_0845_left.jpg"} {
+	for _, name := range []string{".download-1.part.jpg", ".download-2.part.png", ".exif-3.tmp", "2025-12-19_0845_sign-in.jpg"} {
 		if err := os.WriteFile(filepath.Join(output, name), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	removed, err := removeStagedDownloads(output)
-	if err != nil || removed != 2 {
-		t.Fatalf("expected 2 partial downloads removed: %d, %v", removed, err)
+	if err != nil || removed != 3 {
+		t.Fatalf("expected 3 leftover files removed: %d, %v", removed, err)
 	}
 	entries, _ := os.ReadDir(output)
-	if len(entries) != 1 || entries[0].Name() != "2025-12-19_0845_left.jpg" {
+	if len(entries) != 1 || entries[0].Name() != "2025-12-19_0845_sign-in.jpg" {
 		t.Fatalf("saved photo must be kept: %v", entries)
 	}
 }
@@ -239,76 +237,5 @@ func TestEnsureGridStopsOnANRSentinel(t *testing.T) {
 	err := ensureGrid(context.Background(), adb, attendanceCoordinates{})
 	if !errors.Is(err, errANRDialog) {
 		t.Fatalf("expected ANR sentinel error, got %v", err)
-	}
-}
-
-func TestExifToolStayOpenWritesSeveralFiles(t *testing.T) {
-	if _, err := exec.LookPath("exiftool"); err != nil {
-		t.Skip("ExifTool is not installed")
-	}
-	dir := filepath.Join(t.TempDir(), "Fotos ü [1]")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	stamp, err := ParseActivityStart("2025-12-19", "11:00:00")
-	if err != nil {
-		t.Fatal(err)
-	}
-	meta := newExifTool()
-	defer meta.Close()
-	for i, name := range []string{"a.jpg", "b.jpg"} {
-		file := filepath.Join(dir, name)
-		if err := os.WriteFile(file, encodeJPEG(t, color.RGBA{R: 10, A: 255}), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		want := stamp.Add(time.Duration(i) * time.Second)
-		if err := meta.Write(context.Background(), file, want); err != nil {
-			t.Fatal(err)
-		}
-		got, err := exec.Command("exiftool", "-s3", "-DateTimeOriginal", file).Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.TrimSpace(string(got)) != want.Format("2006:01:02 15:04:05") {
-			t.Fatalf("%s DateTimeOriginal = %q", name, got)
-		}
-	}
-	if meta.oneShot || meta.cmd == nil {
-		t.Fatal("expected the persistent ExifTool process to be used")
-	}
-
-	bad := filepath.Join(dir, "bad.jpg")
-	if err := os.WriteFile(bad, []byte("not a jpeg"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := meta.Write(context.Background(), bad, stamp); err == nil {
-		t.Fatal("ExifTool error must be reported")
-	}
-	good := filepath.Join(dir, "c.jpg")
-	if err := os.WriteFile(good, encodeJPEG(t, color.RGBA{R: 10, A: 255}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := meta.Write(context.Background(), good, stamp); err != nil {
-		t.Fatalf("persistent process should keep working after a bad file: %v", err)
-	}
-}
-
-func TestExifToolFallsBackToOneProcessPerFile(t *testing.T) {
-	toolDir := t.TempDir()
-	if runtime.GOOS == "windows" {
-		if err := os.WriteFile(filepath.Join(toolDir, "exiftool.cmd"), []byte("@exit /b 0\r\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	} else if err := os.WriteFile(filepath.Join(toolDir, "exiftool"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", toolDir)
-	meta := newExifTool()
-	defer meta.Close()
-	if err := meta.Write(context.Background(), filepath.Join(toolDir, "x.jpg"), time.Now()); err != nil {
-		t.Fatalf("fallback write failed: %v", err)
-	}
-	if !meta.oneShot {
-		t.Fatal("a tool that does not speak -stay_open should switch to one process per file")
 	}
 }

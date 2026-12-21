@@ -103,17 +103,44 @@ func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) 
 	return staged, expectedSize, nil
 }
 
-func finalizePhoto(ctx context.Context, meta *exifTool, staged, final string, timestamp time.Time) error {
+// undatedPhoto is a saved photo that is not a JPEG, so only its file times
+// carry its timestamp.
+type undatedPhoto struct {
+	file  string
+	stamp time.Time
+}
+
+// undatedPhotos collects such photos during a run, to offer ExifTool for them
+// at the end.
+type undatedPhotos struct {
+	photos []undatedPhoto
+}
+
+func (u *undatedPhotos) add(file string, stamp time.Time) {
+	if u != nil {
+		u.photos = append(u.photos, undatedPhoto{file: file, stamp: stamp})
+	}
+}
+
+// finalizePhoto writes the timestamp into a staged photo and moves it to its
+// final name. A photo that is not a JPEG gets only file times; it is added to
+// undated and a warning is reported.
+func finalizePhoto(adb *adbClient, undated *undatedPhotos, staged, final string, timestamp time.Time) error {
 	if _, err := os.Stat(final); err == nil {
 		return fmt.Errorf("output already exists: %s", final)
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if err := meta.Write(ctx, staged, timestamp); err != nil {
+	exif, err := stampPhoto(staged, timestamp)
+	if err != nil {
 		return err
 	}
 	if err := os.Rename(staged, final); err != nil {
 		return fmt.Errorf("save %s: %w", final, err)
+	}
+	if !exif {
+		undated.add(final, timestamp)
+		adb.emit(Event{Kind: "warning", Message: "Saved a photo that is not a JPEG; only its file times were set", File: final})
 	}
 	return nil
 }
