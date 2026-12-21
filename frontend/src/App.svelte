@@ -284,7 +284,7 @@
         <p>Photo downloads from your Android app</p>
       </div>
     </div>
-    <div class:active={busy} class:error={status === 'error'} class="run-state" role="status">
+    <div class={['run-state', { active: busy, error: status === 'error' }]} role="status">
       <span class="state-dot"></span>{statusText}
     </div>
   </header>
@@ -308,16 +308,20 @@
             <div class="mode-switch" aria-label="Scrape mode">
               <button
                 type="button"
-                class:selected={mode === 'activity'}
+                class={{ selected: mode === 'activity' }}
                 aria-pressed={mode === 'activity'}
-                onclick={() => chooseMode('activity')}>Activity photos</button
+                onclick={() => chooseMode('activity')}
               >
+                Activity photos
+              </button>
               <button
                 type="button"
-                class:selected={mode === 'attendance'}
+                class={{ selected: mode === 'attendance' }}
                 aria-pressed={mode === 'attendance'}
-                onclick={() => chooseMode('attendance')}>Attendance</button
+                onclick={() => chooseMode('attendance')}
               >
+                Attendance
+              </button>
             </div>
           </div>
 
@@ -343,10 +347,12 @@
               type="button"
               onclick={refreshDevices}
               disabled={refreshing}
-              aria-label="Refresh connected devices">{refreshing ? 'Checking…' : 'Refresh'}</button
+              aria-label="Refresh connected devices"
             >
+              {refreshing ? 'Checking…' : 'Refresh'}
+            </button>
           </div>
-          <div class="device-note" class:problem={!!deviceError || !ready}>
+          <div class={['device-note', { problem: !!deviceError || !ready }]}>
             <span class="tiny-dot"></span>
             {#if deviceError}{deviceError}{:else if ready}Device connected and ready{:else if devices.length}Selected
               device is not ready{:else}No connected device found. Start your emulator, then
@@ -355,39 +361,41 @@
 
           {#if mode === 'activity'}
             <div class="paired-fields">
-              <label class="field-group" for="activity-date"
-                ><span class="field-label">Photo date</span><input
+              <label class="field-group" for="activity-date">
+                <span class="field-label">Photo date</span><input
                   id="activity-date"
                   type="date"
                   bind:value={date}
                   required
-                /></label
-              >
-              <label class="field-group" for="start-time"
-                ><span class="field-label">First photo time</span><input
+                />
+              </label>
+              <label class="field-group" for="start-time">
+                <span class="field-label">First photo time</span><input
                   id="start-time"
                   type="time"
                   step="1"
                   bind:value={startTime}
                   required
-                /></label
-              >
+                />
+              </label>
             </div>
           {:else}
             <div class="paired-fields">
-              <label class="field-group" for="profile"
-                ><span class="field-label">Screen profile</span><select
+              <label class="field-group" for="profile">
+                <span class="field-label">Screen profile</span><select
                   id="profile"
                   bind:value={profile}
-                  ><option value="emulator">Pixel 8 Pro emulator</option><option value="pixel8pro"
-                    >Pixel 8 Pro (physical)</option
-                  ></select
-                ></label
-              >
-              <label class="field-group" for="until"
-                ><span class="field-label">Stop at date <span class="optional">optional</span></span
-                ><input id="until" type="date" bind:value={until} /></label
-              >
+                >
+                  <option value="emulator">Pixel 8 Pro emulator</option><option value="pixel8pro">
+                    Pixel 8 Pro (physical)
+                  </option>
+                </select>
+              </label>
+              <label class="field-group" for="until">
+                <span class="field-label">
+                  Stop at date <span class="optional">optional</span>
+                </span><input id="until" type="date" bind:value={until} />
+              </label>
             </div>
           {/if}
 
@@ -406,8 +414,10 @@
                 class="button secondary"
                 type="button"
                 onclick={() => openPath(output)}
-                disabled={!output.trim()}>Open folder</button
+                disabled={!output.trim()}
               >
+                Open folder
+              </button>
             </div>
           </div>
 
@@ -426,59 +436,62 @@
           <details class="advanced">
             <summary>Advanced settings</summary>
             <div class="advanced-fields">
-              <label class="field-group" for="max-items"
-                ><span class="field-label"
-                  >{mode === 'activity' ? 'Maximum photos' : 'Maximum dates'}</span
-                ><input
+              <label class="field-group" for="max-items">
+                <span class="field-label">
+                  {mode === 'activity' ? 'Maximum photos' : 'Maximum dates'}
+                </span><input
                   id="max-items"
                   type="number"
                   min="1"
                   max="10000"
                   bind:value={maxItems}
                   required
-                /></label
-              >
-              <label class="field-group" for="attempts"
-                ><span class="field-label">Download attempts</span><input
+                />
+              </label>
+              <label class="field-group" for="attempts">
+                <span class="field-label">Download attempts</span><input
                   id="attempts"
                   type="number"
                   min="1"
                   max="10"
                   bind:value={downloadAttempts}
                   required
-                /></label
-              >
-              <label class="field-group" for="stall"
-                ><span class="field-label"
-                  >Alert after idle <span class="optional">minutes; 0 turns off</span></span
-                ><input
+                />
+              </label>
+              <label class="field-group" for="stall">
+                <span class="field-label">
+                  Alert after idle <span class="optional">minutes; 0 turns off</span>
+                </span><input
                   id="stall"
                   type="number"
                   min="0"
                   max="1440"
                   bind:value={stallMinutes}
                   required
-                /></label
-              >
-              <label class="field-group" for="alert"
-                ><span class="field-label">Alert method</span><select
+                />
+              </label>
+              <label class="field-group" for="alert">
+                <span class="field-label">Alert method</span><select
                   id="alert"
                   bind:value={alertMode}
-                  ><option value="toast">Windows toast</option><option value="sound">Sound</option
-                  ><option value="popup">Popup</option><option value="terminal">Log only</option
-                  ><option value="off">Off</option></select
-                ></label
-              >
-              <label class="field-group wide" for="adb-path"
-                ><span class="field-label"
-                  >ADB executable <span class="optional">auto-detected if empty</span></span
-                ><input
+                >
+                  <option value="toast">Windows toast</option><option value="sound">
+                    Sound
+                  </option><option value="popup">Popup</option><option value="terminal">
+                    Log only
+                  </option><option value="off">Off</option>
+                </select>
+              </label>
+              <label class="field-group wide" for="adb-path">
+                <span class="field-label">
+                  ADB executable <span class="optional">auto-detected if empty</span>
+                </span><input
                   id="adb-path"
                   class="path-input"
                   bind:value={adbPath}
                   spellcheck="false"
-                /></label
-              >
+                />
+              </label>
             </div>
           </details>
         </fieldset>
@@ -489,19 +502,22 @@
               type="button"
               onclick={stop}
               disabled={status === 'stopping'}
-              >{status === 'stopping' ? 'Stopping…' : 'Stop run'}</button
             >
+              {status === 'stopping' ? 'Stopping…' : 'Stop run'}
+            </button>
           {:else}
-            <button class="button primary" type="submit"
-              >Start {mode === 'activity' ? 'activity' : 'attendance'} run</button
-            >
+            <button class="button primary" type="submit">
+              Start {mode === 'activity' ? 'activity' : 'attendance'} run
+            </button>
           {/if}
           <button
             class="button text-button"
             type="button"
             onclick={testAlert}
-            disabled={testingAlert || busy}>Test alert</button
+            disabled={testingAlert || busy}
           >
+            Test alert
+          </button>
         </div>
       </form>
     </section>
@@ -518,16 +534,15 @@
       <div class="run-summary">
         <div><span class="summary-label">Photos saved this run</span><strong>{saved}</strong></div>
         <div>
-          <span class="summary-label">Current date</span><strong class="summary-date"
-            >{current || '—'}</strong
-          >
+          <span class="summary-label">Current date</span><strong class="summary-date">
+            {current || '—'}
+          </strong>
         </div>
       </div>
 
       {#if message}
         <div
-          class:error-message={status === 'error'}
-          class="notice"
+          class={['notice', { 'error-message': status === 'error' }]}
           role={status === 'error' ? 'alert' : 'status'}
         >
           {message}
@@ -537,34 +552,34 @@
       <div class="event-heading">
         <h3>Run log</h3>
         <div class="event-tools">
-          <span
-            >{totalEvents
+          <span>
+            {totalEvents
               ? totalEvents > events.length
                 ? `${totalEvents} events, latest ${events.length} shown`
                 : `${totalEvents} events`
-              : 'Waiting for a run'}</span
-          >
+              : 'Waiting for a run'}
+          </span>
           {#if output.trim()}
-            <button class="link-button" type="button" onclick={() => openPath(output)}
-              >Open folder</button
-            >
+            <button class="link-button" type="button" onclick={() => openPath(output)}>
+              Open folder
+            </button>
           {/if}
           {#if logFile}
-            <button class="link-button" type="button" onclick={() => openPath(logFile)}
-              >Open log</button
-            >
+            <button class="link-button" type="button" onclick={() => openPath(logFile)}>
+              Open log
+            </button>
           {/if}
           {#if diagnosticsDir}
-            <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}
-              >Open diagnostics</button
-            >
+            <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
+              Open diagnostics
+            </button>
           {/if}
         </div>
       </div>
       {#if events.length}
         <ol class="event-list" aria-live="polite" aria-relevant="additions">
           {#each events as event (event.id)}
-            <li class:alert-event={event.kind === 'alert' || event.kind === 'error'}>
+            <li class={{ 'alert-event': event.kind === 'alert' || event.kind === 'error' }}>
               <time>{event.time}</time>
               <div>
                 <span class="event-kind">{event.kind}</span>
