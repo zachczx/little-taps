@@ -231,6 +231,44 @@ func TestAttendanceReusesGridAfterPrevious(t *testing.T) {
 	}
 }
 
+// stuckDateDevice shows the grid stuck on 12 Jan 2026, or no grid when
+// gridGone, with focus as dumpsys window's current focus line.
+func stuckDateDevice(focus string, gridGone bool) *adbClient {
+	return &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		switch cmd := strings.Join(args, " "); cmd {
+		case "shell dumpsys window":
+			return []byte("  mCurrentFocus=" + focus + "\n"), nil
+		case "shell " + uiDumpCommand():
+			if gridGone {
+				return []byte(`<hierarchy><node resource-id="com.android.launcher3:id/workspace"/></hierarchy>`), nil
+			}
+			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="12 Jan 2026"/></hierarchy>`), nil
+		default:
+			return nil, fmt.Errorf("unexpected ADB command: %s", cmd)
+		}
+	}}
+}
+
+func TestWaitForNextDateExplainsCrash(t *testing.T) {
+	cases := []struct {
+		name, focus string
+		gridGone    bool
+		want        string
+	}{
+		{"crash dialog", "Window{9 u0 Application Error: " + appPackageName + "}", true, "Small Wonder crashed after Previous from 2026-01-12"},
+		{"home screen", "Window{9 u0 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}", true, "Small Wonder closed after Previous from 2026-01-12, most likely a crash, and the device is showing the home screen"},
+		{"app still open", "Window{9 u0 " + appPackageName + "/.MainActivity}", false, "attendance date did not change after Previous from 2026-01-12"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := waitForNextDate(context.Background(), stuckDateDevice(tc.focus, tc.gridGone), "2026-01-12")
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestEnsureGridStopsOnANRSentinel(t *testing.T) {
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
 		return []byte(`<hierarchy><node resource-id="android:id/aerr_close" bounds="[0,0][10,10]"/></hierarchy>`), nil
