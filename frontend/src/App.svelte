@@ -1419,9 +1419,7 @@
             >
               <img src={failureShot} alt="Device screen when the run failed" />
             </button>
-            <figcaption>
-              The device screen when the run failed.
-            </figcaption>
+            <figcaption>The device screen when the run failed.</figcaption>
           </figure>
         {/if}
 
