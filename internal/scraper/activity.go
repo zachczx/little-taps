@@ -223,8 +223,13 @@ func collectActivitySequence(output, date string, start time.Time, files map[int
 	return found, nil
 }
 
+// activitySwipe is how long the swipe to the next photo takes. The viewer
+// turns the page on a quick flick: on the emulator a 150 ms swipe moved it 20
+// times out of 20, a 400 ms one missed 3 of 20, and a 1 s one never moved it.
+const activitySwipe = 150 * time.Millisecond
+
 func swipeActivity(ctx context.Context, adb *adbClient) error {
-	if err := adb.swipe(ctx, activityCoordinates.swipeFrom, activityCoordinates.swipeTo, 400*time.Millisecond); err != nil {
+	if err := adb.swipe(ctx, activityCoordinates.swipeFrom, activityCoordinates.swipeTo, activitySwipe); err != nil {
 		return err
 	}
 	return adb.settle(ctx, 3*time.Second)
