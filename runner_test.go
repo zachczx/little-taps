@@ -51,9 +51,23 @@ func TestMain(m *testing.M) {
 		switch strings.Join(args[2:], " ") {
 		case "get-state":
 			fmt.Println("device")
+		case "shell wm size":
+			if override := os.Getenv("SCRAPER_TEST_WM_SIZE"); override != "" {
+				fmt.Println(override)
+			} else {
+				fmt.Println("Physical size: 1344x2992")
+			}
+		case "shell dumpsys window":
+			if override := os.Getenv("SCRAPER_TEST_FOCUS"); override != "" {
+				fmt.Println(override)
+			} else {
+				fmt.Printf("  mCurrentFocus=Window{1234567 u0 %s/%s.MainActivity}\n", appPackageName, appPackageName)
+			}
 		case "shell rm -f '" + uiDumpPath + "'", "shell uiautomator dump '" + uiDumpPath + "'":
 		case "exec-out cat " + uiDumpPath:
 			fmt.Printf(`<hierarchy><node resource-id="%s" text="19 Dec 2025"/><node resource-id="%s" text="00:00"/><node resource-id="%s" text="00:00"/></hierarchy>`, gridDateID, dropOffID, pickUpID)
+		case "exec-out screencap -p":
+			_, _ = os.Stdout.Write([]byte("\x89PNG\r\n\x1a\nfake-screenshot"))
 		default:
 			os.Exit(3)
 		}
@@ -127,6 +141,7 @@ func TestExecuteScrapeWithFakeADB(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("SCRAPER_TEST_ADB", "1")
+	t.Setenv(appDataDirEnv, t.TempDir())
 	for _, mode := range []scrapeMode{activityMode, attendanceMode} {
 		t.Run(string(mode), func(t *testing.T) {
 			output := t.TempDir()
@@ -163,10 +178,105 @@ func TestExecuteScrapeWithFakeADB(t *testing.T) {
 			if len(events) < 4 {
 				t.Fatalf("fake %s runs lost progress events: %+v", mode, events)
 			}
+			if events[0].LogFile == "" {
+				t.Fatalf("expected persistent run log path on first event: %+v", events[0])
+			}
+			if _, err := os.Stat(events[0].LogFile); err != nil {
+				t.Fatalf("expected run log file on disk: %v", err)
+			}
 			if mode == attendanceMode && events[1].Current != "2025-12-19" {
 				t.Fatalf("missing attendance progress: %+v", events)
 			}
 		})
+	}
+}
+
+func TestExecuteScrapeSavesDiagnosticsOnFailure(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolDir := t.TempDir()
+	toolName := "exiftool"
+	if runtime.GOOS == "windows" {
+		toolName += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(toolDir, toolName), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := t.TempDir()
+	t.Setenv("PATH", toolDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SCRAPER_TEST_ADB", "1")
+	t.Setenv("SCRAPER_TEST_FOCUS", "  mCurrentFocus=Window{1234 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity}")
+	t.Setenv(appDataDirEnv, dataDir)
+
+	options := defaultScrapeOptions(attendanceMode)
+	options.Serial, options.ADBPath, options.Output = "test-device", executable, t.TempDir()
+	options.StallAfter, options.Alert = 0, "off"
+	plan, err := prepareScrape(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []runEvent
+	err = executeScrape(context.Background(), plan, scrapeInteraction{
+		Report: func(event runEvent) { events = append(events, event) },
+	})
+	if err == nil || !strings.Contains(err.Error(), appPackageName) {
+		t.Fatalf("expected foreground app preflight error, got %v", err)
+	}
+	var diagDir string
+	for _, event := range events {
+		if event.DiagnosticsDir != "" {
+			diagDir = event.DiagnosticsDir
+		}
+	}
+	if diagDir == "" {
+		t.Fatalf("expected diagnostics event on failure, got %+v", events)
+	}
+	for _, name := range []string{"run.log", "ui.xml", "screen.png"} {
+		info, statErr := os.Stat(filepath.Join(diagDir, name))
+		if statErr != nil || info.Size() == 0 {
+			t.Fatalf("expected non-empty diagnostics file %s in %s: %v", name, diagDir, statErr)
+		}
+	}
+}
+
+func TestRunDoctorWithFakeADB(t *testing.T) {
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolDir := t.TempDir()
+	toolName := "exiftool"
+	if runtime.GOOS == "windows" {
+		toolName += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(toolDir, toolName), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", toolDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SCRAPER_TEST_ADB", "1")
+
+	var events []runEvent
+	err = runDoctor(context.Background(), doctorOptions{
+		Serial:  "test-device",
+		ADBPath: executable,
+		Mode:    attendanceMode,
+		Profile: "emulator",
+	}, func(event runEvent) { events = append(events, event) })
+	if err != nil {
+		t.Fatalf("expected healthy doctor run, got %v (%+v)", err, events)
+	}
+
+	t.Setenv("SCRAPER_TEST_WM_SIZE", "Physical size: 1080x2400")
+	err = runDoctor(context.Background(), doctorOptions{
+		Serial:  "test-device",
+		ADBPath: executable,
+		Mode:    attendanceMode,
+		Profile: "emulator",
+	}, func(runEvent) {})
+	if err == nil || !strings.Contains(err.Error(), "Screen size") {
+		t.Fatalf("expected screen size failure from doctor, got %v", err)
 	}
 }
 

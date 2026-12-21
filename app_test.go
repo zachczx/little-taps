@@ -114,6 +114,7 @@ func TestAppRejectsInvalidRunBeforeStarting(t *testing.T) {
 }
 
 func TestAppCompletionObserverCanRestart(t *testing.T) {
+	t.Setenv(appDataDirEnv, t.TempDir())
 	app := &App{ctx: context.Background(), runID: 1}
 	oldCtx, cancel := context.WithCancel(context.Background())
 	oldRun := &activeRun{id: 1, cancel: cancel, done: make(chan struct{})}

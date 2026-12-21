@@ -12,15 +12,22 @@ import (
 )
 
 const (
-	gridDateID = "com.taidii.diibear.busybees:id/tv_Date"
-	dropOffID  = "com.taidii.diibear.busybees:id/tv_drop_off_time"
-	pickUpID   = "com.taidii.diibear.busybees:id/tv_pick_up_time"
+	appPackageName = "com.taidii.diibear.busybees"
+	gridDateID     = "com.taidii.diibear.busybees:id/tv_Date"
+	dropOffID      = "com.taidii.diibear.busybees:id/tv_drop_off_time"
+	pickUpID       = "com.taidii.diibear.busybees:id/tv_pick_up_time"
+	prevDateID     = "com.taidii.diibear.busybees:id/iv_left"
+	dropOffPhotoID = "com.taidii.diibear.busybees:id/iv_drop_off_by"
+	pickUpPhotoID  = "com.taidii.diibear.busybees:id/iv_pick_up_by"
+	anrWaitID      = "android:id/aerr_wait"
+	anrCloseID     = "android:id/aerr_close"
 )
 
 type coordinate struct{ x, y int }
 
 type attendanceCoordinates struct {
 	left, right, download, close, previous coordinate
+	screen                                 screenDimensions
 }
 
 func attendanceProfile(name string) (attendanceCoordinates, error) {
@@ -29,11 +36,13 @@ func attendanceProfile(name string) (attendanceCoordinates, error) {
 		return attendanceCoordinates{
 			left: coordinate{353, 1264}, right: coordinate{1011, 1234},
 			download: coordinate{1257, 2798}, close: coordinate{115, 247}, previous: coordinate{103, 526},
+			screen: screenDimensions{width: 1344, height: 2992},
 		}, nil
-	case "pixel8":
+	case "pixel8pro", "pixel8":
 		return attendanceCoordinates{
 			left: coordinate{353, 1080}, right: coordinate{998, 1122},
 			download: coordinate{1224, 2834}, close: coordinate{108, 89}, previous: coordinate{128, 465},
+			screen: screenDimensions{width: 1344, height: 2992},
 		}, nil
 	default:
 		return attendanceCoordinates{}, fmt.Errorf("unknown attendance profile %q", name)
@@ -43,6 +52,7 @@ func attendanceProfile(name string) (attendanceCoordinates, error) {
 type uiNode struct {
 	ResourceID string   `xml:"resource-id,attr"`
 	Text       string   `xml:"text,attr"`
+	Bounds     string   `xml:"bounds,attr"`
 	Children   []uiNode `xml:"node"`
 }
 
@@ -53,6 +63,26 @@ type uiHierarchy struct {
 type gridDetails struct {
 	date, dropOff, pickUp string
 	visible               bool
+	hasLeftPhoto          bool
+	leftPhoto             coordinate
+	hasRightPhoto         bool
+	rightPhoto            coordinate
+	hasPrevious           bool
+	previous              coordinate
+	anrVisible            bool
+	hasANRWait            bool
+	anrWait               coordinate
+}
+
+func parseBoundsCenter(bounds string) (coordinate, bool) {
+	var x1, y1, x2, y2 int
+	if _, err := fmt.Sscanf(strings.TrimSpace(bounds), "[%d,%d][%d,%d]", &x1, &y1, &x2, &y2); err != nil {
+		return coordinate{}, false
+	}
+	if x2 <= x1 || y2 <= y1 {
+		return coordinate{}, false
+	}
+	return coordinate{x: (x1 + x2) / 2, y: (y1 + y2) / 2}, true
 }
 
 func parseGrid(data []byte) (gridDetails, error) {
@@ -71,6 +101,25 @@ func parseGrid(data []byte) (gridDetails, error) {
 			details.dropOff = node.Text
 		case pickUpID:
 			details.pickUp = node.Text
+		case dropOffPhotoID:
+			if center, ok := parseBoundsCenter(node.Bounds); ok {
+				details.leftPhoto, details.hasLeftPhoto = center, true
+			}
+		case pickUpPhotoID:
+			if center, ok := parseBoundsCenter(node.Bounds); ok {
+				details.rightPhoto, details.hasRightPhoto = center, true
+			}
+		case prevDateID:
+			if center, ok := parseBoundsCenter(node.Bounds); ok {
+				details.previous, details.hasPrevious = center, true
+			}
+		case anrWaitID:
+			details.anrVisible = true
+			if center, ok := parseBoundsCenter(node.Bounds); ok {
+				details.anrWait, details.hasANRWait = center, true
+			}
+		case anrCloseID:
+			details.anrVisible = true
 		}
 		for _, child := range node.Children {
 			visit(child)
@@ -83,11 +132,33 @@ func parseGrid(data []byte) (gridDetails, error) {
 }
 
 func readGrid(ctx context.Context, adb *adbClient) (gridDetails, error) {
-	data, err := adb.dumpUI(ctx)
-	if err != nil {
-		return gridDetails{}, err
+	for attempt := 0; attempt < 3; attempt++ {
+		data, err := adb.dumpUI(ctx)
+		if err != nil {
+			return gridDetails{}, err
+		}
+		details, err := parseGrid(data)
+		if err != nil {
+			return gridDetails{}, err
+		}
+		if !details.anrVisible {
+			return details, nil
+		}
+		if !details.hasANRWait {
+			return gridDetails{}, errors.New("Small Wonder app 'isn't responding' dialog is blocking the screen; check the emulator")
+		}
+		if attempt == 2 {
+			return gridDetails{}, errors.New("Small Wonder app 'isn't responding' dialog persisted after tapping Wait; check the emulator")
+		}
+		adb.emit(runEvent{Kind: "warning", Message: "Android showed 'isn't responding' dialog; tapping Wait"})
+		if err := adb.tap(ctx, details.anrWait); err != nil {
+			return gridDetails{}, err
+		}
+		if err := sleep(ctx, 1500*time.Millisecond); err != nil {
+			return gridDetails{}, err
+		}
 	}
-	return parseGrid(data)
+	return gridDetails{}, errors.New("Small Wonder app 'isn't responding' dialog persisted; check the emulator")
 }
 
 func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinates) error {
@@ -95,6 +166,9 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 		details, err := readGrid(ctx, adb)
 		if err == nil && details.visible {
 			return nil
+		}
+		if err != nil && strings.Contains(err.Error(), "isn't responding") {
+			return err
 		}
 		if err := sleep(ctx, time.Second); err != nil {
 			return err
@@ -108,6 +182,8 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 	}
 	if details, err := readGrid(ctx, adb); err == nil && details.visible {
 		return nil
+	} else if err != nil && strings.Contains(err.Error(), "isn't responding") {
+		return err
 	}
 	if err := adb.back(ctx); err != nil {
 		return err
@@ -117,6 +193,8 @@ func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 	}
 	if details, err := readGrid(ctx, adb); err == nil && details.visible {
 		return nil
+	} else if err != nil && strings.Contains(err.Error(), "isn't responding") {
+		return err
 	}
 	return errors.New("could not return to attendance grid; check the app screen")
 }
@@ -130,6 +208,9 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 		}
 	}()
 	if err := os.MkdirAll(output, 0o700); err != nil {
+		return err
+	}
+	if err := runPreflight(ctx, adb, attendanceMode, coords); err != nil {
 		return err
 	}
 	if err := ensureGrid(ctx, adb, coords); err != nil {
@@ -157,12 +238,24 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 			monitor.StopAlert("Attendance reached the requested end date.")
 			return nil
 		}
+		leftPoint := coords.left
+		if details.hasLeftPhoto {
+			leftPoint = details.leftPhoto
+		}
+		rightPoint := coords.right
+		if details.hasRightPhoto {
+			rightPoint = details.rightPhoto
+		}
+		previousPoint := coords.previous
+		if details.hasPrevious {
+			previousPoint = details.previous
+		}
 		adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Attendance %s: drop-off %q, pick-up %q", dateKey, details.dropOff, details.pickUp), Current: dateKey})
 		for _, photo := range []struct {
 			name  string
 			clock string
 			point coordinate
-		}{{"left", details.dropOff, coords.left}, {"right", details.pickUp, coords.right}} {
+		}{{"left", details.dropOff, leftPoint}, {"right", details.pickUp, rightPoint}} {
 			stamp, present, err := attendanceTimestamp(date, photo.clock)
 			if err != nil {
 				return err
@@ -189,7 +282,7 @@ func runAttendance(ctx context.Context, adb *adbClient, coords attendanceCoordin
 		if err := ensureGrid(ctx, adb, coords); err != nil {
 			return err
 		}
-		if err := adb.tap(ctx, coords.previous); err != nil {
+		if err := adb.tap(ctx, previousPoint); err != nil {
 			return err
 		}
 		if err := waitForNextDate(ctx, adb, previousDate); err != nil {

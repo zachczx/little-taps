@@ -53,6 +53,32 @@ func runCLI(args []string) error {
 			return err
 		}
 		return runRetime(ctx, fs.Arg(0))
+	case "doctor":
+		fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+		serial := fs.String("serial", "emulator-5554", "ADB device serial")
+		adbPath := fs.String("adb", "", "path to adb executable (auto-detected if omitted)")
+		mode := fs.String("mode", string(attendanceMode), "mode to check: attendance or activity")
+		profile := fs.String("profile", "emulator", "coordinate profile: emulator or pixel8pro")
+		if err := fs.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if fs.NArg() != 0 {
+			return errors.New("usage: doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
+		}
+		switch scrapeMode(*mode) {
+		case activityMode, attendanceMode:
+		default:
+			return fmt.Errorf("invalid --mode %q: use attendance or activity", *mode)
+		}
+		return runDoctor(ctx, doctorOptions{
+			Serial:  *serial,
+			ADBPath: *adbPath,
+			Mode:    scrapeMode(*mode),
+			Profile: *profile,
+		}, printCLIEvent)
 	case "alert-test":
 		fs := flag.NewFlagSet("alert-test", flag.ContinueOnError)
 		alertMode := fs.String("alert", "sound", "alert mode: sound, popup, terminal, or off")
@@ -104,7 +130,7 @@ func parseScrapeArgs(args []string) (scrapeOptions, bool, error) {
 		fs.IntVar(&options.MaxItems, "max-photos", options.MaxItems, "maximum distinct photos to save (1-10000)")
 		fs.BoolVar(&yes, "yes", false, "start without the Enter prompt; open the first unsaved photo beforehand")
 	case attendanceMode:
-		fs.StringVar(&options.Profile, "profile", options.Profile, "coordinate profile: emulator or pixel8")
+		fs.StringVar(&options.Profile, "profile", options.Profile, "coordinate profile: emulator or pixel8pro")
 		fs.IntVar(&options.MaxItems, "max-pages", options.MaxItems, "maximum attendance dates to visit (1-10000)")
 		fs.StringVar(&options.Until, "until", options.Until, "stop after this date (YYYY-MM-DD)")
 	}
@@ -172,10 +198,11 @@ func confirmActivityStart(ctx context.Context, photo int) error {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|retime|alert-test] [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|doctor|retime|alert-test] [flags]")
 	fmt.Fprintln(os.Stderr, "  CLI build; open small-wonder-scraper.exe for the desktop app")
-	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--profile emulator|pixel8] [--max-pages N] [--until YYYY-MM-DD]")
+	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD]")
 	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--start HH:MM:SS] [--max-photos N] [--yes] YYYY-MM-DD")
+	fmt.Fprintln(os.Stderr, "  doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
 	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")
 	fmt.Fprintln(os.Stderr, "  alert-test [--alert sound|popup|terminal|off]")
 }
