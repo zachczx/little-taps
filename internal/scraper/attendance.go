@@ -156,7 +156,9 @@ func readGrid(ctx context.Context, adb *adbClient) (gridDetails, error) {
 			return details, nil
 		}
 		if !details.hasANRWait {
-			return gridDetails{}, fmt.Errorf("%w is blocking the screen; check the emulator", errANRDialog)
+			// A dialog with Close but no Wait is usually Android's "keeps
+			// stopping" message after a crash.
+			return gridDetails{}, fmt.Errorf("%w is blocking the screen without a Wait button, so Small Wonder may have crashed; close the dialog, reopen the app at the attendance page and start again", errANRDialog)
 		}
 		if attempt == 2 {
 			return gridDetails{}, fmt.Errorf("%w persisted after tapping Wait; check the emulator", errANRDialog)
@@ -471,7 +473,45 @@ func waitForNextDate(ctx context.Context, adb *adbClient, previous string) (grid
 			}
 		}
 	}
+	if err := appClosedError(ctx, adb, previous); err != nil {
+		return gridDetails{}, err
+	}
 	return gridDetails{}, fmt.Errorf("attendance date did not change after Previous from %s; check the app screen", previous)
+}
+
+// crashWindowTitle is how dumpsys window names the focused window of
+// Android's "keeps stopping" dialog.
+const crashWindowTitle = "Application Error"
+
+// appClosedError explains a date that did not change when the cause is that
+// Small Wonder crashed or closed. It returns nil when the app still looks open,
+// or when the device cannot say, so the caller keeps its own message.
+func appClosedError(ctx context.Context, adb *adbClient, previous string) error {
+	output, err := adb.shellRead(ctx, "dumpsys window")
+	if err != nil {
+		return nil
+	}
+	const retry = "reopen Small Wonder at the attendance page and start again; photos already saved are skipped"
+	if crashDialogShown(string(output)) {
+		return fmt.Errorf("Small Wonder crashed after Previous from %s; close Android's crash message, then %s", previous, retry)
+	}
+	pkg, anr, err := parseForegroundApp(string(output))
+	if err != nil || anr || pkg == appPackageName {
+		return nil
+	}
+	return fmt.Errorf("Small Wonder closed after Previous from %s, most likely a crash, and the device is showing %s; %s", previous, describeForegroundApp(pkg), retry)
+}
+
+// crashDialogShown reports whether dumpsys window output has Android's crash
+// dialog in focus.
+func crashDialogShown(output string) bool {
+	for _, rawLine := range strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if strings.HasPrefix(line, "mCurrentFocus=") && strings.Contains(line, crashWindowTitle+":") {
+			return true
+		}
+	}
+	return false
 }
 
 // attendancePhotoSaved reports whether a photo named base plus any extension
