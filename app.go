@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -47,6 +48,21 @@ func (r scrapeRequest) prepare() (scrapePlan, error) {
 type uiDefaults struct {
 	ActivityOutput   string `json:"activityOutput"`
 	AttendanceOutput string `json:"attendanceOutput"`
+}
+
+type appSettings struct {
+	Mode             string `json:"mode"`
+	Serial           string `json:"serial"`
+	ADBPath          string `json:"adbPath"`
+	ActivityOutput   string `json:"activityOutput"`
+	AttendanceOutput string `json:"attendanceOutput"`
+	StartTime        string `json:"startTime"`
+	Profile          string `json:"profile"`
+	ActivityMax      int    `json:"activityMax"`
+	AttendanceMax    int    `json:"attendanceMax"`
+	DownloadAttempts int    `json:"downloadAttempts"`
+	StallMinutes     int    `json:"stallMinutes"`
+	Alert            string `json:"alert"`
 }
 
 type deviceInfo struct {
@@ -100,6 +116,142 @@ func (a *App) GetDefaults() uiDefaults {
 		ActivityOutput:   filepath.Join(base, "Activity"),
 		AttendanceOutput: filepath.Join(base, "Attendance"),
 	}
+}
+
+func (a *App) defaultSettings() appSettings {
+	defaults := a.GetDefaults()
+	return appSettings{
+		Mode:             string(activityMode),
+		Serial:           "emulator-5554",
+		ADBPath:          "",
+		ActivityOutput:   defaults.ActivityOutput,
+		AttendanceOutput: defaults.AttendanceOutput,
+		StartTime:        "11:00:00",
+		Profile:          "emulator",
+		ActivityMax:      500,
+		AttendanceMax:    100,
+		DownloadAttempts: 3,
+		StallMinutes:     1,
+		Alert:            "toast",
+	}
+}
+
+func sanitizeSettings(loaded, fallback appSettings) appSettings {
+	result := fallback
+	if loaded.Mode == string(activityMode) || loaded.Mode == string(attendanceMode) {
+		result.Mode = loaded.Mode
+	}
+	if s := strings.TrimSpace(loaded.Serial); s != "" {
+		result.Serial = s
+	}
+	result.ADBPath = strings.TrimSpace(loaded.ADBPath)
+	if s := strings.TrimSpace(loaded.ActivityOutput); s != "" {
+		result.ActivityOutput = s
+	}
+	if s := strings.TrimSpace(loaded.AttendanceOutput); s != "" {
+		result.AttendanceOutput = s
+	}
+	if s := strings.TrimSpace(loaded.StartTime); s != "" {
+		if _, err := parseActivityStart("2025-01-01", s); err == nil {
+			result.StartTime = s
+		}
+	}
+	switch loaded.Profile {
+	case "emulator", "pixel8pro":
+		result.Profile = loaded.Profile
+	case "pixel8":
+		result.Profile = "pixel8pro"
+	}
+	if loaded.ActivityMax >= 1 && loaded.ActivityMax <= maxScrapeItems {
+		result.ActivityMax = loaded.ActivityMax
+	}
+	if loaded.AttendanceMax >= 1 && loaded.AttendanceMax <= maxScrapeItems {
+		result.AttendanceMax = loaded.AttendanceMax
+	}
+	if loaded.DownloadAttempts >= 1 && loaded.DownloadAttempts <= maxDownloadAttempts {
+		result.DownloadAttempts = loaded.DownloadAttempts
+	}
+	if loaded.StallMinutes >= 0 && loaded.StallMinutes <= maxStallMinutes {
+		result.StallMinutes = loaded.StallMinutes
+	}
+	if err := validateAlertMode(loaded.Alert); err == nil {
+		result.Alert = loaded.Alert
+	}
+	return result
+}
+
+func settingsFilePath() (string, error) {
+	root, err := appDataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "settings.json"), nil
+}
+
+func (a *App) LoadSettings() appSettings {
+	fallback := a.defaultSettings()
+	path, err := settingsFilePath()
+	if err != nil {
+		return fallback
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fallback
+	}
+	var loaded appSettings
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		return fallback
+	}
+	return sanitizeSettings(loaded, fallback)
+}
+
+func (a *App) SaveSettings(settings appSettings) error {
+	path, err := settingsFilePath()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	clean := sanitizeSettings(settings, a.defaultSettings())
+	data, err := json.MarshalIndent(clean, "", "  ")
+	if err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, ".settings-*.tmp")
+	if err != nil {
+		return err
+	}
+	tempName := temp.Name()
+	if _, err := temp.Write(append(data, '\n')); err != nil {
+		_ = temp.Close()
+		_ = os.Remove(tempName)
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	if err := os.Rename(tempName, path); err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	return nil
+}
+
+func (a *App) OpenPath(target string) error {
+	clean := strings.TrimSpace(target)
+	if clean == "" {
+		return errors.New("no folder or file path is set")
+	}
+	if _, err := os.Stat(clean); err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("folder or file does not exist yet: %s", clean)
+		}
+		return err
+	}
+	return openPathInOS(clean)
 }
 
 func (a *App) ListDevices(adbPath string) ([]deviceInfo, error) {

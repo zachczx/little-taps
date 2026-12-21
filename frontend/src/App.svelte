@@ -16,16 +16,22 @@
   let startTime = $state('11:00:00');
   let until = $state('');
   let profile = $state('emulator');
+  let activityMax = $state(500);
+  let attendanceMax = $state(100);
   let maxItems = $state(500);
   let downloadAttempts = $state(3);
   let stallMinutes = $state(1);
-  let alertMode = $state('sound');
+  let alertMode = $state('toast');
   let status = $state('idle');
   let message = $state('');
   let current = $state('');
   let saved = $state(0);
   let events = $state([]);
+  let logFile = $state('');
+  let diagnosticsDir = $state('');
   let testingAlert = $state(false);
+  let settingsLoaded = false;
+  let saveTimer = null;
 
   let busy = $derived(['starting', 'running', 'stopping'].includes(status));
   let ready = $derived(
@@ -45,24 +51,99 @@
 
   onMount(() => {
     const unsubscribe = onScrapeEvent(handleEvent);
-    callGo('GetDefaults')
-      .then((defaults) => {
-        activityOutput = defaults.activityOutput;
-        attendanceOutput = defaults.attendanceOutput;
-        output = activityOutput;
+    callGo('LoadSettings')
+      .then((settings) => {
+        mode = settings.mode || 'activity';
+        serial = settings.serial || 'emulator-5554';
+        adbPath = settings.adbPath || '';
+        activityOutput = settings.activityOutput || '';
+        attendanceOutput = settings.attendanceOutput || '';
+        startTime = settings.startTime || '11:00:00';
+        profile = settings.profile || 'emulator';
+        activityMax = settings.activityMax || 500;
+        attendanceMax = settings.attendanceMax || 100;
+        downloadAttempts = settings.downloadAttempts || 3;
+        stallMinutes = settings.stallMinutes ?? 1;
+        alertMode = settings.alert || 'toast';
+        output = mode === 'activity' ? activityOutput : attendanceOutput;
+        maxItems = mode === 'activity' ? activityMax : attendanceMax;
+        settingsLoaded = true;
+        refreshDevices();
       })
-      .catch((error) => (message = String(error)));
-    refreshDevices();
-    return unsubscribe;
+      .catch((error) => {
+        message = String(error);
+        refreshDevices();
+      });
+    return () => {
+      if (saveTimer) clearTimeout(saveTimer);
+      unsubscribe();
+    };
+  });
+
+  function snapshotSettings() {
+    const nextActivityOutput = mode === 'activity' ? output.trim() : activityOutput.trim();
+    const nextAttendanceOutput = mode === 'attendance' ? output.trim() : attendanceOutput.trim();
+    const nextActivityMax = mode === 'activity' ? Number(maxItems) : Number(activityMax);
+    const nextAttendanceMax = mode === 'attendance' ? Number(maxItems) : Number(attendanceMax);
+    return {
+      mode,
+      serial: serial.trim(),
+      adbPath: adbPath.trim(),
+      activityOutput: nextActivityOutput,
+      attendanceOutput: nextAttendanceOutput,
+      startTime,
+      profile,
+      activityMax: nextActivityMax,
+      attendanceMax: nextAttendanceMax,
+      downloadAttempts: Number(downloadAttempts),
+      stallMinutes: Number(stallMinutes),
+      alert: alertMode
+    };
+  }
+
+  function scheduleSaveSettings() {
+    if (!settingsLoaded) return;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      callGo('SaveSettings', snapshotSettings()).catch(() => {});
+    }, 300);
+  }
+
+  function saveSettingsNow() {
+    if (!settingsLoaded) return;
+    if (saveTimer) clearTimeout(saveTimer);
+    callGo('SaveSettings', snapshotSettings()).catch(() => {});
+  }
+
+  $effect(() => {
+    void [
+      mode,
+      serial,
+      adbPath,
+      output,
+      startTime,
+      profile,
+      maxItems,
+      downloadAttempts,
+      stallMinutes,
+      alertMode
+    ];
+    scheduleSaveSettings();
   });
 
   function chooseMode(next) {
     if (busy || next === mode) return;
-    if (mode === 'activity') activityOutput = output;
-    else attendanceOutput = output;
+    if (mode === 'activity') {
+      activityOutput = output;
+      activityMax = Number(maxItems);
+    } else {
+      attendanceOutput = output;
+      attendanceMax = Number(maxItems);
+    }
     mode = next;
     output = next === 'activity' ? activityOutput : attendanceOutput;
-    maxItems = next === 'activity' ? 500 : 100;
+    maxItems = next === 'activity' ? activityMax : attendanceMax;
+    saveSettingsNow();
   }
 
   async function refreshDevices() {
@@ -70,7 +151,12 @@
     deviceError = '';
     try {
       devices = await callGo('ListDevices', adbPath);
-      if (devices.length === 1 && devices[0].state === 'device') serial = devices[0].serial;
+      const selectedReady = devices.some(
+        (device) => device.serial === serial && device.state === 'device'
+      );
+      if (!selectedReady && devices.length === 1 && devices[0].state === 'device') {
+        serial = devices[0].serial;
+      }
     } catch (error) {
       devices = [];
       deviceError = String(error);
@@ -81,10 +167,12 @@
 
   function handleEvent(event) {
     const item = { ...event, time: new Date().toLocaleTimeString([], { hour12: false }) };
-    events = [...events, item].slice(-80);
+    events = [...events, item];
     if (event.current) current = event.current;
+    if (event.logFile) logFile = event.logFile;
+    if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
     if (event.kind === 'saved') {
-      saved = mode === 'activity' ? event.saved : saved + 1;
+      saved += 1;
     }
     if (event.kind === 'progress' && status === 'starting') status = 'running';
     if (event.kind === 'error') {
@@ -99,10 +187,13 @@
 
   async function start() {
     if (busy) return;
+    saveSettingsNow();
     message = '';
     current = '';
     saved = 0;
     events = [];
+    logFile = '';
+    diagnosticsDir = '';
     status = 'starting';
     try {
       await callGo('Start', {
@@ -152,7 +243,18 @@
   async function chooseOutput() {
     try {
       const chosen = await callGo('ChooseOutputFolder', output);
-      if (chosen) output = chosen;
+      if (chosen) {
+        output = chosen;
+        saveSettingsNow();
+      }
+    } catch (error) {
+      message = String(error);
+    }
+  }
+
+  async function openPath(target) {
+    try {
+      await callGo('OpenPath', target);
     } catch (error) {
       message = String(error);
     }
@@ -267,8 +369,8 @@
                 ><span class="field-label">Screen profile</span><select
                   id="profile"
                   bind:value={profile}
-                  ><option value="emulator">Pixel 8 Pro emulator</option><option value="pixel8"
-                    >Pixel 8</option
+                  ><option value="emulator">Pixel 8 Pro emulator</option><option value="pixel8pro"
+                    >Pixel 8 Pro (physical)</option
                   ></select
                 ></label
               >
@@ -290,6 +392,12 @@
                 required
               />
               <button class="button secondary" type="button" onclick={chooseOutput}>Browse</button>
+              <button
+                class="button secondary"
+                type="button"
+                onclick={() => openPath(output)}
+                disabled={!output.trim()}>Open folder</button
+              >
             </div>
           </div>
 
@@ -346,8 +454,8 @@
                 ><span class="field-label">Alert method</span><select
                   id="alert"
                   bind:value={alertMode}
-                  ><option value="sound">Sound</option><option value="popup">Popup</option><option
-                    value="terminal">Log only</option
+                  ><option value="toast">Windows toast</option><option value="sound">Sound</option
+                  ><option value="popup">Popup</option><option value="terminal">Log only</option
                   ><option value="off">Off</option></select
                 ></label
               >
@@ -417,8 +525,25 @@
       {/if}
 
       <div class="event-heading">
-        <h3>Recent activity</h3>
-        <span>{events.length ? `${events.length} events` : 'Waiting for a run'}</span>
+        <h3>Run log</h3>
+        <div class="event-tools">
+          <span>{events.length ? `${events.length} events` : 'Waiting for a run'}</span>
+          {#if output.trim()}
+            <button class="link-button" type="button" onclick={() => openPath(output)}
+              >Open folder</button
+            >
+          {/if}
+          {#if logFile}
+            <button class="link-button" type="button" onclick={() => openPath(logFile)}
+              >Open log</button
+            >
+          {/if}
+          {#if diagnosticsDir}
+            <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}
+              >Open diagnostics</button
+            >
+          {/if}
+        </div>
       </div>
       {#if events.length}
         <ol class="event-list" aria-live="polite" aria-relevant="additions">

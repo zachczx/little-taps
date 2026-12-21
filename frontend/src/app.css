@@ -221,7 +221,7 @@ input[type='number'] {
 }
 .output-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: var(--space-2);
 }
 .device-row .field-group {
@@ -433,6 +433,7 @@ input[type='number'] {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: var(--space-2);
   padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--color-rule);
@@ -444,6 +445,25 @@ input[type='number'] {
 .event-heading span {
   color: var(--color-muted);
   font-size: 11px;
+}
+.event-tools {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.link-button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--color-action);
+  font-size: 11px;
+  font-weight: 600;
+}
+.link-button:hover {
+  color: var(--color-action-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .event-list {
   list-style: none;
