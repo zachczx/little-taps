@@ -23,18 +23,19 @@ import (
 )
 
 type scrapeRequest struct {
-	Mode             string `json:"mode"`
-	Serial           string `json:"serial"`
-	ADBPath          string `json:"adbPath"`
-	Output           string `json:"output"`
-	Date             string `json:"date"`
-	StartTime        string `json:"startTime"`
-	Until            string `json:"until"`
-	Profile          string `json:"profile"`
-	MaxItems         int    `json:"maxItems"`
-	DownloadAttempts int    `json:"downloadAttempts"`
-	StallMinutes     int    `json:"stallMinutes"`
-	Alert            string `json:"alert"`
+	Mode             string  `json:"mode"`
+	Serial           string  `json:"serial"`
+	ADBPath          string  `json:"adbPath"`
+	Output           string  `json:"output"`
+	Date             string  `json:"date"`
+	StartTime        string  `json:"startTime"`
+	Until            string  `json:"until"`
+	Profile          string  `json:"profile"`
+	MaxItems         int     `json:"maxItems"`
+	DownloadAttempts int     `json:"downloadAttempts"`
+	StallMinutes     int     `json:"stallMinutes"`
+	Pace             float64 `json:"pace"`
+	Alert            string  `json:"alert"`
 }
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
@@ -42,11 +43,16 @@ func (r scrapeRequest) prepare() (scraper.Plan, error) {
 	if r.StallMinutes < 0 || r.StallMinutes > scraper.MaxStallMinutes {
 		return scraper.Plan{}, fmt.Errorf("stall alert must be between 0 and %d minutes", scraper.MaxStallMinutes)
 	}
+	pace := r.Pace
+	if pace == 0 {
+		// A request without a pace, as from an older window, runs at the default.
+		pace = 1
+	}
 	return scraper.Prepare(scraper.Options{
 		Mode: scraper.Mode(r.Mode), Serial: r.Serial, ADBPath: r.ADBPath, Output: r.Output,
 		Date: r.Date, StartTime: r.StartTime, Until: r.Until, Profile: r.Profile,
 		MaxItems: r.MaxItems, DownloadAttempts: r.DownloadAttempts,
-		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Alert: r.Alert,
+		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Pace: pace, Alert: r.Alert,
 	})
 }
 
@@ -56,18 +62,19 @@ type uiDefaults struct {
 }
 
 type appSettings struct {
-	Mode             string `json:"mode"`
-	Serial           string `json:"serial"`
-	ADBPath          string `json:"adbPath"`
-	ActivityOutput   string `json:"activityOutput"`
-	AttendanceOutput string `json:"attendanceOutput"`
-	StartTime        string `json:"startTime"`
-	Profile          string `json:"profile"`
-	ActivityMax      int    `json:"activityMax"`
-	AttendanceMax    int    `json:"attendanceMax"`
-	DownloadAttempts int    `json:"downloadAttempts"`
-	StallMinutes     int    `json:"stallMinutes"`
-	Alert            string `json:"alert"`
+	Mode             string  `json:"mode"`
+	Serial           string  `json:"serial"`
+	ADBPath          string  `json:"adbPath"`
+	ActivityOutput   string  `json:"activityOutput"`
+	AttendanceOutput string  `json:"attendanceOutput"`
+	StartTime        string  `json:"startTime"`
+	Profile          string  `json:"profile"`
+	ActivityMax      int     `json:"activityMax"`
+	AttendanceMax    int     `json:"attendanceMax"`
+	DownloadAttempts int     `json:"downloadAttempts"`
+	StallMinutes     int     `json:"stallMinutes"`
+	Pace             float64 `json:"pace"`
+	Alert            string  `json:"alert"`
 }
 
 type deviceInfo struct {
@@ -137,6 +144,7 @@ func (a *App) defaultSettings() appSettings {
 		AttendanceMax:    100,
 		DownloadAttempts: 3,
 		StallMinutes:     1,
+		Pace:             1,
 		Alert:            "toast",
 	}
 }
@@ -178,6 +186,9 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	}
 	if loaded.StallMinutes >= 0 && loaded.StallMinutes <= scraper.MaxStallMinutes {
 		result.StallMinutes = loaded.StallMinutes
+	}
+	if loaded.Pace >= scraper.MinPace && loaded.Pace <= scraper.MaxPace {
+		result.Pace = loaded.Pace
 	}
 	if err := alert.ValidateMode(loaded.Alert); err == nil {
 		result.Alert = loaded.Alert

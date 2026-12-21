@@ -78,8 +78,8 @@ func TestCLIConfirmationProcessExits(t *testing.T) {
 }
 
 func TestParseScrapeArgs(t *testing.T) {
-	options, yes, err := ParseScrapeArgs([]string{"activity", "--yes", "--stall-after", "1500ms", "2025-12-19"})
-	if err != nil || !yes || options.Date != "2025-12-19" || options.StallAfter != 1500*time.Millisecond {
+	options, yes, err := ParseScrapeArgs([]string{"activity", "--yes", "--stall-after", "1500ms", "--pace", "1.5", "2025-12-19"})
+	if err != nil || !yes || options.Date != "2025-12-19" || options.StallAfter != 1500*time.Millisecond || options.Pace != 1.5 {
 		t.Fatalf("lost CLI options: %+v, %v, %v", options, yes, err)
 	}
 	for _, args := range [][]string{{}, {"other"}, {"activity"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {

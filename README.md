@@ -123,6 +123,8 @@ For example, after preparing the Android app screen:
 
 Both download commands alert when they stop or make no progress for one minute. The default alert (`toast`) shows a persistent Windows toast notification (falling back to the Windows warning sound if toast delivery fails). Use `--alert sound`, `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. Stop and failure alerts still fire even after an earlier stall alert, unless `--alert off` is set.
 
+`--pace` (0.5 to 3, default 1) scales how long the scraper waits for the app to settle after a tap or swipe, and how long it waits for a downloaded photo to appear. Raise it, for example to `--pace 1.5`, if a slow emulator misses photos or loses its place; lower it to run faster on a quick device. The swipe gesture itself keeps its fixed length so it is not read as a fling or long press. The desktop app has the same setting as Pace.
+
 Both interfaces accept item limits from 1 to 10,000, download attempts from 1 to 10, and stall intervals from 0 to 24 hours. The app enters stall intervals in whole minutes; the CLI accepts Go durations such as `30s` or `2m`. The CLI now applies the same upper limits as the app.
 
 Use `.\build\bin\small-app-scraper.exe alert-test` to check the Windows toast without connecting an emulator. Add `--alert sound` or `--alert popup` to test other alert modes.

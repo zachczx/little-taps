@@ -21,6 +21,7 @@
   let maxItems = $state(500);
   let downloadAttempts = $state(3);
   let stallMinutes = $state(1);
+  let pace = $state(1);
   let alertMode = $state('toast');
   let status = $state('idle');
   let message = $state('');
@@ -68,6 +69,7 @@
         attendanceMax = settings.attendanceMax || 100;
         downloadAttempts = settings.downloadAttempts || 3;
         stallMinutes = settings.stallMinutes ?? 1;
+        pace = settings.pace || 1;
         alertMode = settings.alert || 'toast';
         output = mode === 'activity' ? activityOutput : attendanceOutput;
         maxItems = mode === 'activity' ? activityMax : attendanceMax;
@@ -101,6 +103,7 @@
       attendanceMax: nextAttendanceMax,
       downloadAttempts: Number(downloadAttempts),
       stallMinutes: Number(stallMinutes),
+      pace: Number(pace),
       alert: alertMode
     };
   }
@@ -130,6 +133,7 @@
       maxItems,
       downloadAttempts,
       stallMinutes,
+      pace,
       alertMode
     ];
     scheduleSaveSettings();
@@ -218,6 +222,7 @@
         maxItems: Number(maxItems),
         downloadAttempts: Number(downloadAttempts),
         stallMinutes: Number(stallMinutes),
+        pace: Number(pace),
         alert: alertMode
       });
       if (status === 'starting') status = 'running';
@@ -467,6 +472,19 @@
                   min="0"
                   max="1440"
                   bind:value={stallMinutes}
+                  required
+                />
+              </label>
+              <label class="field-group" for="pace">
+                <span class="field-label">
+                  Pace <span class="optional">above 1 waits longer for a slow device</span>
+                </span><input
+                  id="pace"
+                  type="number"
+                  min="0.5"
+                  max="3"
+                  step="0.1"
+                  bind:value={pace}
                   required
                 />
               </label>

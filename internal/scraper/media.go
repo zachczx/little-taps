@@ -83,7 +83,7 @@ func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) 
 	if err := os.MkdirAll(output, 0o700); err != nil {
 		return "", 0, err
 	}
-	expectedSize, err := adb.waitStablePictureSize(ctx, remoteName, 8*time.Second)
+	expectedSize, err := adb.waitStablePictureSize(ctx, remoteName, adb.paced(8*time.Second))
 	if err != nil {
 		return "", 0, err
 	}

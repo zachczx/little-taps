@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -66,6 +67,10 @@ func TestPrepareScrapeRejectsInvalidOptionsBeforeToolAccess(t *testing.T) {
 		{"high attempts", func(o *Options) { o.DownloadAttempts = 11 }, "download attempts"},
 		{"negative stall", func(o *Options) { o.StallAfter = -time.Second }, "stall alert"},
 		{"high stall", func(o *Options) { o.StallAfter = 24*time.Hour + time.Second }, "stall alert"},
+		{"zero pace", func(o *Options) { o.Pace = 0 }, "pace"},
+		{"low pace", func(o *Options) { o.Pace = 0.4 }, "pace"},
+		{"high pace", func(o *Options) { o.Pace = 3.1 }, "pace"},
+		{"NaN pace", func(o *Options) { o.Pace = math.NaN() }, "pace"},
 		{"alert", func(o *Options) { o.Alert = "other" }, "invalid --alert"},
 		{"date", func(o *Options) { o.Date = "2025-02-30" }, "date"},
 		{"time", func(o *Options) { o.StartTime = "25:00:00" }, "time"},
@@ -276,5 +281,22 @@ func TestActivityConfirmationUsesResumeAndStopsBeforeDownload(t *testing.T) {
 	})
 	if !confirmed || !errors.Is(err, context.Canceled) {
 		t.Fatalf("confirmation did not stop the run: %v", err)
+	}
+}
+
+func TestAdbPacedScalesSettleWaits(t *testing.T) {
+	for _, test := range []struct {
+		pace float64
+		want time.Duration
+	}{
+		{0, 3 * time.Second},
+		{1, 3 * time.Second},
+		{0.5, 1500 * time.Millisecond},
+		{2, 6 * time.Second},
+	} {
+		adb := &adbClient{pace: test.pace}
+		if got := adb.paced(3 * time.Second); got != test.want {
+			t.Fatalf("pace %v: got %s, want %s", test.pace, got, test.want)
+		}
 	}
 }
