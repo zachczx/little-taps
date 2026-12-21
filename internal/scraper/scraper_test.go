@@ -466,7 +466,7 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 		`</hierarchy>`
 
 	photoBytes := encodeJPEG(t, color.RGBA{G: 200, A: 255})
-	listed := 0
+	listed, backs := 0, 0
 	var taps []string
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
 		cmd := strings.Join(args, " ")
@@ -493,6 +493,9 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 		case strings.HasPrefix(cmd, "shell input tap "):
 			taps = append(taps, cmd)
 			return nil, nil
+		case cmd == "shell input keyevent 4":
+			backs++
+			return nil, nil
 		default:
 			t.Fatalf("unexpected ADB command: %s", cmd)
 			return nil, nil
@@ -505,6 +508,9 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 	savedFile := filepath.Join(output, "2025-12-19_0845_sign-in.jpg")
 	if _, err := os.Stat(savedFile); err != nil {
 		t.Fatalf("expected photo saved on inclusive --until date (%s): %v", savedFile, err)
+	}
+	if backs != 1 {
+		t.Fatalf("expected one Back to leave the photo viewer, got %d", backs)
 	}
 	// Verify the sign-in photo tap used node bounds center (343, 1106), and Previous (90, 437) was NOT tapped.
 	if len(taps) == 0 || taps[0] != "shell input tap 343 1106" {
