@@ -3,6 +3,7 @@
 
   // refresh changes whenever the folder may have changed, such as after a save.
   // monthFolders offers to move files into month folders; busy disables mutations.
+  // skipWeekends and skipHolidays say which attendance days a run expects.
   let {
     mode,
     folder,
@@ -10,8 +11,12 @@
     refresh = 0,
     monthFolders = false,
     busy = false,
-    onPickDate = () => {},
-    onOpenPath = () => {}
+    skipWeekends = true,
+    skipHolidays = true,
+    selectedDate = '',
+    onSelect = () => {},
+    onLoaded = () => {},
+    onFillGaps = () => {}
   } = $props();
 
   let stock = $state(null);
@@ -21,15 +26,10 @@
   let requestId = 0;
   let moving = $state(false);
   let moved = $state(''); // what the last move did
+  let fillNote = $state('');
   let unfiled = $derived(monthFolders ? (stock?.unfiled ?? 0) : 0);
   // The folder and mode the shown month was chosen for.
   let monthFor = '';
-
-  // Interactive day inspector state.
-  let selectedDate = $state('');
-  let previews = $state({}); // relPath -> { src, loading, error }
-  let deleting = $state('');
-  let actionNote = $state('');
 
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const monthLabels = [
@@ -47,18 +47,26 @@
     'December'
   ];
 
+  function pad(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function isoDate(date) {
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  const today = isoDate(new Date());
+
   $effect(() => {
     void [mode, folder, refresh];
     load();
   });
 
-  // Reset folder-scoped UI messages and selection when switching folder or mode.
+  // Reset folder-scoped messages when switching folder or mode.
   $effect(() => {
     void [mode, folder];
     moved = '';
-    actionNote = '';
-    selectedDate = '';
-    previews = {};
+    fillNote = '';
   });
 
   async function moveIntoMonthFolders() {
@@ -92,6 +100,7 @@
     if (!target) {
       stock = null;
       error = 'Choose a save folder to see what it holds.';
+      onLoaded(null);
       return;
     }
     loading = true;
@@ -104,21 +113,26 @@
         monthFor = `${mode}|${target}`;
         month = defaultMonth(result);
       }
+      onLoaded(result);
     } catch (failure) {
       if (id !== requestId) return;
       stock = null;
       error = String(failure);
+      onLoaded(null);
     } finally {
       if (id === requestId) loading = false;
     }
   }
 
+  function monthOf(date) {
+    const parsed = date ? new Date(`${date}T00:00:00`) : new Date();
+    return { year: parsed.getFullYear(), month: parsed.getMonth() };
+  }
+
   // Opens on the month of the run's current date, else the latest saved date.
   function defaultMonth(result) {
     const dates = (result?.attendance ?? []).map((day) => day.date);
-    const latest = current || dates[dates.length - 1];
-    const date = latest ? new Date(`${latest}T00:00:00`) : new Date();
-    return { year: date.getFullYear(), month: date.getMonth() };
+    return monthOf(current || dates[dates.length - 1]);
   }
 
   function jumpToLatest() {
@@ -139,12 +153,100 @@
     month = { year: Number(nextYear), month: month.month };
   }
 
-  function pad(value) {
-    return String(value).padStart(2, '0');
-  }
-
   let holidays = $derived(new Map((stock?.holidays ?? []).map((day) => [day.date, day.name])));
   let byDate = $derived(new Map((stock?.attendance ?? []).map((day) => [day.date, day])));
+
+  // Whether a run reads a date, given the weekend and holiday settings.
+  function expected(date) {
+    const weekday = new Date(`${date}T00:00:00`).getDay();
+    if (skipWeekends && (weekday === 0 || weekday === 6)) return false;
+    if (skipHolidays && holidays.has(date)) return false;
+    return true;
+  }
+
+  // Gaps run from the earliest saved date to yesterday: today may not be
+  // over yet, and dates before the earliest have not been reached. A folder
+  // named for a year holds only that year.
+  let gapWindow = $derived.by(() => {
+    const days = stock?.attendance ?? [];
+    if (!days.length) return null;
+    let first = days[0].date;
+    let last = isoDate(new Date(Date.now() - 86400000));
+    if (stock.year) {
+      if (first < `${stock.year}-01-01`) first = `${stock.year}-01-01`;
+      if (last > `${stock.year}-12-31`) last = `${stock.year}-12-31`;
+    }
+    return first <= last ? { first, last } : null;
+  });
+
+  // Dates by kind, newest first: expected dates with nothing saved, dates
+  // with one side saved and nothing for the other, and dates with a note.
+  let gaps = $derived.by(() => {
+    const result = { missing: [], oneSided: [], noted: [] };
+    for (const day of [...(stock?.attendance ?? [])].reverse()) {
+      if (day.signIn?.status === 'missing' || day.signOut?.status === 'missing') {
+        result.noted.push(day.date);
+      } else if (!day.signIn || !day.signOut) {
+        result.oneSided.push(day.date);
+      }
+    }
+    if (gapWindow) {
+      const cursor = new Date(`${gapWindow.last}T00:00:00`);
+      for (;;) {
+        const key = isoDate(cursor);
+        if (key < gapWindow.first) break;
+        if (!byDate.has(key) && expected(key)) result.missing.push(key);
+        cursor.setDate(cursor.getDate() - 1);
+      }
+    }
+    return result;
+  });
+  let missingSet = $derived(new Set(gaps.missing));
+  let gapCount = $derived(gaps.missing.length + gaps.oneSided.length);
+  let gapRange = $derived(gapWindow ? `${gapWindow.first} to ${gapWindow.last}` : '');
+
+  const gapKinds = [
+    {
+      key: 'missing',
+      label: (n) =>
+        skipWeekends ? `weekday${n === 1 ? '' : 's'} missing` : `day${n === 1 ? '' : 's'} missing`
+    },
+    { key: 'oneSided', label: () => 'one-sided' },
+    { key: 'noted', label: (n) => `no-photo note${n === 1 ? '' : 's'}` }
+  ];
+
+  // The earliest date a run from today needs to reach to cover every gap.
+  let fillTarget = $derived.by(() => {
+    const dates = [...gaps.missing, ...gaps.oneSided];
+    return dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : '';
+  });
+
+  let restLabel = $derived(
+    skipWeekends && skipHolidays
+      ? 'Weekend or holiday, skipped'
+      : skipWeekends
+        ? 'Weekend, skipped'
+        : skipHolidays
+          ? 'Holiday, skipped'
+          : 'Weekend or holiday'
+  );
+
+  // Shows the next date of a kind after the selected one, newest first,
+  // wrapping to the newest.
+  function jumpToGap(kind) {
+    const dates = gaps[kind];
+    if (!dates.length) return;
+    const index = dates.indexOf(selectedDate);
+    const next = dates[(index + 1) % dates.length];
+    month = monthOf(next);
+    onSelect(next);
+  }
+
+  function fillGaps() {
+    if (!fillTarget || busy) return;
+    onFillGaps(fillTarget);
+    fillNote = `Stop date set to ${fillTarget} and Continue turned off. Start walks back from the app's date to it, skipping photos already saved.`;
+  }
 
   // Available years for the year selector: saved years + current + shown year.
   let yearChoices = $derived.by(() => {
@@ -176,6 +278,8 @@
         key,
         weekend: weekday === 0 || weekday === 6,
         holiday: holidays.get(key),
+        expected: expected(key),
+        gap: missingSet.has(key),
         record: byDate.get(key)
       });
     }
@@ -190,102 +294,15 @@
     const both = days.filter(
       (day) => day.signIn?.status === 'photo' && day.signOut?.status === 'photo'
     ).length;
-    const noted = days.filter(
-      (day) => day.signIn?.status === 'missing' || day.signOut?.status === 'missing'
-    ).length;
-    return { dates: days.length, both, noted, partial: days.length - both - noted };
+    return { dates: days.length, both };
   });
 
   let activityDays = $derived([...(stock?.activity ?? [])].reverse());
   let activityTotal = $derived(activityDays.reduce((sum, day) => sum + day.photos, 0));
   let activityMost = $derived(Math.max(1, ...activityDays.map((day) => day.photos)));
 
-  let selectedAttendance = $derived.by(() => {
-    if (mode !== 'attendance' || !selectedDate) return null;
-    const dateObj = new Date(`${selectedDate}T00:00:00`);
-    return {
-      date: selectedDate,
-      label: dateObj.toLocaleDateString([], {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
-      }),
-      holiday: holidays.get(selectedDate) ?? '',
-      record: byDate.get(selectedDate) ?? null
-    };
-  });
-
-  // Load previews for whatever date is currently inspected.
-  $effect(() => {
-    if (!selectedDate || !folder.trim()) return;
-    if (mode === 'attendance') {
-      const rec = byDate.get(selectedDate);
-      if (rec?.signIn?.status === 'photo' && rec.signIn.file) {
-        ensurePreview(rec.signIn.file);
-      }
-      if (rec?.signOut?.status === 'photo' && rec.signOut.file) {
-        ensurePreview(rec.signOut.file);
-      }
-    } else {
-      const day = activityDays.find((d) => d.date === selectedDate);
-      for (const file of (day?.files ?? []).slice(0, 8)) {
-        ensurePreview(file);
-      }
-    }
-  });
-
-  async function ensurePreview(relPath) {
-    if (!relPath || previews[relPath]) return;
-    const targetFolder = folder.trim();
-    previews = { ...previews, [relPath]: { loading: true, src: '', error: '' } };
-    try {
-      const src = await callGo('ReadPhotoPreview', targetFolder, relPath);
-      previews = { ...previews, [relPath]: { loading: false, src, error: '' } };
-    } catch (err) {
-      previews = { ...previews, [relPath]: { loading: false, src: '', error: String(err) } };
-    }
-  }
-
   function toggleDate(dateKey) {
-    actionNote = '';
-    selectedDate = selectedDate === dateKey ? '' : dateKey;
-  }
-
-  function fullFilePath(relPath) {
-    const base = folder.trim().replace(/[\\/]+$/, '');
-    return `${base}\\${relPath.replaceAll('/', '\\')}`;
-  }
-
-  async function revealFile(relPath) {
-    try {
-      await callGo('RevealInExplorer', folder.trim(), relPath);
-    } catch (err) {
-      actionNote = String(err);
-    }
-  }
-
-  async function deleteNote(relPath) {
-    if (busy || deleting) return;
-    deleting = relPath;
-    actionNote = '';
-    try {
-      await callGo('DeleteNoPhotoNote', folder.trim(), relPath);
-      actionNote = 'Deleted no-photo note. The next run will try this photo again.';
-      await load();
-    } catch (err) {
-      actionNote = String(err);
-    } finally {
-      deleting = '';
-    }
-  }
-
-  function pickDateForRun(dateKey) {
-    onPickDate(dateKey);
-    actionNote =
-      mode === 'attendance'
-        ? `Set stop date to ${dateKey}.`
-        : `Set activity photo date to ${dateKey}.`;
+    onSelect(selectedDate === dateKey ? '' : dateKey);
   }
 
   function sideLabel(name, entry) {
@@ -301,8 +318,14 @@
       day: 'numeric',
       month: 'long'
     });
-    const named = cell.holiday ? `${date} (${cell.holiday})` : date;
-    if (!cell.record) return `${named}: nothing saved`;
+    let named = cell.holiday ? `${date} (${cell.holiday})` : date;
+    if (cell.key === today) named += ', today';
+    if (!cell.record) {
+      if (cell.gap) return `${named}: missing, nothing saved`;
+      if (cell.key > today) return `${named}: not yet`;
+      if (!cell.expected) return `${named}: skipped by runs`;
+      return `${named}: nothing saved`;
+    }
     return `${named}. ${sideLabel('Sign-in', cell.record.signIn)}. ${sideLabel('Sign-out', cell.record.signOut)}.`;
   }
 </script>
@@ -314,9 +337,48 @@
     <div class="stock-summary">
       <div><strong>{summary.dates}</strong><span>dates saved</span></div>
       <div><strong>{summary.both}</strong><span>with both photos</span></div>
-      <div><strong>{summary.noted}</strong><span>with a no-photo note</span></div>
-      <div><strong>{summary.partial}</strong><span>with one side only</span></div>
     </div>
+
+    {#if summary.dates}
+      <div class="gaps" aria-labelledby="gaps-heading">
+        <div class="gaps-head">
+          <h3 id="gaps-heading">
+            {gapCount ? 'Gaps' : 'No gaps'}
+            <span>{gapRange}</span>
+          </h3>
+          {#if fillTarget}
+            <button
+              class="button secondary compact"
+              type="button"
+              disabled={busy}
+              onclick={fillGaps}
+              title="Set the stop date to the earliest gap, so a run from today covers every gap"
+            >
+              Fill gaps
+            </button>
+          {/if}
+        </div>
+        {#if gapCount || gaps.noted.length}
+          <div class="gap-list">
+            {#each gapKinds as kind (kind.key)}
+              {#if gaps[kind.key].length}
+                <button
+                  class={['gap-chip', kind.key]}
+                  type="button"
+                  onclick={() => jumpToGap(kind.key)}
+                  title="Show the next of these dates"
+                >
+                  <i aria-hidden="true"></i>
+                  <strong>{gaps[kind.key].length}</strong>
+                  {kind.label(gaps[kind.key].length)}
+                </button>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+        {#if fillNote}<p class="stock-note" role="status">{fillNote}</p>{/if}
+      </div>
+    {/if}
 
     <div class="calendar-head">
       <button
@@ -395,6 +457,10 @@
                   class={{
                     weekend: cell.weekend,
                     holiday: !!cell.holiday,
+                    rest: !cell.expected,
+                    future: cell.key > today,
+                    today: cell.key === today,
+                    gap: cell.gap,
                     current: cell.key === current,
                     selected: cell.key === selectedDate
                   }}
@@ -402,12 +468,15 @@
                   <button
                     class="day-button"
                     type="button"
+                    data-date={cell.key}
                     title={cellLabel(cell)}
                     aria-label={cellLabel(cell)}
                     aria-pressed={cell.key === selectedDate}
                     onclick={() => toggleDate(cell.key)}
                   >
-                    <span class="day-number">{cell.day}</span>
+                    <span class="day-number">
+                      {cell.day}{#if cell.key === today}<span class="today-label">Today</span>{/if}
+                    </span>
                     {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
                     <span class="sides" aria-hidden="true">
                       <span class={['side', cell.record?.signIn?.status]}></span>
@@ -427,132 +496,11 @@
     <div class="legend" aria-hidden="true">
       <span><i class="side photo"></i>Photo saved</span>
       <span><i class="side missing"></i>No photo, noted</span>
-      <span><i class="side"></i>Nothing saved</span>
-      <span><i class="holiday-swatch"></i>Public holiday</span>
-      <span>Click any date to inspect photos</span>
+      <span><i class="side gap"></i>Missing</span>
+      <span><i class="side"></i>Not saved yet</span>
+      <span><i class="rest-swatch"></i>{restLabel}</span>
+      <span>Click a date for its photos</span>
     </div>
-
-    {#if selectedAttendance}
-      <div
-        class="day-inspector"
-        role="region"
-        aria-label={`Details for ${selectedAttendance.date}`}
-      >
-        <div class="inspector-head">
-          <div>
-            <h4>{selectedAttendance.label}</h4>
-            {#if selectedAttendance.holiday}
-              <span class="inspector-badge">{selectedAttendance.holiday}</span>
-            {/if}
-          </div>
-          <div class="inspector-head-actions">
-            <button
-              class="button secondary compact"
-              type="button"
-              disabled={busy}
-              onclick={() => pickDateForRun(selectedAttendance.date)}
-            >
-              Use as stop date
-            </button>
-            <button
-              class="icon-button"
-              type="button"
-              onclick={() => (selectedDate = '')}
-              aria-label="Close day details"
-            >
-              <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
-                <path
-                  d="M5 5l10 10M15 5L5 15"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                />
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        <div class="inspector-sides">
-          {#each [{ title: 'Sign-in', entry: selectedAttendance.record?.signIn }, { title: 'Sign-out', entry: selectedAttendance.record?.signOut }] as slot (slot.title)}
-            <div class="inspector-slot">
-              <div class="slot-head">
-                <strong>{slot.title}</strong>
-                {#if slot.entry}
-                  <span class="slot-time">{slot.entry.time}</span>
-                {/if}
-              </div>
-
-              {#if !slot.entry}
-                <p class="slot-empty">Nothing saved</p>
-              {:else if slot.entry.status === 'photo'}
-                <button
-                  class="thumb-button"
-                  type="button"
-                  title="Open photo"
-                  onclick={() => onOpenPath(fullFilePath(slot.entry.file))}
-                >
-                  {#if previews[slot.entry.file]?.src}
-                    <img
-                      src={previews[slot.entry.file].src}
-                      alt={`${slot.title} photo for ${selectedAttendance.date}`}
-                    />
-                  {:else if previews[slot.entry.file]?.error}
-                    <span class="thumb-fallback">Preview unavailable</span>
-                  {:else}
-                    <span class="thumb-fallback">Loading…</span>
-                  {/if}
-                </button>
-                <div class="slot-meta">
-                  <span class="path-text" title={slot.entry.file}>{slot.entry.file}</span>
-                  <div class="slot-links">
-                    <button
-                      class="link-button"
-                      type="button"
-                      onclick={() => onOpenPath(fullFilePath(slot.entry.file))}
-                    >
-                      Open
-                    </button>
-                    <button
-                      class="link-button"
-                      type="button"
-                      onclick={() => revealFile(slot.entry.file)}
-                    >
-                      Reveal
-                    </button>
-                  </div>
-                </div>
-              {:else}
-                <div class="slot-missing-card">
-                  <span class="slot-missing-label">No photo noted</span>
-                  <span class="path-text" title={slot.entry.file}>{slot.entry.file}</span>
-                  <div class="slot-links">
-                    <button
-                      class="button secondary compact"
-                      type="button"
-                      disabled={busy || deleting === slot.entry.file}
-                      onclick={() => deleteNote(slot.entry.file)}
-                    >
-                      {deleting === slot.entry.file ? 'Deleting…' : 'Delete note to retry'}
-                    </button>
-                    <button
-                      class="link-button"
-                      type="button"
-                      onclick={() => revealFile(slot.entry.file)}
-                    >
-                      Reveal
-                    </button>
-                  </div>
-                </div>
-              {/if}
-            </div>
-          {/each}
-        </div>
-
-        {#if actionNote}
-          <p class="stock-note" role="status">{actionNote}</p>
-        {/if}
-      </div>
-    {/if}
   {:else if stock && mode === 'activity'}
     <div class="stock-summary">
       <div><strong>{activityDays.length}</strong><span>dates saved</span></div>
@@ -561,11 +509,12 @@
     {#if activityDays.length}
       <ol class="activity-days">
         {#each activityDays as day (day.date)}
-          <li class={{ current: day.date === current, expanded: day.date === selectedDate }}>
+          <li class={{ current: day.date === current, selected: day.date === selectedDate }}>
             <button
               class="activity-row-button"
               type="button"
-              aria-expanded={day.date === selectedDate}
+              data-date={day.date}
+              aria-pressed={day.date === selectedDate}
               onclick={() => toggleDate(day.date)}
             >
               <time>{day.date}</time>
@@ -574,60 +523,6 @@
               </span>
               <strong>{day.photos}</strong>
             </button>
-
-            {#if day.date === selectedDate}
-              <div class="activity-drawer">
-                <div class="activity-drawer-actions">
-                  <button
-                    class="button secondary compact"
-                    type="button"
-                    disabled={busy}
-                    onclick={() => pickDateForRun(day.date)}
-                  >
-                    Use as photo date
-                  </button>
-                  {#if day.files?.length}
-                    <button
-                      class="link-button"
-                      type="button"
-                      onclick={() => revealFile(day.files[0])}
-                    >
-                      Reveal in Explorer
-                    </button>
-                  {/if}
-                </div>
-                {#if day.files?.length}
-                  <div class="activity-thumbs">
-                    {#each day.files.slice(0, 8) as file (file)}
-                      <button
-                        class="activity-thumb"
-                        type="button"
-                        title={file}
-                        onclick={() => onOpenPath(fullFilePath(file))}
-                      >
-                        {#if previews[file]?.src}
-                          <img src={previews[file].src} alt={file} />
-                        {:else}
-                          <span class="thumb-fallback">{previews[file]?.error ? '—' : '…'}</span>
-                        {/if}
-                      </button>
-                    {/each}
-                    {#if day.files.length > 8}
-                      <button
-                        class="activity-thumb more"
-                        type="button"
-                        onclick={() => revealFile(day.files[8])}
-                      >
-                        +{day.files.length - 8} more
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-                {#if actionNote}
-                  <p class="stock-note" role="status">{actionNote}</p>
-                {/if}
-              </div>
-            {/if}
           </li>
         {/each}
       </ol>

@@ -45,6 +45,20 @@ func (l saveLayout) outsideYear(date time.Time) error {
 	return nil
 }
 
+// yearStart is 1 January of the year a chosen folder is named for, with
+// month folders on, where outsideYear ends a run walking back in time. It
+// is zero otherwise.
+func (l saveLayout) yearStart(location *time.Location) time.Time {
+	if !l.months {
+		return time.Time{}
+	}
+	year := folderYear(l.root)
+	if year == 0 {
+		return time.Time{}
+	}
+	return time.Date(year, time.January, 1, 0, 0, 0, 0, location)
+}
+
 // folderYear is the year a folder is named for, such as 2026, or 0.
 func folderYear(folder string) int {
 	name := filepath.Base(filepath.Clean(folder))

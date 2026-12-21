@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -442,8 +443,13 @@ func TestAppReadPhotoPreviewAndDeleteNote(t *testing.T) {
 }
 
 func TestAppMissingPhotoCapturesScreenshot(t *testing.T) {
+	var taskbar []string
 	app := &App{
-		active: &activeRun{id: 3, serial: "emulator-5554", maxItems: 10},
+		active: &activeRun{id: 3, serial: "emulator-5554", daysDone: 2, daysTotal: 10},
+		taskbarUpdate: func(state taskbarState, completed, total uint64) {
+			name := map[taskbarState]string{taskbarNormal: "normal", taskbarPaused: "paused", taskbarIndeterminate: "indeterminate"}[state]
+			taskbar = append(taskbar, fmt.Sprintf("%s %d/%d", name, completed, total))
+		},
 		captureScreen: func(_ context.Context, serial, _ string) ([]byte, error) {
 			if serial != "emulator-5554" {
 				t.Fatalf("unexpected serial %q", serial)
@@ -469,6 +475,30 @@ func TestAppMissingPhotoCapturesScreenshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-done
+	if last := taskbar[len(taskbar)-1]; last != "normal 2/10" {
+		t.Fatalf("after the answer the taskbar should show the run's progress again, got %v", taskbar)
+	}
+}
+
+func TestAppTaskbarFollowsDayProgressNotTheItemLimit(t *testing.T) {
+	var taskbar []string
+	app := &App{taskbarUpdate: func(state taskbarState, completed, total uint64) {
+		taskbar = append(taskbar, fmt.Sprintf("%d %d/%d", state, completed, total))
+	}}
+	run := &activeRun{id: 1}
+	app.trackProgress(run, scraper.Event{Kind: "saved", Message: "Saved sign-in attendance photo"})
+	app.trackProgress(run, scraper.Event{Kind: "progress", Page: 1})
+	if len(taskbar) != 0 {
+		t.Fatalf("events without a known total must leave the taskbar alone, got %v", taskbar)
+	}
+	app.trackProgress(run, scraper.Event{Kind: "progress", Page: 3, DaysDone: 4, DaysTotal: 10})
+	want := fmt.Sprintf("%d 4/10", taskbarNormal)
+	if len(taskbar) != 1 || taskbar[0] != want {
+		t.Fatalf("got %v, want [%s]", taskbar, want)
+	}
+	if run.daysDone != 4 || run.daysTotal != 10 {
+		t.Fatalf("run progress not kept: %d of %d", run.daysDone, run.daysTotal)
+	}
 }
 
 func TestParseDoctorLine(t *testing.T) {
