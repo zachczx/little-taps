@@ -91,13 +91,14 @@ type devicePhoto struct {
 	ext          string // extension for the saved file, from its contents
 }
 
-// appCopyName gives the app-folder name for a Pictures download: the app
-// keeps the server's <id>.png (a JPEG, despite the name) and saves
-// <id>.png.jpg to Pictures. A name with a single extension has no app copy.
+// appCopyName gives the app-folder name for a Pictures download. From a
+// message photo the app keeps the server's <id>.png (a JPEG, despite the
+// name) and saves <id>.png.jpg to Pictures; from the Activities feed's photo
+// viewer it keeps <id>.jpg and saves a copy of the same name to Pictures.
 func appCopyName(picturesName string) string {
 	stem := strings.TrimSuffix(picturesName, filepath.Ext(picturesName))
 	if filepath.Ext(stem) == "" {
-		return ""
+		return picturesName
 	}
 	return stem
 }
@@ -119,21 +120,19 @@ func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) 
 		return "", devicePhoto{}, err
 	}
 	photo.picturesSize, photo.source, photo.sourceSize = size, photo.pictures, size
-	if original := appCopyName(remoteName); original != "" {
-		remote := path.Join(appDownloadDir, original)
-		_, exists, err := adb.remoteSize(ctx, remote)
+	remote := path.Join(appDownloadDir, appCopyName(remoteName))
+	_, exists, err := adb.remoteSize(ctx, remote)
+	if err != nil {
+		return "", devicePhoto{}, err
+	}
+	if exists {
+		size, err := adb.waitStableSize(ctx, remote, adb.paced(8*time.Second))
 		if err != nil {
 			return "", devicePhoto{}, err
 		}
-		if exists {
-			size, err := adb.waitStableSize(ctx, remote, adb.paced(8*time.Second))
-			if err != nil {
-				return "", devicePhoto{}, err
-			}
-			photo.appCopy, photo.appCopySize = remote, size
-			if adb.photoSource != RecompressedPhotos {
-				photo.source, photo.sourceSize = remote, size
-			}
+		photo.appCopy, photo.appCopySize = remote, size
+		if adb.photoSource != RecompressedPhotos {
+			photo.source, photo.sourceSize = remote, size
 		}
 	}
 	if adb.photoSource != RecompressedPhotos && photo.source == photo.pictures && !adb.warnedNoAppCopy {

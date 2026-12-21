@@ -45,6 +45,10 @@ type scrapeRequest struct {
 	IncludeHolidays bool `json:"includeHolidays"`
 	MonthFolders    bool `json:"monthFolders"`
 	Continue        bool `json:"continue"`
+	// Feed and Month ask for an activity run (beta) that walks the
+	// Activities feed and saves every post of Month, YYYY-MM.
+	Feed  bool   `json:"feed"`
+	Month string `json:"month"`
 }
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
@@ -80,6 +84,8 @@ func (r scrapeRequest) options() (scraper.Options, error) {
 		SkipHolidays: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeHolidays,
 		MonthFolders: r.MonthFolders,
 		Continue:     scraper.Mode(r.Mode) == scraper.AttendanceMode && r.Continue,
+		Feed:         scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed,
+		Month:        r.Month,
 	}, nil
 }
 
@@ -111,6 +117,7 @@ type appSettings struct {
 	ActivityOutput   string  `json:"activityOutput"`
 	AttendanceOutput string  `json:"attendanceOutput"`
 	StartTime        string  `json:"startTime"`
+	ActivityFeed     bool    `json:"activityFeed"`
 	Profile          string  `json:"profile"`
 	ActivityMax      int     `json:"activityMax"`
 	AttendanceMax    int     `json:"attendanceMax"`
@@ -487,6 +494,7 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result.IncludeWeekends = loaded.IncludeWeekends
 	result.IncludeHolidays = loaded.IncludeHolidays
 	result.MonthFolders = loaded.MonthFolders
+	result.ActivityFeed = loaded.ActivityFeed
 	result.Continue = loaded.Continue
 	switch loaded.Theme {
 	case themeLight, themeDark:

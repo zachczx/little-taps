@@ -11,7 +11,7 @@ import (
 
 // ScrapeArgs is the command line that runs options from the CLI: the mode,
 // each flag whose value differs from the default, and for activity the
-// date. ParseScrapeArgs reads it back into the same options.
+// date, or the month of a feed run. ParseScrapeArgs reads it back into the same options.
 func ScrapeArgs(options scraper.Options) []string {
 	defaults := scraper.DefaultOptions(options.Mode)
 	args := []string{string(options.Mode)}
@@ -45,8 +45,12 @@ func ScrapeArgs(options scraper.Options) []string {
 	flag("month-folders", options.MonthFolders, defaults.MonthFolders)
 	switch options.Mode {
 	case scraper.ActivityMode:
-		text("start", options.StartTime, defaults.StartTime)
 		number("max-photos", options.MaxItems, defaults.MaxItems)
+		if options.Feed {
+			args = append(args, "--feed", options.Month)
+			break
+		}
+		text("start", options.StartTime, defaults.StartTime)
 		args = append(args, options.Date)
 	case scraper.AttendanceMode:
 		text("profile", options.Profile, defaults.Profile)

@@ -70,6 +70,11 @@ type Options struct {
 	// MonthFolders saves each photo in a subfolder of Output named for its
 	// month, 01 to 12. Output is then usually a year folder.
 	MonthFolders bool
+	// Feed (beta) makes an activity run walk the Activities feed and save
+	// every post dated in Month, YYYY-MM, instead of saving from an open
+	// photo. Date and StartTime are not used then.
+	Feed  bool
+	Month string
 }
 
 // Plan is a validated run returned by Prepare.
@@ -151,6 +156,16 @@ func Prepare(options Options) (Plan, error) {
 	}
 	switch options.Mode {
 	case ActivityMode:
+		if options.Feed {
+			first, _, err := feedMonth(options.Month)
+			if err != nil {
+				return Plan{}, err
+			}
+			if err := plan.layout().outsideYear(first); err != nil {
+				return Plan{}, err
+			}
+			break
+		}
 		start, err := ParseActivityStart(options.Date, options.StartTime)
 		if err != nil {
 			return Plan{}, err
@@ -252,6 +267,10 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	}
 	switch plan.options.Mode {
 	case ActivityMode:
+		if plan.options.Feed {
+			return runActivityFeed(ctx, adb, undated, plan.layout(), plan.options.Month, plan.options.MaxItems,
+				plan.options.DownloadAttempts, notify, plan.options.StallAfter)
+		}
 		return runActivity(ctx, adb, undated, plan.layout(), plan.start, plan.options.MaxItems,
 			plan.options.DownloadAttempts, notify, plan.options.StallAfter, interaction.ConfirmActivity)
 	case AttendanceMode:
