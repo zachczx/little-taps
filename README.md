@@ -103,7 +103,7 @@ Open the attendance grid in the app, then run:
 .\build\bin\small-app-scraper.exe attendance --until 2025-12-01
 ```
 
-Attendance saves `YYYY-MM-DD_HHMM_sign-in.jpg` and `YYYY-MM-DD_HHMM_sign-out.jpg` in `downloaded_photos/`. It skips a photo already saved under that name or the earlier `_left`/`_right` name, retries a missing download on the same photo, and stops after the configured attempts or an unchanged date. It never moves past `--max-pages`. The `--until` date is inclusive.
+Attendance saves `YYYY-MM-DD_HHMM_sign-in.jpg` and `YYYY-MM-DD_HHMM_sign-out.jpg` in `downloaded_photos/`. It skips a photo already saved under that name or the earlier `_left`/`_right` name, and retries a missing download on the same photo. When the app shows a sign-in or sign-out time but no photo arrives after the configured attempts, which happens when no photo was uploaded, it writes `YYYY-MM-DD_HHMM_sign-in.no-photo.txt` (or `_sign-out`) with that time, warns, and carries on once it is back on the grid. Later runs skip a photo with a note; delete the note to try it again. It stops on other download errors, if it cannot return to the grid, or on an unchanged date. It never moves past `--max-pages`. The `--until` date is inclusive.
 
 Open the **first** activity photo, then run:
 

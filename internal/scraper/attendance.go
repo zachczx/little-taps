@@ -370,7 +370,7 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 			return err
 		}
 		if saved {
-			adb.emit(Event{Kind: "progress", Message: side.name + " photo already saved; skipping", Current: dateKey})
+			adb.emit(Event{Kind: "progress", Message: side.name + " photo already saved or noted as missing; skipping", Current: dateKey})
 			return nil
 		}
 	}
@@ -400,7 +400,41 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 		adb.emit(Event{Kind: "saved", Message: "Saved " + side.name + " attendance photo", Current: dateKey, File: final})
 		return nil
 	}()
-	return errors.Join(workErr, leaveViewer(ctx, adb, workErr != nil))
+	leaveErr := leaveViewer(ctx, adb, workErr != nil)
+	// A time with no photo uploaded opens the viewer but never downloads.
+	// Once back on the grid, record the time in a note and carry on.
+	if errors.Is(workErr, errNoDevicePhoto) && leaveErr == nil {
+		return writeNoPhotoNote(adb, output, base, dateKey, side, stamp, downloadAttempts)
+	}
+	return errors.Join(workErr, leaveErr)
+}
+
+// writeNoPhotoNote records a check-in or check-out time whose photo could not
+// be downloaded. Its name starts like the photo's, so a later run skips it;
+// deleting the note makes the next run try the photo again.
+func writeNoPhotoNote(adb *adbClient, output, base, dateKey string, side attendanceSide, stamp time.Time, attempts int) error {
+	note := filepath.Join(output, base+".no-photo.txt")
+	text := fmt.Sprintf("No %s photo was downloaded for %s.\r\n%s time: %s\r\n\r\n"+
+		"The app showed the time, but no photo arrived after %d download attempts, so the photo was probably never uploaded.\r\n"+
+		"Delete this file to try the photo again on the next run.\r\n",
+		side.name, dateKey, strings.ToUpper(side.name[:1])+side.name[1:], stamp.Format("15:04"), attempts)
+	file, err := os.OpenFile(note, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("write no-photo note: %w", err)
+	}
+	if _, err := file.WriteString(text); err != nil {
+		file.Close()
+		return fmt.Errorf("write no-photo note: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("write no-photo note: %w", err)
+	}
+	// The note's file time is the recorded time, so it sorts with the photos.
+	if err := os.Chtimes(note, stamp, stamp); err != nil {
+		return fmt.Errorf("set no-photo note time: %w", err)
+	}
+	adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("No %s photo for %s; wrote a note with the time %s", side.name, dateKey, stamp.Format("15:04")), Current: dateKey, File: note})
+	return nil
 }
 
 // leaveViewer returns from the photo viewer to the grid with Back. Run logs
