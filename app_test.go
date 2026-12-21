@@ -200,3 +200,40 @@ func TestDesktopRejectsConsoleCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestAppLoadAndSaveSettings(t *testing.T) {
+	t.Setenv(appDataDirEnv, t.TempDir())
+	app := &App{}
+	defaults := app.LoadSettings()
+	if defaults.Alert != "toast" || defaults.Profile != "emulator" || defaults.Mode != "activity" {
+		t.Fatalf("unexpected default settings: %+v", defaults)
+	}
+	custom := defaults
+	custom.Mode = "attendance"
+	custom.Serial = "device-42"
+	custom.ADBPath = "C:\\tools\\adb.exe"
+	custom.ActivityOutput = "C:\\photos\\activity"
+	custom.AttendanceOutput = "C:\\photos\\attendance"
+	custom.Profile = "pixel8" // legacy alias should normalize to pixel8pro
+	custom.Alert = "sound"
+	custom.StallMinutes = 5
+	if err := app.SaveSettings(custom); err != nil {
+		t.Fatal(err)
+	}
+	loaded := app.LoadSettings()
+	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
+		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
+		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 {
+		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
+	}
+}
+
+func TestAppOpenPathRejectsMissingPath(t *testing.T) {
+	app := &App{}
+	if err := app.OpenPath(""); err == nil {
+		t.Fatal("empty path must fail")
+	}
+	if err := app.OpenPath(t.TempDir() + "\\does-not-exist"); err == nil {
+		t.Fatal("missing path must fail")
+	}
+}

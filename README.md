@@ -72,7 +72,7 @@ In the desktop window:
 4. In the Android app, open the first **unsaved** activity photo or the attendance grid.
 5. Press **Start activity run** or **Start attendance run**. Follow progress, retries, saves, errors, and alerts in the monitor. Use **Stop run** to cancel.
 
-**Test alert** checks the chosen sound, popup, or log-only mode without starting a scrape. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Small Wonder Scraper` in your user folder. The window does not store its settings yet.
+**Test alert** checks the chosen Windows toast, sound, popup, or log-only mode without starting a scrape. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Small Wonder Scraper` in your user folder. Settings (device, folders, profile, ADB path, limits, and alert mode) are saved between sessions under your user config folder (`%APPDATA%\Small Wonder Scraper\settings.json`), alongside full per-run logs (`logs\`) and failure diagnostics (`diagnostics\`). Use **Open folder**, **Open log**, and **Open diagnostics** to inspect outputs directly in Explorer.
 
 For local development after installing the desktop build dependencies, run `wails dev`.
 
