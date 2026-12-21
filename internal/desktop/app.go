@@ -151,11 +151,14 @@ type pendingQuestion struct {
 }
 
 type App struct {
-	ctx           context.Context
-	mu            sync.Mutex
-	active        *activeRun
-	question      *pendingQuestion
-	runID         int
+	ctx      context.Context
+	mu       sync.Mutex
+	active   *activeRun
+	question *pendingQuestion
+	runID    int
+	// runOutput is the save folder of the latest run, whose saved photos
+	// the window may read back.
+	runOutput     string
 	shuttingDown  bool
 	emitEvent     func(scraper.Event)
 	captureScreen func(context.Context, string, string) ([]byte, error)
@@ -509,6 +512,7 @@ func (a *App) Start(request scrapeRequest) (int, error) {
 		done:    make(chan struct{}),
 	}
 	a.active = run
+	a.runOutput = strings.TrimSpace(request.Output)
 	a.setTaskbar(taskbarIndeterminate, 0, 0)
 	go a.run(ctx, plan, run)
 	return run.id, nil
@@ -793,6 +797,76 @@ func (a *App) ReadPhotoPreview(folder, relPath string) (string, error) {
 		return "", err
 	}
 	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+// ReadRunPhoto reads a photo the latest run saved, given its full path as the
+// run reported it, and returns it as a data URL. Only files inside that run's
+// save folder can be read.
+func (a *App) ReadRunPhoto(file string) (string, error) {
+	a.mu.Lock()
+	folder := a.runOutput
+	a.mu.Unlock()
+	if folder == "" {
+		return "", errors.New("no run has saved photos yet")
+	}
+	full := filepath.Clean(strings.TrimSpace(file))
+	if !filepath.IsAbs(full) {
+		return "", errors.New("photo path must be absolute")
+	}
+	rel, err := filepath.Rel(filepath.Clean(folder), full)
+	if err != nil {
+		return "", errors.New("photo is not in the run's save folder")
+	}
+	return a.ReadPhotoPreview(folder, rel)
+}
+
+// ReadDiagnosticsScreenshot returns the device screenshot saved with a failed
+// run's diagnostics as a data URL. dir must be one of the app's diagnostics
+// folders.
+func (a *App) ReadDiagnosticsScreenshot(dir string) (string, error) {
+	root, err := scraper.AppDataDir()
+	if err != nil {
+		return "", err
+	}
+	diagRoot := filepath.Clean(filepath.Join(root, "diagnostics"))
+	clean := filepath.Clean(strings.TrimSpace(dir))
+	if rel, err := filepath.Rel(diagRoot, clean); err != nil || rel == "." || strings.Contains(rel, "..") || strings.ContainsRune(rel, filepath.Separator) {
+		return "", errors.New("not a diagnostics folder")
+	}
+	full := filepath.Join(clean, "screen.png")
+	info, err := os.Stat(full)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxPreviewBytes {
+		return "", errors.New("diagnostics screenshot cannot be shown")
+	}
+	data, err := os.ReadFile(full)
+	if err != nil {
+		return "", err
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+type activityResume struct {
+	// Saved is how many photos for the date are already saved; a run
+	// continues at the next one.
+	Saved int `json:"saved"`
+	// Problem says why a run for the date would refuse to start.
+	Problem string `json:"problem,omitempty"`
+}
+
+// ActivityResume forecasts where an activity run for date would continue.
+func (a *App) ActivityResume(folder, date, startTime string, monthFolders bool) activityResume {
+	folder = strings.TrimSpace(folder)
+	if folder == "" || strings.TrimSpace(date) == "" || strings.TrimSpace(startTime) == "" {
+		return activityResume{}
+	}
+	saved, err := scraper.ActivityResume(folder, strings.TrimSpace(date), strings.TrimSpace(startTime), monthFolders)
+	if err != nil {
+		return activityResume{Problem: err.Error()}
+	}
+	return activityResume{Saved: saved}
 }
 
 // DeleteNoPhotoNote deletes a .no-photo.txt marker inside folder so a later run retries that photo.

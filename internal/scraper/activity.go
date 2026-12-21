@@ -146,6 +146,19 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 	return nil
 }
 
+// ActivityResume is how many photos for date (YYYY-MM-DD) an activity run
+// starting at clock (HH:MM:SS) into output would find already saved and
+// continue after. An error says why such a run would refuse to start, such
+// as a gap in the sequence.
+func ActivityResume(output, date, clock string, monthFolders bool) (int, error) {
+	start, err := ParseActivityStart(date, clock)
+	if err != nil {
+		return 0, err
+	}
+	saved, _, err := findActivityResume(saveLayout{root: output, months: monthFolders}, start)
+	return saved, err
+}
+
 // findActivityResume counts the photos already saved for start's date and
 // returns the last one. With month folders on, photos for the date must all
 // be in its month folder, so the sequence continues in one place.
