@@ -216,9 +216,10 @@ func ensureGrid(ctx context.Context, adb *adbClient) error {
 // MissingPhoto is an attendance photo whose time the app shows but which did
 // not download.
 type MissingPhoto struct {
-	Date string `json:"date"` // YYYY-MM-DD
-	Side string `json:"side"` // sign-in or sign-out
-	Time string `json:"time"` // HH:MM, as the app shows it
+	Date       string `json:"date"` // YYYY-MM-DD
+	Side       string `json:"side"` // sign-in or sign-out
+	Time       string `json:"time"` // HH:MM, as the app shows it
+	Screenshot string `json:"screenshot,omitempty"`
 }
 
 // MissingPhotoAnswer is the user's reply about a MissingPhoto.

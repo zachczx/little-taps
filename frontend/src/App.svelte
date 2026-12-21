@@ -3,6 +3,25 @@
   import { callGo, onScrapeEvent } from './bridge.js';
   import mark from './assets/mark.svg';
   import Stocktake from './Stocktake.svelte';
+  import SettingsModal from './SettingsModal.svelte';
+
+  function todayLocalISO() {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function formatElapsed(totalSeconds) {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    const pad2 = (n) => String(n).padStart(2, '0');
+    if (hrs > 0) return `${hrs}:${pad2(remMins)}:${pad2(secs)}`;
+    return `${pad2(remMins)}:${pad2(secs)}`;
+  }
 
   let mode = $state('activity');
   let serial = $state('emulator-5554');
@@ -13,13 +32,13 @@
   let activityOutput = $state('');
   let attendanceOutput = $state('');
   let output = $state('');
-  let date = $state('');
+  let date = $state(todayLocalISO());
   let startTime = $state('11:00:00');
   let until = $state('');
   let profile = $state('emulator');
   let activityMax = $state(500);
   let attendanceMax = $state(100);
-  let maxItems = $state(500);
+  let maxItems = $derived(mode === 'activity' ? Number(activityMax) : Number(attendanceMax));
   let downloadAttempts = $state(3);
   // The backend takes 0 minutes as off; the UI keeps a switch and remembers the minutes.
   let stallEnabled = $state(true);
@@ -32,6 +51,13 @@
   let skipHolidays = $state(true);
   let continueRun = $state(false);
   let monthFolders = $state(false);
+  let settingsOpen = $state(false);
+  let lightboxSrc = $state('');
+
+  // Preflight (Doctor) check state.
+  let checkingDoctor = $state(false);
+  let doctorReport = $state(null);
+
   // The year the save folder is named for, such as 2026, or ''.
   let outputYear = $derived(
     /^\d{4}$/.test(
@@ -48,9 +74,11 @@
           .pop()
       : ''
   );
+
   // A missing-photo question the run is waiting on, or null.
   let question = $state(null);
   let answering = $state(false);
+  let capturingShot = $state(false);
   // Readable hides step-by-step progress and file paths; verbose shows all.
   let logMode = $state(localStorage.getItem('logMode') === 'verbose' ? 'verbose' : 'readable');
   let questionPanel = $state(null);
@@ -60,6 +88,12 @@
   let message = $state('');
   let current = $state('');
   let saved = $state(0);
+  let skippedCount = $state(0);
+  let notedCount = $state(0);
+  let retryCount = $state(0);
+  let runStartedAt = $state(0);
+  let elapsedSeconds = $state(0);
+
   // Newest first, capped so long runs stay responsive; the log file keeps every event.
   const maxShownEvents = 300;
   let events = $state.raw([]);
@@ -83,6 +117,42 @@
     if (devices.length) return 'This device is not connected. Pick a detected device or refresh.';
     return 'No connected device found. Start your emulator, then refresh.';
   });
+
+  // Compact summary of configured preferences shown in the trimmed Setup sidebar.
+  let settingsSummary = $derived.by(() => {
+    const parts = [];
+    if (mode === 'attendance') {
+      parts.push(profile === 'pixel8pro' ? 'Pixel 8 Pro (physical)' : 'Pixel 8 Pro emulator');
+      if (skipWeekends && skipHolidays) parts.push('Skip weekends & holidays');
+      else if (skipWeekends) parts.push('Skip weekends');
+      else if (skipHolidays) parts.push('Skip holidays');
+      else parts.push('All days');
+    }
+    if (Number(pace) !== 1) parts.push(`Pace ${Number(pace).toFixed(1)}×`);
+    if (monthFolders) parts.push('Month folders');
+    if (photoSource === 'recompressed') parts.push('App copy');
+    if (alertMode === 'off') parts.push('Alerts off');
+    else if (alertMode !== 'toast') parts.push(`Alert: ${alertMode}`);
+    if (!parts.length) parts.push(`Max ${maxItems} · Pace 1.0× · Windows toast`);
+    return parts.join(' · ');
+  });
+
+  let hasCustomSettings = $derived(
+    Number(pace) !== 1 ||
+      monthFolders ||
+      photoSource !== 'original' ||
+      alertMode !== 'toast' ||
+      !stallEnabled ||
+      Number(stallValue) !== 1 ||
+      !skipWeekends ||
+      !skipHolidays ||
+      adbPath.trim() !== ''
+  );
+
+  let progressPercent = $derived(
+    busy && maxItems > 0 && saved > 0 ? Math.min(100, Math.round((saved / maxItems) * 100)) : 0
+  );
+
   const eventLabels = {
     progress: 'Progress',
     saved: 'Saved',
@@ -106,6 +176,23 @@
     logMode = next;
     localStorage.setItem('logMode', next);
   }
+
+  // Clear stale Doctor output when device/mode/profile changes.
+  $effect(() => {
+    void [mode, serial, profile, adbPath];
+    doctorReport = null;
+  });
+
+  // Tick elapsed seconds while a run is active.
+  $effect(() => {
+    if (!busy || !runStartedAt) return;
+    const tick = () => {
+      elapsedSeconds = Math.max(0, Math.floor((Date.now() - runStartedAt) / 1000));
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  });
 
   // A question can appear below the fold when the panes are stacked.
   $effect(() => {
@@ -150,7 +237,6 @@
         continueRun = Boolean(settings.continue);
         monthFolders = Boolean(settings.monthFolders);
         output = mode === 'activity' ? activityOutput : attendanceOutput;
-        maxItems = mode === 'activity' ? activityMax : attendanceMax;
         settingsLoaded = true;
         refreshDevices();
       })
@@ -167,8 +253,6 @@
   function snapshotSettings() {
     const nextActivityOutput = mode === 'activity' ? output.trim() : activityOutput.trim();
     const nextAttendanceOutput = mode === 'attendance' ? output.trim() : attendanceOutput.trim();
-    const nextActivityMax = mode === 'activity' ? Number(maxItems) : Number(activityMax);
-    const nextAttendanceMax = mode === 'attendance' ? Number(maxItems) : Number(attendanceMax);
     return {
       mode,
       serial: serial.trim(),
@@ -177,8 +261,8 @@
       attendanceOutput: nextAttendanceOutput,
       startTime,
       profile,
-      activityMax: nextActivityMax,
-      attendanceMax: nextAttendanceMax,
+      activityMax: Number(activityMax),
+      attendanceMax: Number(attendanceMax),
       downloadAttempts: Number(downloadAttempts),
       stallMinutes,
       pace: Number(pace),
@@ -213,7 +297,8 @@
       output,
       startTime,
       profile,
-      maxItems,
+      activityMax,
+      attendanceMax,
       downloadAttempts,
       stallMinutes,
       pace,
@@ -231,14 +316,11 @@
     if (busy || next === mode) return;
     if (mode === 'activity') {
       activityOutput = output;
-      activityMax = Number(maxItems);
     } else {
       attendanceOutput = output;
-      attendanceMax = Number(maxItems);
     }
     mode = next;
     output = next === 'activity' ? activityOutput : attendanceOutput;
-    maxItems = next === 'activity' ? activityMax : attendanceMax;
     saveSettingsNow();
   }
 
@@ -271,8 +353,9 @@
     }
   }
 
-  // Picks up a device connected while the window was in the background.
-  function refreshOnFocus() {
+  // Picks up a device connected while the window was in the background, and clears error highlight.
+  function handleWindowFocus() {
+    callGo('ClearTaskbarAlert').catch(() => {});
     if (settingsLoaded && !busy && !refreshing) refreshDevices();
   }
 
@@ -296,6 +379,37 @@
     }
   }
 
+  async function runDoctor() {
+    if (checkingDoctor || busy) return;
+    checkingDoctor = true;
+    try {
+      doctorReport = await callGo('RunDoctor', mode, serial.trim(), adbPath.trim(), profile);
+    } catch (error) {
+      doctorReport = {
+        ok: false,
+        error: String(error),
+        items: [{ status: 'fail', label: 'Check', detail: String(error) }]
+      };
+    } finally {
+      checkingDoctor = false;
+    }
+  }
+
+  async function refreshQuestionShot() {
+    if (!question || capturingShot) return;
+    capturingShot = true;
+    try {
+      const src = await callGo('CaptureScreen', serial.trim(), adbPath.trim());
+      if (question) {
+        question = { ...question, screenshot: src };
+      }
+    } catch (error) {
+      message = String(error);
+    } finally {
+      capturingShot = false;
+    }
+  }
+
   function handleEvent(event) {
     const item = {
       ...event,
@@ -309,6 +423,18 @@
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
     if (event.kind === 'saved') {
       saved += 1;
+    }
+    if (event.kind === 'retry') {
+      retryCount += 1;
+    }
+    if (
+      event.kind === 'progress' &&
+      /^(Skipped|Already saved|.+already saved)/i.test(event.message)
+    ) {
+      skippedCount += 1;
+    }
+    if (event.kind === 'warning' && event.file && event.file.endsWith('.no-photo.txt')) {
+      notedCount += 1;
     }
     if (event.kind === 'question' && event.photo) {
       question = { runId: event.runId, message: event.message, ...event.photo };
@@ -325,7 +451,10 @@
       status = 'error';
       message = event.message;
     }
-    if (['finished', 'stopped', 'error'].includes(event.kind)) question = null;
+    if (['finished', 'stopped', 'error'].includes(event.kind)) {
+      question = null;
+      lightboxSrc = '';
+    }
     if (event.kind === 'finished' || event.kind === 'stopped') {
       status = event.kind;
       message = event.message;
@@ -333,11 +462,16 @@
   }
 
   async function start() {
-    if (busy) return;
+    if (busy || !ready) return;
     saveSettingsNow();
     message = '';
     current = '';
     saved = 0;
+    skippedCount = 0;
+    notedCount = 0;
+    retryCount = 0;
+    elapsedSeconds = 0;
+    runStartedAt = Date.now();
     events = [];
     totalEvents = 0;
     question = null;
@@ -389,6 +523,7 @@
     try {
       await callGo('AnswerMissingPhoto', question.runId, answer);
       question = null;
+      lightboxSrc = '';
     } catch (error) {
       message = String(error);
     } finally {
@@ -427,9 +562,94 @@
       message = String(error);
     }
   }
+
+  function pickDateFromStocktake(chosenDate) {
+    if (busy) return;
+    if (mode === 'activity') {
+      date = chosenDate;
+    } else {
+      until = chosenDate;
+    }
+  }
+
+  function isEditableTarget(target) {
+    if (!(target instanceof Element)) return false;
+    return !!target.closest('input, textarea, select, [contenteditable="true"]');
+  }
+
+  function handleKeydown(event) {
+    if (event.key === 'Escape') {
+      if (lightboxSrc) {
+        event.preventDefault();
+        lightboxSrc = '';
+        return;
+      }
+      if (settingsOpen) {
+        event.preventDefault();
+        settingsOpen = false;
+        return;
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key === ',') {
+      event.preventDefault();
+      settingsOpen = !settingsOpen;
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      if (!settingsOpen && !busy && ready) {
+        event.preventDefault();
+        start();
+      }
+      return;
+    }
+    if (event.key === 'F5' && !settingsOpen && !busy) {
+      event.preventDefault();
+      refreshDevices();
+      return;
+    }
+    if (
+      question &&
+      busy &&
+      !answering &&
+      !settingsOpen &&
+      !lightboxSrc &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !isEditableTarget(event.target)
+    ) {
+      const key = event.key.toLowerCase();
+      if (key === 'm') {
+        event.preventDefault();
+        answerQuestion('missing');
+      } else if (key === 'r') {
+        event.preventDefault();
+        answerQuestion('retry');
+      } else if (key === 's') {
+        event.preventDefault();
+        answerQuestion('stop');
+      }
+    }
+  }
+
+  function handleContextMenu(event) {
+    if (!(event.target instanceof Element)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.target.closest('input, textarea, .event-list, .path-text, .notice')) {
+      return;
+    }
+    event.preventDefault();
+  }
 </script>
 
-<svelte:window onfocus={refreshOnFocus} />
+<svelte:window
+  onfocus={handleWindowFocus}
+  onkeydown={handleKeydown}
+  oncontextmenu={handleContextMenu}
+/>
 
 <svelte:head>
   <title>Small Wonder Scraper</title>
@@ -444,19 +664,49 @@
         <p>Photo downloads from your Android app</p>
       </div>
     </div>
-    <div
-      class={[
-        'run-state',
-        {
-          active: busy && !question,
-          waiting: busy && !!question,
-          success: status === 'finished',
-          error: status === 'error'
-        }
-      ]}
-      role="status"
-    >
-      <span class="state-dot"></span>{headerText}
+    <div class="topbar-right">
+      <button
+        class="settings-trigger"
+        type="button"
+        onclick={() => (settingsOpen = true)}
+        title="Settings (Ctrl+,)"
+        aria-haspopup="dialog"
+      >
+        <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+          <path
+            d="M10 6.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          />
+          <path
+            d="M16.4 11.4a1.25 1.25 0 0 0 .25 1.38l.05.05a1.5 1.5 0 0 1-2.12 2.12l-.05-.05a1.25 1.25 0 0 0-1.38-.25 1.25 1.25 0 0 0-.75 1.14v.14a1.5 1.5 0 0 1-3 0v-.08a1.25 1.25 0 0 0-.82-1.14 1.25 1.25 0 0 0-1.38.25l-.05.05a1.5 1.5 0 1 1-2.12-2.12l.05-.05a1.25 1.25 0 0 0 .25-1.38 1.25 1.25 0 0 0-1.14-.75h-.14a1.5 1.5 0 0 1 0-3h.08a1.25 1.25 0 0 0 1.14-.82 1.25 1.25 0 0 0-.25-1.38l-.05-.05a1.5 1.5 0 1 1 2.12-2.12l.05.05a1.25 1.25 0 0 0 1.38.25h.06a1.25 1.25 0 0 0 .75-1.14v-.14a1.5 1.5 0 0 1 3 0v.08a1.25 1.25 0 0 0 .75 1.14 1.25 1.25 0 0 0 1.38-.25l.05-.05a1.5 1.5 0 1 1 2.12 2.12l-.05.05a1.25 1.25 0 0 0-.25 1.38v.06a1.25 1.25 0 0 0 1.14.75h.14a1.5 1.5 0 0 1 0 3h-.08a1.25 1.25 0 0 0-1.14.75Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span>Settings</span>
+        {#if hasCustomSettings}
+          <span class="settings-dot" aria-label="Custom settings active"></span>
+        {/if}
+      </button>
+      <div
+        class={[
+          'run-state',
+          {
+            active: busy && !question,
+            waiting: busy && !!question,
+            success: status === 'finished',
+            error: status === 'error'
+          }
+        ]}
+        role="status"
+      >
+        <span class="state-dot"></span>{headerText}
+      </div>
     </div>
   </header>
 
@@ -464,16 +714,17 @@
     <section class="setup" aria-labelledby="setup-heading">
       <div class="section-heading">
         <h2 id="setup-heading">Set up a run</h2>
-        <p>Choose what to save, then prepare the app screen.</p>
+        <p>Choose what to save, check the screen, then start.</p>
       </div>
 
       <form
+        class="setup-form"
         onsubmit={(event) => {
           event.preventDefault();
           start();
         }}
       >
-        <fieldset disabled={busy}>
+        <fieldset class="setup-fields" disabled={busy}>
           <div class="field-group">
             <span class="field-label">Save from</span>
             <div class="mode-switch" aria-label="Scrape mode">
@@ -536,6 +787,7 @@
               onclick={refreshDevices}
               disabled={refreshing}
               aria-label="Refresh connected devices"
+              title="Refresh devices (F5)"
             >
               {refreshing ? 'Checking…' : 'Refresh'}
             </button>
@@ -547,85 +799,39 @@
           {#if mode === 'activity'}
             <div class="paired-fields">
               <label class="field-group" for="activity-date">
-                <span class="field-label">Photo date</span><input
-                  id="activity-date"
-                  type="date"
-                  bind:value={date}
-                  required
-                />
+                <span class="field-label">Photo date</span>
+                <input id="activity-date" type="date" bind:value={date} required />
               </label>
               <label class="field-group" for="start-time">
-                <span class="field-label">First photo time</span><input
-                  id="start-time"
-                  type="time"
-                  step="1"
-                  bind:value={startTime}
-                  required
-                />
+                <span class="field-label">First photo time</span>
+                <input id="start-time" type="time" step="1" bind:value={startTime} required />
               </label>
             </div>
           {:else}
-            <div class="paired-fields">
-              <label class="field-group" for="profile">
-                <span class="field-label">Screen profile</span><select
-                  id="profile"
-                  bind:value={profile}
-                >
-                  <option value="emulator">Pixel 8 Pro emulator</option><option value="pixel8pro">
-                    Pixel 8 Pro (physical)
-                  </option>
-                </select>
-              </label>
-              <label class="field-group" for="until">
-                <span class="field-label">
+            <div class="field-group">
+              <div class="label-row">
+                <label class="field-label" for="until">
                   Stop at date <span class="optional">optional</span>
-                </span><input id="until" type="date" bind:value={until} />
-              </label>
+                </label>
+                {#if until}
+                  <button class="link-button" type="button" onclick={() => (until = '')}>
+                    Clear
+                  </button>
+                {/if}
+              </div>
+              <input id="until" type="date" bind:value={until} />
             </div>
+
             <div class="field-group">
               <label class="switch" for="continue-run">
                 <input id="continue-run" type="checkbox" role="switch" bind:checked={continueRun} />
                 <span class="switch-track" aria-hidden="true"></span>
-                <span class="field-label">Continue from the earliest saved date</span>
+                <span class="field-label">Continue from earliest saved date</span>
               </label>
               <p class="help">
                 {continueRun
-                  ? 'Goes straight back to the oldest date in the save folder, without reading the dates after it, and carries on from there.'
+                  ? 'Jumps straight back to the oldest saved date in this folder and carries on from there.'
                   : 'Starts from the date the app shows, usually today.'}
-              </p>
-            </div>
-            <div class="field-group">
-              <label class="switch" for="skip-weekends">
-                <input
-                  id="skip-weekends"
-                  type="checkbox"
-                  role="switch"
-                  bind:checked={skipWeekends}
-                />
-                <span class="switch-track" aria-hidden="true"></span>
-                <span class="field-label">Skip weekends</span>
-              </label>
-              <p class="help">
-                {skipWeekends
-                  ? 'Goes from Monday straight to Friday. Turn off if there was weekend attendance.'
-                  : 'Opens Saturdays and Sundays too.'}
-              </p>
-            </div>
-            <div class="field-group">
-              <label class="switch" for="skip-holidays">
-                <input
-                  id="skip-holidays"
-                  type="checkbox"
-                  role="switch"
-                  bind:checked={skipHolidays}
-                />
-                <span class="switch-track" aria-hidden="true"></span>
-                <span class="field-label">Skip public holidays</span>
-              </label>
-              <p class="help">
-                {skipHolidays
-                  ? 'Goes past Singapore public holidays, 2025 to 2027, without opening them.'
-                  : 'Opens public holidays too.'}
               </p>
             </div>
           {/if}
@@ -642,194 +848,115 @@
               />
               <button class="button secondary" type="button" onclick={chooseOutput}>Browse</button>
             </div>
-            <label class="switch" for="month-folders">
-              <input id="month-folders" type="checkbox" role="switch" bind:checked={monthFolders} />
-              <span class="switch-track" aria-hidden="true"></span>
-              <span class="field-label">Save into month folders</span>
-            </label>
-            <p class="help">
-              {#if !monthFolders}
-                Saves every photo straight into this folder.
-              {:else if outputYear}
-                Saves into 01 to 12 inside this {outputYear} folder, and stops at a date from another
-                year.
-              {:else}
-                Saves into subfolders 01 to 12 by month. Choose a year folder, such as Photos\2026.
-              {/if}
+          </div>
+
+          <div class="settings-summary-bar">
+            <span class="settings-summary-text" title={settingsSummary}>{settingsSummary}</span>
+            <button class="link-button" type="button" onclick={() => (settingsOpen = true)}>
+              Configure
+            </button>
+          </div>
+
+          <div class="preflight-card">
+            <div class="preflight-head">
+              <div>
+                <strong>Preflight check</strong>
+                <p>
+                  {mode === 'activity'
+                    ? 'Open the first unsaved activity photo in the Android app.'
+                    : 'Open the attendance grid in the Android app.'}
+                </p>
+              </div>
+              <button
+                class="button secondary compact"
+                type="button"
+                onclick={runDoctor}
+                disabled={checkingDoctor || !serial.trim()}
+              >
+                {checkingDoctor ? 'Checking…' : 'Check screen'}
+              </button>
+            </div>
+
+            <p class="preflight-tip">
+              Tip: Please disable app notifications for Small Wonder on the emulator.
             </p>
+
+            {#if doctorReport}
+              <ul class="doctor-list" role="status">
+                {#each doctorReport.items as item, idx (idx)}
+                  <li class={`doctor-${item.status}`}>
+                    <span class="doctor-icon" aria-hidden="true">
+                      {#if item.status === 'ok'}
+                        <svg viewBox="0 0 16 16" width="13" height="13">
+                          <path
+                            d="M3.2 8.4l3 3 6.6-6.8"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                      {:else if item.status === 'warn'}
+                        <svg viewBox="0 0 16 16" width="13" height="13">
+                          <path
+                            d="M8 3.2v5.4M8 12h.01"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                          />
+                        </svg>
+                      {:else}
+                        <svg viewBox="0 0 16 16" width="13" height="13">
+                          <path
+                            d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                          />
+                        </svg>
+                      {/if}
+                    </span>
+                    <span class="doctor-text">
+                      <strong>{item.label}:</strong>
+                      {item.detail}
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           </div>
-
-          <div class="prepare">
-            <div class="prepare-mark" aria-hidden="true"></div>
-            <div>
-              <strong>Before you start</strong>
-              <p>
-                {mode === 'activity'
-                  ? 'Open the first unsaved activity photo in the Android app.'
-                  : 'Open the attendance grid in the Android app.'}
-              </p>
-            </div>
-          </div>
-
-          <div class="run-options">
-            <h3 class="group-heading">While it runs</h3>
-            <div class="field-group">
-              <div class="label-row">
-                <label class="field-label" for="pace">Pace</label>
-                <span class="pace-value">
-                  {Number(pace).toFixed(1)}×
-                  {#if Number(pace) !== 1}
-                    <button class="link-button" type="button" onclick={() => (pace = 1)}>
-                      Reset
-                    </button>
-                  {/if}
-                </span>
-              </div>
-              <input
-                id="pace"
-                class="slider"
-                type="range"
-                min="0.5"
-                max="3"
-                step="0.1"
-                list="pace-marks"
-                bind:value={pace}
-                aria-describedby="pace-help"
-                aria-valuetext={`${Number(pace).toFixed(1)} times the normal waits`}
-              />
-              <datalist id="pace-marks"><option value="1"></option></datalist>
-              <div class="slider-scale" aria-hidden="true">
-                <span>Faster</span><span class="normal-mark">Normal</span><span>Slower</span>
-              </div>
-              <p class="help" id="pace-help">
-                Slow it down if a slow device misses taps or photos.
-              </p>
-            </div>
-
-            <div class="field-group">
-              <label class="field-label" for="alert">Alert method</label>
-              <div class="output-row two">
-                <select id="alert" bind:value={alertMode}>
-                  <option value="toast">Windows toast</option>
-                  <option value="sound">Sound</option>
-                  <option value="popup">Popup</option>
-                  <option value="terminal">Log only</option>
-                  <option value="off">Off</option>
-                </select>
-                <button
-                  class="button secondary"
-                  type="button"
-                  onclick={testAlert}
-                  disabled={testingAlert || alertMode === 'off'}
-                >
-                  {testingAlert ? 'Sending…' : 'Test'}
-                </button>
-              </div>
-            </div>
-
-            <div class="field-group">
-              <div class="switch-row">
-                <label class="switch" for="stall-enabled">
-                  <input
-                    id="stall-enabled"
-                    type="checkbox"
-                    role="switch"
-                    bind:checked={stallEnabled}
-                  />
-                  <span class="switch-track" aria-hidden="true"></span>
-                  <span class="field-label">Alert when the run stalls</span>
-                </label>
-                <label class="stall-minutes" for="stall">
-                  <span class="visually-hidden">Minutes without progress</span>
-                  <span aria-hidden="true">after</span>
-                  <input
-                    id="stall"
-                    type="number"
-                    min="1"
-                    max="1440"
-                    bind:value={stallValue}
-                    disabled={!stallEnabled}
-                    required={stallEnabled}
-                  />
-                  <span aria-hidden="true">min</span>
-                </label>
-              </div>
-              <p class="help">
-                {stallEnabled
-                  ? `Alerts if the run makes no progress for ${stallValue || '…'} minute${Number(stallValue) === 1 ? '' : 's'}.`
-                  : 'No alert if the run stops making progress.'}
-              </p>
-            </div>
-          </div>
-
-          <details class="advanced">
-            <summary>Advanced settings</summary>
-            <div class="advanced-fields">
-              <label class="field-group" for="max-items">
-                <span class="field-label">
-                  {mode === 'activity' ? 'Maximum photos' : 'Maximum dates'}
-                </span><input
-                  id="max-items"
-                  type="number"
-                  min="1"
-                  max="10000"
-                  bind:value={maxItems}
-                  required
-                />
-              </label>
-              <label class="field-group" for="attempts">
-                <span class="field-label">Download attempts</span><input
-                  id="attempts"
-                  type="number"
-                  min="1"
-                  max="10"
-                  bind:value={downloadAttempts}
-                  required
-                />
-              </label>
-              <label class="field-group wide" for="photo-source">
-                <span class="field-label">Photo to save</span><select
-                  id="photo-source"
-                  bind:value={photoSource}
-                >
-                  <option value="original">Original from server</option><option
-                    value="recompressed"
-                  >
-                    App's recompressed copy
-                  </option>
-                </select>
-              </label>
-              <label class="field-group wide" for="adb-path">
-                <span class="field-label">
-                  ADB executable <span class="optional">auto-detected if empty</span>
-                </span><input
-                  id="adb-path"
-                  class="path-input"
-                  bind:value={adbPath}
-                  spellcheck="false"
-                />
-              </label>
-            </div>
-          </details>
         </fieldset>
+
         <div class="actions">
           {#if busy}
             <button
-              class="button stop"
+              class="button stop primary-cta"
               type="button"
               onclick={stop}
               disabled={status === 'stopping'}
             >
-              {status === 'stopping' ? 'Stopping…' : 'Stop run'}
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
+              </svg>
+              <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
             </button>
           {:else}
             <button
-              class="button primary"
+              class="button primary primary-cta"
               type="submit"
               disabled={!ready}
-              aria-describedby="start-hint"
+              aria-describedby={!ready ? 'start-hint' : undefined}
             >
-              Start {mode === 'activity' ? 'activity' : 'attendance'} run
+              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
+              </svg>
+              <span>Start {mode === 'activity' ? 'activity' : 'attendance'} run</span>
+              {#if ready}
+                <kbd class="cta-kbd">Ctrl+Enter</kbd>
+              {/if}
             </button>
             {#if !ready}
               <span class="start-hint" id="start-hint">Connect a ready device to start.</span>
@@ -847,7 +974,16 @@
           read from the {mode === 'activity' ? 'activity' : 'attendance'} filenames.
         </p>
       </div>
-      <Stocktake {mode} folder={output} {current} refresh={stockRefresh} {monthFolders} {busy} />
+      <Stocktake
+        {mode}
+        folder={output}
+        {current}
+        refresh={stockRefresh}
+        {monthFolders}
+        {busy}
+        onPickDate={pickDateFromStocktake}
+        onOpenPath={openPath}
+      />
     </section>
 
     <section class="monitor" aria-labelledby="monitor-heading">
@@ -855,16 +991,42 @@
         <h2 id="monitor-heading">Run monitor</h2>
         {#if busy}<span class="live-label"><span></span>Live</span>{/if}
       </div>
+
+      {#if busy}
+        <div
+          class={['progress-track', { indeterminate: progressPercent === 0 }]}
+          role="progressbar"
+          aria-label="Run progress"
+          aria-valuenow={progressPercent || undefined}
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="progress-fill" style:width={`${progressPercent}%`}></div>
+        </div>
+      {/if}
+
       <div class="run-summary">
         <div>
-          <span class="summary-label">Photos saved this run</span><strong>{saved}</strong>
+          <span class="summary-label">Saved</span>
+          <strong>{saved}</strong>
         </div>
         <div>
-          <span class="summary-label">Current date</span><strong class="summary-date">
-            {current || '—'}
-          </strong>
+          <span class="summary-label">Current date</span>
+          <strong class="summary-date">{current || '—'}</strong>
+        </div>
+        <div>
+          <span class="summary-label">Elapsed</span>
+          <strong class="summary-time">{runStartedAt ? formatElapsed(elapsedSeconds) : '—'}</strong>
         </div>
       </div>
+
+      {#if skippedCount || notedCount || retryCount}
+        <div class="telemetry-strip">
+          {#if skippedCount}<span>{skippedCount} skipped</span>{/if}
+          {#if notedCount}<span>{notedCount} noted missing</span>{/if}
+          {#if retryCount}<span>{retryCount} retries</span>{/if}
+        </div>
+      {/if}
 
       {#if question && busy}
         <div
@@ -874,11 +1036,38 @@
           aria-labelledby="question-title"
           aria-describedby="question-text"
         >
-          <strong id="question-title">Is this photo missing in the app?</strong>
+          <div class="question-head">
+            <strong id="question-title">Is this photo missing in the app?</strong>
+            <button
+              class="question-refresh"
+              type="button"
+              disabled={capturingShot}
+              onclick={refreshQuestionShot}
+            >
+              {capturingShot
+                ? 'Capturing…'
+                : question.screenshot
+                  ? 'Refresh screen'
+                  : 'Capture screen'}
+            </button>
+          </div>
           <p id="question-text">
             The {question.side} photo for {question.date} ({question.time}) did not download. Check
-            the photo on the device, then choose.
+            the screen below, then choose.
           </p>
+
+          {#if question.screenshot}
+            <button
+              class="question-shot"
+              type="button"
+              onclick={() => (lightboxSrc = question.screenshot)}
+              title="Click to enlarge screenshot"
+            >
+              <img src={question.screenshot} alt="Current emulator screen" />
+              <span class="shot-zoom-label">Click to enlarge</span>
+            </button>
+          {/if}
+
           <div class="question-actions">
             <button
               class="button primary"
@@ -886,7 +1075,7 @@
               disabled={answering}
               onclick={() => answerQuestion('missing')}
             >
-              Photo is missing
+              Photo is missing <kbd class="key-pill on-primary">M</kbd>
             </button>
             <button
               class="button secondary"
@@ -894,7 +1083,7 @@
               disabled={answering}
               onclick={() => answerQuestion('retry')}
             >
-              Try again
+              Try again <kbd class="key-pill">R</kbd>
             </button>
             <button
               class="button secondary"
@@ -902,7 +1091,7 @@
               disabled={answering}
               onclick={() => answerQuestion('stop')}
             >
-              Stop run
+              Stop run <kbd class="key-pill">S</kbd>
             </button>
           </div>
           <p class="help">
@@ -1003,3 +1192,37 @@
     </section>
   </main>
 </div>
+
+<SettingsModal
+  open={settingsOpen}
+  {busy}
+  {outputYear}
+  bind:profile
+  bind:skipWeekends
+  bind:skipHolidays
+  bind:monthFolders
+  bind:pace
+  bind:alertMode
+  bind:stallEnabled
+  bind:stallValue
+  bind:activityMax
+  bind:attendanceMax
+  bind:downloadAttempts
+  bind:photoSource
+  bind:adbPath
+  {testingAlert}
+  onTestAlert={testAlert}
+  onClose={() => (settingsOpen = false)}
+/>
+
+{#if lightboxSrc}
+  <button
+    class="lightbox"
+    type="button"
+    aria-label="Close enlarged screenshot"
+    onclick={() => (lightboxSrc = '')}
+  >
+    <img src={lightboxSrc} alt="Enlarged emulator screen" />
+    <span class="lightbox-hint">Click anywhere or press Esc to close</span>
+  </button>
+{/if}

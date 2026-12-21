@@ -1,0 +1,320 @@
+<script>
+  let {
+    open = false,
+    busy = false,
+    outputYear = '',
+    profile = $bindable('emulator'),
+    skipWeekends = $bindable(true),
+    skipHolidays = $bindable(true),
+    monthFolders = $bindable(false),
+    pace = $bindable(1),
+    alertMode = $bindable('toast'),
+    stallEnabled = $bindable(true),
+    stallValue = $bindable(1),
+    activityMax = $bindable(500),
+    attendanceMax = $bindable(100),
+    downloadAttempts = $bindable(3),
+    photoSource = $bindable('original'),
+    adbPath = $bindable(''),
+    testingAlert = false,
+    onTestAlert = () => {},
+    onClose = () => {}
+  } = $props();
+
+  let dialogEl = $state(null);
+
+  $effect(() => {
+    if (open && dialogEl) {
+      dialogEl.focus();
+    }
+  });
+</script>
+
+{#if open}
+  <div class="modal-backdrop">
+    <button
+      class="modal-backdrop-hit"
+      type="button"
+      tabindex="-1"
+      aria-label="Close settings"
+      onclick={onClose}
+    ></button>
+    <div
+      class="modal"
+      bind:this={dialogEl}
+      tabindex="-1"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-title"
+    >
+      <div class="modal-header">
+        <div>
+          <h2 id="settings-title">Settings</h2>
+          <p>Saved automatically between sessions.</p>
+        </div>
+        <button
+          class="icon-button"
+          type="button"
+          onclick={onClose}
+          aria-label="Close settings"
+          title="Close (Esc)"
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path
+              d="M5 5l10 10M15 5L5 15"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        {#if busy}
+          <p class="modal-busy-note" role="status">
+            A run is in progress. Stop the run to change settings.
+          </p>
+        {/if}
+
+        <fieldset disabled={busy}>
+          <section class="settings-section">
+            <h3>While a run is active</h3>
+
+            <div class="field-group">
+              <div class="label-row">
+                <label class="field-label" for="settings-pace">Pace</label>
+                <span class="pace-value">
+                  {Number(pace).toFixed(1)}×
+                  {#if Number(pace) !== 1}
+                    <button class="link-button" type="button" onclick={() => (pace = 1)}>
+                      Reset
+                    </button>
+                  {/if}
+                </span>
+              </div>
+              <input
+                id="settings-pace"
+                class="slider"
+                type="range"
+                min="0.5"
+                max="3"
+                step="0.1"
+                list="settings-pace-marks"
+                bind:value={pace}
+                aria-describedby="settings-pace-help"
+                aria-valuetext={`${Number(pace).toFixed(1)} times the normal waits`}
+              />
+              <datalist id="settings-pace-marks"><option value="1"></option></datalist>
+              <div class="slider-scale" aria-hidden="true">
+                <span>Faster</span><span class="normal-mark">Normal</span><span>Slower</span>
+              </div>
+              <p class="help" id="settings-pace-help">
+                Slow it down if a slow device misses taps or photos.
+              </p>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="settings-alert">Alert method</label>
+              <div class="output-row">
+                <select id="settings-alert" bind:value={alertMode}>
+                  <option value="toast">Windows toast</option>
+                  <option value="sound">Sound</option>
+                  <option value="popup">Popup</option>
+                  <option value="terminal">Log only</option>
+                  <option value="off">Off</option>
+                </select>
+                <button
+                  class="button secondary"
+                  type="button"
+                  onclick={onTestAlert}
+                  disabled={testingAlert || alertMode === 'off'}
+                >
+                  {testingAlert ? 'Sending…' : 'Test'}
+                </button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <div class="switch-row">
+                <label class="switch" for="settings-stall-enabled">
+                  <input
+                    id="settings-stall-enabled"
+                    type="checkbox"
+                    role="switch"
+                    bind:checked={stallEnabled}
+                  />
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="field-label">Alert when the run stalls</span>
+                </label>
+                <label class="stall-minutes" for="settings-stall">
+                  <span class="visually-hidden">Minutes without progress</span>
+                  <span aria-hidden="true">after</span>
+                  <input
+                    id="settings-stall"
+                    type="number"
+                    min="1"
+                    max="1440"
+                    bind:value={stallValue}
+                    disabled={!stallEnabled}
+                    required={stallEnabled}
+                  />
+                  <span aria-hidden="true">min</span>
+                </label>
+              </div>
+              <p class="help">
+                {stallEnabled
+                  ? `Alerts if the run makes no progress for ${stallValue || '…'} minute${Number(stallValue) === 1 ? '' : 's'}.`
+                  : 'No alert if the run stops making progress.'}
+              </p>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <h3>Attendance defaults</h3>
+
+            <label class="field-group" for="settings-profile">
+              <span class="field-label">Screen profile</span>
+              <select id="settings-profile" bind:value={profile}>
+                <option value="emulator">Pixel 8 Pro emulator</option>
+                <option value="pixel8pro">Pixel 8 Pro (physical)</option>
+              </select>
+            </label>
+
+            <div class="field-group">
+              <label class="switch" for="settings-skip-weekends">
+                <input
+                  id="settings-skip-weekends"
+                  type="checkbox"
+                  role="switch"
+                  bind:checked={skipWeekends}
+                />
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="field-label">Skip weekends</span>
+              </label>
+              <p class="help">
+                {skipWeekends
+                  ? 'Goes from Monday straight to Friday. Turn off if there was weekend attendance.'
+                  : 'Opens Saturdays and Sundays too.'}
+              </p>
+            </div>
+
+            <div class="field-group">
+              <label class="switch" for="settings-skip-holidays">
+                <input
+                  id="settings-skip-holidays"
+                  type="checkbox"
+                  role="switch"
+                  bind:checked={skipHolidays}
+                />
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="field-label">Skip public holidays</span>
+              </label>
+              <p class="help">
+                {skipHolidays
+                  ? 'Goes past Singapore public holidays, 2025 to 2027, without opening them.'
+                  : 'Opens public holidays too.'}
+              </p>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <h3>Files & photo quality</h3>
+
+            <div class="field-group">
+              <label class="switch" for="settings-month-folders">
+                <input
+                  id="settings-month-folders"
+                  type="checkbox"
+                  role="switch"
+                  bind:checked={monthFolders}
+                />
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="field-label">Save into month folders</span>
+              </label>
+              <p class="help">
+                {#if !monthFolders}
+                  Saves every photo straight into the save folder.
+                {:else if outputYear}
+                  Saves into 01 to 12 inside this {outputYear} folder, and stops at a date from another
+                  year.
+                {:else}
+                  Saves into subfolders 01 to 12 by month. Choose a year folder, such as
+                  Photos\2026.
+                {/if}
+              </p>
+            </div>
+
+            <label class="field-group" for="settings-photo-source">
+              <span class="field-label">Photo to save</span>
+              <select id="settings-photo-source" bind:value={photoSource}>
+                <option value="original">Original from server</option>
+                <option value="recompressed">App's recompressed copy</option>
+              </select>
+            </label>
+          </section>
+
+          <section class="settings-section">
+            <h3>Limits & tools</h3>
+
+            <div class="paired-fields">
+              <label class="field-group" for="settings-activity-max">
+                <span class="field-label">Max activity photos</span>
+                <input
+                  id="settings-activity-max"
+                  type="number"
+                  min="1"
+                  max="10000"
+                  bind:value={activityMax}
+                  required
+                />
+              </label>
+              <label class="field-group" for="settings-attendance-max">
+                <span class="field-label">Max attendance dates</span>
+                <input
+                  id="settings-attendance-max"
+                  type="number"
+                  min="1"
+                  max="10000"
+                  bind:value={attendanceMax}
+                  required
+                />
+              </label>
+            </div>
+
+            <div class="paired-fields">
+              <label class="field-group" for="settings-attempts">
+                <span class="field-label">Download attempts</span>
+                <input
+                  id="settings-attempts"
+                  type="number"
+                  min="1"
+                  max="10"
+                  bind:value={downloadAttempts}
+                  required
+                />
+              </label>
+              <label class="field-group" for="settings-adb">
+                <span class="field-label">
+                  ADB executable <span class="optional">auto if empty</span>
+                </span>
+                <input
+                  id="settings-adb"
+                  class="path-input"
+                  bind:value={adbPath}
+                  spellcheck="false"
+                  placeholder="auto-detected"
+                />
+              </label>
+            </div>
+          </section>
+        </fieldset>
+      </div>
+
+      <div class="modal-footer">
+        <span class="shortcut-hint">Shortcut: <kbd>Ctrl</kbd>+<kbd>,</kbd></span>
+        <button class="button primary" type="button" onclick={onClose}>Done</button>
+      </div>
+    </div>
+  </div>
+{/if}
