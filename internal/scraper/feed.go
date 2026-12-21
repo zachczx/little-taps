@@ -596,13 +596,32 @@ walking:
 }
 
 // find is the index of the post with key whose header is on screen, or -1.
+// The UI dump leaves out views below the list, so a post whose header is at
+// the bottom of the screen may show no title or body yet: an empty title or
+// body on either side matches any.
 func (s feedScreen) find(key string) int {
 	for i, post := range s.posts {
-		if post.hasHeader && post.key() == key {
+		if post.hasHeader && sameFeedPost(post.key(), key) {
 			return i
 		}
 	}
 	return -1
+}
+
+// sameFeedPost compares two post keys, taking an empty title or body as one
+// not yet on screen.
+func sameFeedPost(a, b string) bool {
+	x, y := strings.Split(a, "\x1f"), strings.Split(b, "\x1f")
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		// Fields 0 and 1 are the clock and author, always in the header.
+		if x[i] != y[i] && (i < 2 || (x[i] != "" && y[i] != "")) {
+			return false
+		}
+	}
+	return true
 }
 
 // ordinal numbers the posts at one date and minute in feed order, from 0, so

@@ -585,6 +585,35 @@ func TestActivityFeedToleratesScrollsThatGoTooFar(t *testing.T) {
 	}
 }
 
+func TestFeedFindsAPostFirstSeenWithoutItsTitle(t *testing.T) {
+	t.Parallel()
+	// The post's header is the last thing on screen and its title is cut
+	// off, as on the emulator; after a scroll the whole post shows.
+	feed := newFakeFeed(t, sampleFeed())
+	target := 6
+	feed.offset = fakeListTop + feed.tops[target] + 167 - 10 - fakeListBottom
+	before, err := parseFeedScreen([]byte(feed.dump()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := before.find("13:09\x1fTeacher Taj\x1f\x1f")
+	if at < 0 || before.posts[at].title != "" {
+		t.Fatalf("setup: the post's header should show without its title: %+v", before.posts)
+	}
+	key := before.posts[at].key()
+	feed.offset += 1600
+	after, err := parseFeedScreen([]byte(feed.dump()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := after.find(key); at < 0 || after.posts[at].title != "Project" {
+		t.Fatalf("lost the post after the scroll: %+v", after.posts)
+	}
+	if after.find("13:09\x1fTeacher Taj\x1fOther\x1f") >= 0 {
+		t.Fatal("a different title matched")
+	}
+}
+
 func TestSavedFeedPhotosAreInOrder(t *testing.T) {
 	t.Parallel()
 	feed := newFakeFeed(t, sampleFeed())
