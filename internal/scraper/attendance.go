@@ -34,8 +34,8 @@ type coordinate struct{ x, y int }
 // attendanceCoordinates are fallback taps for a profile. The sign-in photo is
 // on the left of the grid and the sign-out photo on the right.
 type attendanceCoordinates struct {
-	signIn, signOut, download, close, previous coordinate
-	screen                                     screenDimensions
+	signIn, signOut, download, previous coordinate
+	screen                              screenDimensions
 }
 
 func attendanceProfile(name string) (attendanceCoordinates, error) {
@@ -43,13 +43,13 @@ func attendanceProfile(name string) (attendanceCoordinates, error) {
 	case "emulator":
 		return attendanceCoordinates{
 			signIn: coordinate{353, 1264}, signOut: coordinate{1011, 1234},
-			download: coordinate{1257, 2798}, close: coordinate{115, 247}, previous: coordinate{103, 526},
+			download: coordinate{1257, 2798}, previous: coordinate{103, 526},
 			screen: screenDimensions{width: 1344, height: 2992},
 		}, nil
 	case "pixel8pro", "pixel8":
 		return attendanceCoordinates{
 			signIn: coordinate{353, 1080}, signOut: coordinate{998, 1122},
-			download: coordinate{1224, 2834}, close: coordinate{108, 89}, previous: coordinate{128, 465},
+			download: coordinate{1224, 2834}, previous: coordinate{128, 465},
 			screen: screenDimensions{width: 1344, height: 2992},
 		}, nil
 	default:
@@ -171,29 +171,32 @@ func readGrid(ctx context.Context, adb *adbClient) (gridDetails, error) {
 	return gridDetails{}, fmt.Errorf("%w persisted; check the emulator", errANRDialog)
 }
 
-func ensureGrid(ctx context.Context, adb *adbClient, coords attendanceCoordinates) error {
+// ensureGrid waits for the attendance grid. It presses Back only after a
+// successful screen read shows another screen, so a failed read on the grid
+// never navigates away from it. It does not tap a close button: the recorded
+// close points did not return to the grid, while Back is independent of the
+// app's layout.
+func ensureGrid(ctx context.Context, adb *adbClient) error {
+	var readErr error
+	otherScreen := false
 	for attempt := 0; attempt < 3; attempt++ {
 		details, err := readGrid(ctx, adb)
-		if err == nil && details.visible {
-			return nil
-		}
-		if errors.Is(err, errANRDialog) {
+		switch {
+		case errors.Is(err, errANRDialog):
 			return err
+		case err != nil:
+			readErr = err
+		case details.visible:
+			return nil
+		default:
+			otherScreen = true
 		}
 		if err := adb.settle(ctx, time.Second); err != nil {
 			return err
 		}
 	}
-	if err := adb.tap(ctx, coords.close); err != nil {
-		return err
-	}
-	if err := adb.settle(ctx, 1500*time.Millisecond); err != nil {
-		return err
-	}
-	if details, err := readGrid(ctx, adb); err == nil && details.visible {
-		return nil
-	} else if errors.Is(err, errANRDialog) {
-		return err
+	if !otherScreen {
+		return fmt.Errorf("could not read the screen to find the attendance grid: %w", readErr)
 	}
 	if err := adb.back(ctx); err != nil {
 		return err
@@ -223,7 +226,7 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 	if err := runPreflight(ctx, adb, AttendanceMode, coords); err != nil {
 		return err
 	}
-	if err := ensureGrid(ctx, adb, coords); err != nil {
+	if err := ensureGrid(ctx, adb); err != nil {
 		return err
 	}
 	var previousDate string
@@ -397,9 +400,27 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 		adb.emit(Event{Kind: "saved", Message: "Saved " + side.name + " attendance photo", Current: dateKey, File: final})
 		return nil
 	}()
-	closeErr := adb.tap(ctx, coords.close)
-	if closeErr == nil {
-		closeErr = ensureGrid(ctx, adb, coords)
+	return errors.Join(workErr, leaveViewer(ctx, adb, workErr != nil))
+}
+
+// leaveViewer returns from the photo viewer to the grid with Back. Run logs
+// showed the recorded close button never left the viewer, so each photo paid
+// for several failed grid reads before Back was tried. After a failed
+// download the viewer may never have opened, and Back from the grid would
+// leave it, so the screen is read first in that case. A saved photo proves
+// the viewer was open, so the success path needs no extra read.
+func leaveViewer(ctx context.Context, adb *adbClient, failed bool) error {
+	if failed {
+		details, err := readGrid(ctx, adb)
+		if errors.Is(err, errANRDialog) {
+			return err
+		}
+		if err == nil && details.visible {
+			return nil
+		}
 	}
-	return errors.Join(workErr, closeErr)
+	if err := adb.back(ctx); err != nil {
+		return err
+	}
+	return ensureGrid(ctx, adb)
 }

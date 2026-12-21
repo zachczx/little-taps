@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -234,7 +235,7 @@ func TestEnsureGridStopsOnANRSentinel(t *testing.T) {
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
 		return []byte(`<hierarchy><node resource-id="android:id/aerr_close" bounds="[0,0][10,10]"/></hierarchy>`), nil
 	}}
-	err := ensureGrid(context.Background(), adb, attendanceCoordinates{})
+	err := ensureGrid(context.Background(), adb)
 	if !errors.Is(err, errANRDialog) {
 		t.Fatalf("expected ANR sentinel error, got %v", err)
 	}
@@ -277,5 +278,132 @@ func TestTraceCommandShortensLongCommands(t *testing.T) {
 	long := traceCommand([]string{"pull", strings.Repeat("é", 100)})
 	if n := len([]rune(long)); n != 81 || !strings.HasSuffix(long, "…") {
 		t.Fatalf("long command has %d runes: %q", n, long)
+	}
+}
+
+func TestAttendancePhotoClosesViewerWithBack(t *testing.T) {
+	picture := picturesDir + "/1.jpg"
+	files := map[string][]byte{}
+	var pulled, removed []string
+	device := fakeDeviceFiles(t, files, &pulled, &removed)
+	profile, err := attendanceProfile("emulator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	dumps := 0
+	adb := &adbClient{pace: MinPace, runFn: func(ctx context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
+			if _, ok := files[picture]; ok {
+				return []byte("1.jpg\n"), nil
+			}
+			return nil, nil
+		case strings.HasPrefix(cmd, "shell input tap "):
+			steps = append(steps, "tap")
+			if download := profile.download; cmd == fmt.Sprintf("shell input tap %d %d", download.x, download.y) {
+				files[picture] = encodeJPEG(t, color.RGBA{G: 200, A: 255})
+			}
+			return nil, nil
+		case cmd == "shell input keyevent 4":
+			steps = append(steps, "back")
+			return nil, nil
+		case cmd == "shell "+uiDumpCommand():
+			dumps++
+			steps = append(steps, "dump")
+			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="19 Dec 2025"/></hierarchy>`), nil
+		}
+		return device.runFn(ctx, args...)
+	}}
+	output := t.TempDir()
+	stamp := time.Date(2025, 12, 19, 8, 45, 0, 0, time.Local)
+	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2025-12-19", signInSide, profile.signIn, stamp, 1); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"tap", "tap", "back", "dump"}; dumps != 1 || strings.Join(steps, ",") != strings.Join(want, ",") {
+		t.Fatalf("steps = %v, want photo tap, download tap, Back and one grid read", steps)
+	}
+	if _, err := os.Stat(filepath.Join(output, "2025-12-19_0845_sign-in.jpg")); err != nil {
+		t.Fatalf("photo not saved: %v", err)
+	}
+}
+
+// gridScreen is a UI dump that shows the attendance grid.
+const gridScreen = `<hierarchy><node resource-id="` + gridDateID + `" text="19 Dec 2025"/></hierarchy>`
+
+func TestFailedDownloadOnGridDoesNotPressBack(t *testing.T) {
+	profile, err := attendanceProfile("emulator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
+			return nil, errors.New("listing failed")
+		case strings.HasPrefix(cmd, "shell input tap "):
+			steps = append(steps, "tap")
+		case cmd == "shell input keyevent 4":
+			steps = append(steps, "back")
+		case cmd == "shell "+uiDumpCommand():
+			steps = append(steps, "dump")
+			return []byte(gridScreen), nil
+		default:
+			t.Fatalf("unexpected ADB command: %s", cmd)
+		}
+		return nil, nil
+	}}
+	stamp := time.Date(2025, 12, 19, 8, 45, 0, 0, time.Local)
+	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, t.TempDir(), "2025-12-19", signInSide, profile.signIn, stamp, 1)
+	if err == nil || !strings.Contains(err.Error(), "listing failed") {
+		t.Fatalf("expected the download error, got %v", err)
+	}
+	if want := "tap,dump"; strings.Join(steps, ",") != want {
+		t.Fatalf("steps = %v, want the photo tap and one grid read without Back", steps)
+	}
+}
+
+func TestEnsureGridPressesBackOnlyAfterSeeingAnotherScreen(t *testing.T) {
+	var steps []string
+	onGrid := false
+	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch cmd {
+		case "shell input keyevent 4":
+			steps = append(steps, "back")
+			onGrid = true
+			return nil, nil
+		case "shell " + uiDumpCommand():
+			steps = append(steps, "dump")
+			if onGrid {
+				return []byte(gridScreen), nil
+			}
+			return []byte(`<hierarchy><node resource-id="viewer"/></hierarchy>`), nil
+		}
+		t.Fatalf("unexpected ADB command: %s", cmd)
+		return nil, nil
+	}}
+	if err := ensureGrid(context.Background(), adb); err != nil {
+		t.Fatal(err)
+	}
+	if want := "dump,dump,dump,back,dump"; strings.Join(steps, ",") != want {
+		t.Fatalf("steps = %v, want %s", steps, want)
+	}
+}
+
+func TestEnsureGridDoesNotPressBackWhenReadsFail(t *testing.T) {
+	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		if cmd == "shell "+uiDumpCommand() {
+			return nil, errors.New("null root node")
+		}
+		t.Fatalf("unexpected ADB command: %s", cmd)
+		return nil, nil
+	}}
+	err := ensureGrid(context.Background(), adb)
+	if err == nil || !strings.Contains(err.Error(), "null root node") {
+		t.Fatalf("expected the read error, got %v", err)
 	}
 }
