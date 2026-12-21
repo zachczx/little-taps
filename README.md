@@ -75,6 +75,8 @@ In the desktop window:
 4. In the Android app, open the first **unsaved** activity photo or the attendance grid.
 5. Press **Start activity run** or **Start attendance run**; it is enabled once the selected device is ready. Follow progress, retries, saves, errors, and alerts in the monitor. Use **Stop run** to cancel.
 
+The right-hand column has two tabs. **Run monitor** follows the current run. **Stocktake** reads the save folder's filenames and shows what it already holds: for attendance, a month calendar with a bar for each date's sign-in and sign-out (photo saved, no photo noted, or nothing saved) and totals; for activity, the number of photos per date. It reloads after each saved photo or note and when a run ends, so it also shows where to start the next run.
+
 **While it runs** holds the settings that shape a run: the Pace slider, the alert method with a **Test** button that checks it without starting a scrape, and a switch with a minutes field for the stall alert. Maximum items, download attempts, the photo to save and the ADB path are under **Advanced settings**. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Small Wonder Scraper` in your user folder. Settings (device, folders, profile, ADB path, limits, and alert mode) are saved between sessions under your user config folder (`%APPDATA%\Small Wonder Scraper\settings.json`), alongside full per-run logs (`logs\`) and failure diagnostics (`diagnostics\`). Use **Open folder**, **Open log**, and **Open diagnostics** to inspect outputs directly in Explorer.
 
 For local development after installing the desktop build dependencies, run `just dev`.
@@ -91,6 +93,8 @@ just cli
 .\build\bin\small-app-scraper.exe doctor --serial emulator-5554
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
 ```
+
+`stocktake [--mode attendance|activity] FOLDER` lists what a save folder holds, read from the filenames: each attendance date's sign-in and sign-out (photo or no-photo note, with the time), or each activity date's photo count, with totals and the number of other files.
 
 `doctor` runs the same preflight checks used before a scrape: ADB discovery, whether the optional ExifTool and jpegtran are installed, device readiness, screen resolution against the selected profile, foreground app (`com.taidii.diibear.busybees`), and (for attendance mode) grid visibility.
 

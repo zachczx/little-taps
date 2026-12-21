@@ -508,7 +508,7 @@ func askMissingPhoto(ctx context.Context, hooks attendanceHooks, photo MissingPh
 // be downloaded. Its name starts like the photo's, so a later run skips it;
 // deleting the note makes the next run try the photo again.
 func writeNoPhotoNote(adb *adbClient, output, base, dateKey string, side attendanceSide, stamp time.Time, confirmed bool) error {
-	note := filepath.Join(output, base+".no-photo.txt")
+	note := filepath.Join(output, base+noPhotoNoteSuffix)
 	reason := "The app showed the time, but no photo downloaded, so the photo was probably never uploaded."
 	if confirmed {
 		reason = "The app showed the time, but no photo downloaded, and you confirmed the photo is missing in the app."

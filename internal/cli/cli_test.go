@@ -107,3 +107,17 @@ func TestCLIEventStreams(t *testing.T) {
 		t.Fatalf("events went to wrong streams: stdout %q, stderr %q", stdout.String(), stderr.String())
 	}
 }
+
+func TestPrintStocktake(t *testing.T) {
+	var out strings.Builder
+	printStocktake(&out, scraper.Stocktake{Mode: scraper.AttendanceMode, Other: 1, Attendance: []scraper.AttendanceDay{
+		{Date: "2026-12-01", SignIn: &scraper.AttendanceEntry{Status: "missing", Time: "08:31"}, SignOut: &scraper.AttendanceEntry{Status: "photo", Time: "17:19"}},
+		{Date: "2026-12-02", SignIn: &scraper.AttendanceEntry{Status: "photo", Time: "08:26"}, SignOut: &scraper.AttendanceEntry{Status: "photo", Time: "17:09"}},
+	}})
+	text := out.String()
+	for _, want := range []string{"2026-12-01  sign-in: no photo (08:31)", "sign-out: photo (17:19)", "2 dates: 1 with both photos, 1 with a no-photo note", "1 other file(s)"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output lacks %q:\n%s", want, text)
+		}
+	}
+}

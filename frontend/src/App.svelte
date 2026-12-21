@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { callGo, onScrapeEvent } from './bridge.js';
   import mark from './assets/mark.svg';
+  import Stocktake from './Stocktake.svelte';
 
   let mode = $state('activity');
   let serial = $state('emulator-5554');
@@ -31,6 +32,10 @@
   // A missing-photo question the run is waiting on, or null.
   let question = $state(null);
   let answering = $state(false);
+  // The monitor column shows the live run or the stocktake of the save folder.
+  let view = $state('monitor');
+  // Bumped when the save folder may have changed, so the stocktake reloads.
+  let stockRefresh = $state(0);
   let status = $state('idle');
   let message = $state('');
   let current = $state('');
@@ -260,6 +265,14 @@
     }
     if (event.kind === 'question' && event.photo) {
       question = { runId: event.runId, message: event.message, ...event.photo };
+      view = 'monitor';
+    }
+    if (
+      event.kind === 'saved' ||
+      (event.kind === 'warning' && event.file) ||
+      ['finished', 'stopped', 'error'].includes(event.kind)
+    ) {
+      stockRefresh += 1;
     }
     if (event.kind === 'progress' && status === 'starting') status = 'running';
     if (event.kind === 'error') {
@@ -282,6 +295,7 @@
     events = [];
     totalEvents = 0;
     question = null;
+    view = 'monitor';
     logFile = '';
     diagnosticsDir = '';
     status = 'starting';
@@ -728,123 +742,164 @@
       </form>
     </section>
 
-    <section class="monitor" aria-labelledby="monitor-heading">
+    <section class="monitor" aria-label="Run monitor and stocktake">
       <div class="section-heading monitor-heading">
-        <div>
-          <h2 id="monitor-heading">Run monitor</h2>
-          <p>Live status from the scraper</p>
+        <div class="view-tabs" role="tablist" aria-label="Monitor view">
+          <button
+            type="button"
+            role="tab"
+            id="tab-monitor"
+            aria-selected={view === 'monitor'}
+            aria-controls="panel-monitor"
+            class={{ selected: view === 'monitor' }}
+            onclick={() => (view = 'monitor')}
+          >
+            Run monitor
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-stocktake"
+            aria-selected={view === 'stocktake'}
+            aria-controls="panel-stocktake"
+            class={{ selected: view === 'stocktake' }}
+            onclick={() => (view = 'stocktake')}
+          >
+            Stocktake
+          </button>
         </div>
         {#if busy}<span class="live-label"><span></span>Live</span>{/if}
       </div>
 
-      <div class="run-summary">
-        <div><span class="summary-label">Photos saved this run</span><strong>{saved}</strong></div>
-        <div>
-          <span class="summary-label">Current date</span><strong class="summary-date">
-            {current || '—'}
-          </strong>
-        </div>
-      </div>
-
-      {#if question && busy}
+      {#if view === 'stocktake'}
         <div
-          class="question"
-          role="alertdialog"
-          aria-labelledby="question-title"
-          aria-describedby="question-text"
+          class="view-panel"
+          role="tabpanel"
+          id="panel-stocktake"
+          aria-labelledby="tab-stocktake"
         >
-          <strong id="question-title">Is this photo missing in the app?</strong>
-          <p id="question-text">
-            The {question.side} photo for {question.date} ({question.time}) did not download. Check
-            the photo on the device, then choose.
+          <p class="view-intro">
+            What <span class="path-text">{output.trim() || 'the save folder'}</span> already holds,
+            read from the {mode === 'activity' ? 'activity' : 'attendance'} filenames.
           </p>
-          <div class="question-actions">
-            <button
-              class="button primary"
-              type="button"
-              disabled={answering}
-              onclick={() => answerQuestion('missing')}
-            >
-              Photo is missing
-            </button>
-            <button
-              class="button secondary"
-              type="button"
-              disabled={answering}
-              onclick={() => answerQuestion('retry')}
-            >
-              Try again
-            </button>
-            <button
-              class="button secondary"
-              type="button"
-              disabled={answering}
-              onclick={() => answerQuestion('stop')}
-            >
-              Stop run
-            </button>
-          </div>
-          <p class="help">
-            "Photo is missing" saves a note with the time and carries on. "Stop run" saves
-            diagnostics, for a photo the app shows that would not download.
-          </p>
+          <Stocktake {mode} folder={output} {current} refresh={stockRefresh} />
         </div>
-      {/if}
-
-      {#if message}
-        <div
-          class={['notice', { 'error-message': status === 'error' }]}
-          role={status === 'error' ? 'alert' : 'status'}
-        >
-          {message}
-        </div>
-      {/if}
-
-      <div class="event-heading">
-        <h3>Run log</h3>
-        <div class="event-tools">
-          <span>
-            {totalEvents
-              ? totalEvents > events.length
-                ? `${totalEvents} events, latest ${events.length} shown`
-                : `${totalEvents} events`
-              : 'Waiting for a run'}
-          </span>
-          {#if output.trim()}
-            <button class="link-button" type="button" onclick={() => openPath(output)}>
-              Open folder
-            </button>
-          {/if}
-          {#if logFile}
-            <button class="link-button" type="button" onclick={() => openPath(logFile)}>
-              Open log
-            </button>
-          {/if}
-          {#if diagnosticsDir}
-            <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
-              Open diagnostics
-            </button>
-          {/if}
-        </div>
-      </div>
-      {#if events.length}
-        <ol class="event-list" aria-live="polite" aria-relevant="additions">
-          {#each events as event (event.id)}
-            <li class={`event-${event.kind}`}>
-              <time>{event.time}</time>
-              <div>
-                <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
-                <p>{event.message}</p>
-                {#if event.file}<small title={event.file}>{event.file}</small>{/if}
-              </div>
-            </li>
-          {/each}
-        </ol>
       {:else}
-        <div class="empty-events">
-          <div class="empty-lines" aria-hidden="true"><span></span><span></span><span></span></div>
-          <strong>Nothing running yet</strong>
-          <p>Your saved photos, retries, and alerts will appear here.</p>
+        <div class="view-panel" role="tabpanel" id="panel-monitor" aria-labelledby="tab-monitor">
+          <div class="run-summary">
+            <div>
+              <span class="summary-label">Photos saved this run</span><strong>{saved}</strong>
+            </div>
+            <div>
+              <span class="summary-label">Current date</span><strong class="summary-date">
+                {current || '—'}
+              </strong>
+            </div>
+          </div>
+
+          {#if question && busy}
+            <div
+              class="question"
+              role="alertdialog"
+              aria-labelledby="question-title"
+              aria-describedby="question-text"
+            >
+              <strong id="question-title">Is this photo missing in the app?</strong>
+              <p id="question-text">
+                The {question.side} photo for {question.date} ({question.time}) did not download.
+                Check the photo on the device, then choose.
+              </p>
+              <div class="question-actions">
+                <button
+                  class="button primary"
+                  type="button"
+                  disabled={answering}
+                  onclick={() => answerQuestion('missing')}
+                >
+                  Photo is missing
+                </button>
+                <button
+                  class="button secondary"
+                  type="button"
+                  disabled={answering}
+                  onclick={() => answerQuestion('retry')}
+                >
+                  Try again
+                </button>
+                <button
+                  class="button secondary"
+                  type="button"
+                  disabled={answering}
+                  onclick={() => answerQuestion('stop')}
+                >
+                  Stop run
+                </button>
+              </div>
+              <p class="help">
+                "Photo is missing" saves a note with the time and carries on. "Stop run" saves
+                diagnostics, for a photo the app shows that would not download.
+              </p>
+            </div>
+          {/if}
+
+          {#if message}
+            <div
+              class={['notice', { 'error-message': status === 'error' }]}
+              role={status === 'error' ? 'alert' : 'status'}
+            >
+              {message}
+            </div>
+          {/if}
+
+          <div class="event-heading">
+            <h3>Run log</h3>
+            <div class="event-tools">
+              <span>
+                {totalEvents
+                  ? totalEvents > events.length
+                    ? `${totalEvents} events, latest ${events.length} shown`
+                    : `${totalEvents} events`
+                  : 'Waiting for a run'}
+              </span>
+              {#if output.trim()}
+                <button class="link-button" type="button" onclick={() => openPath(output)}>
+                  Open folder
+                </button>
+              {/if}
+              {#if logFile}
+                <button class="link-button" type="button" onclick={() => openPath(logFile)}>
+                  Open log
+                </button>
+              {/if}
+              {#if diagnosticsDir}
+                <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
+                  Open diagnostics
+                </button>
+              {/if}
+            </div>
+          </div>
+          {#if events.length}
+            <ol class="event-list" aria-live="polite" aria-relevant="additions">
+              {#each events as event (event.id)}
+                <li class={`event-${event.kind}`}>
+                  <time>{event.time}</time>
+                  <div>
+                    <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
+                    <p>{event.message}</p>
+                    {#if event.file}<small title={event.file}>{event.file}</small>{/if}
+                  </div>
+                </li>
+              {/each}
+            </ol>
+          {:else}
+            <div class="empty-events">
+              <div class="empty-lines" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <strong>Nothing running yet</strong>
+              <p>Your saved photos, retries, and alerts will appear here.</p>
+            </div>
+          {/if}
         </div>
       {/if}
     </section>

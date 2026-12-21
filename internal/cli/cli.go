@@ -55,6 +55,24 @@ func Run(args []string) error {
 			return errors.New("usage: retime FILE_OR_DIRECTORY")
 		}
 		return scraper.Retime(ctx, fs.Arg(0))
+	case "stocktake":
+		fs := flag.NewFlagSet("stocktake", flag.ContinueOnError)
+		mode := fs.String("mode", string(scraper.AttendanceMode), "what the folder holds: attendance or activity")
+		if err := fs.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if fs.NArg() != 1 {
+			return errors.New("usage: stocktake [--mode attendance|activity] FOLDER")
+		}
+		stock, err := scraper.TakeStock(fs.Arg(0), scraper.Mode(*mode))
+		if err != nil {
+			return err
+		}
+		printStocktake(os.Stdout, stock)
+		return nil
 	case "doctor":
 		fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 		serial := fs.String("serial", "emulator-5554", "ADB device serial")
@@ -280,11 +298,50 @@ func readReply(ctx context.Context) (reply string, ok bool, err error) {
 	}
 }
 
+// printStocktake lists a save folder's photos and notes by date.
+func printStocktake(w io.Writer, stock scraper.Stocktake) {
+	describe := func(entry *scraper.AttendanceEntry) string {
+		switch {
+		case entry == nil:
+			return "none"
+		case entry.Status == "missing":
+			return "no photo (" + entry.Time + ")"
+		default:
+			return "photo (" + entry.Time + ")"
+		}
+	}
+	switch stock.Mode {
+	case scraper.AttendanceMode:
+		both, noted := 0, 0
+		for _, day := range stock.Attendance {
+			fmt.Fprintf(w, "%s  sign-in: %-18s sign-out: %s\n", day.Date, describe(day.SignIn), describe(day.SignOut))
+			if day.SignIn != nil && day.SignIn.Status == "photo" && day.SignOut != nil && day.SignOut.Status == "photo" {
+				both++
+			}
+			if day.SignIn != nil && day.SignIn.Status == "missing" || day.SignOut != nil && day.SignOut.Status == "missing" {
+				noted++
+			}
+		}
+		fmt.Fprintf(w, "%d dates: %d with both photos, %d with a no-photo note\n", len(stock.Attendance), both, noted)
+	case scraper.ActivityMode:
+		total := 0
+		for _, day := range stock.Activity {
+			fmt.Fprintf(w, "%s  %d photo(s)\n", day.Date, day.Photos)
+			total += day.Photos
+		}
+		fmt.Fprintf(w, "%d dates, %d photos\n", len(stock.Activity), total)
+	}
+	if stock.Other > 0 {
+		fmt.Fprintf(w, "%d other file(s) not named by the scraper\n", stock.Other)
+	}
+}
+
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|doctor|retime|alert-test] [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|stocktake|doctor|retime|alert-test] [flags]")
 	fmt.Fprintln(os.Stderr, "  CLI build; open small-wonder-scraper.exe for the desktop app")
 	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false]")
 	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--start HH:MM:SS] [--max-photos N] [--yes] YYYY-MM-DD")
+	fmt.Fprintln(os.Stderr, "  stocktake [--mode attendance|activity] FOLDER")
 	fmt.Fprintln(os.Stderr, "  doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
 	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")
 	fmt.Fprintln(os.Stderr, "  alert-test [--alert toast|sound|popup|terminal|off]")
