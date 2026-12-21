@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { callGo, onScrapeEvent } from './bridge.js';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
@@ -58,12 +58,15 @@
   let settingsOpen = $state(false);
   let theme = $state(storedTheme());
   let lightboxSrc = $state('');
+  let lightboxEl = $state(null);
   // The open context menu { x, y, items } and photo viewer { photos, index }.
   let menu = $state(null);
   let viewer = $state(null);
-  // A short confirmation in the toolbar, such as "Copied".
-  let toolbarNote = $state('');
-  let toolbarNoteTimer = null;
+  // Localized confirmation toast at bottom-center, plus inline state on Copy CLI.
+  let toastNote = $state('');
+  let toastNoteTimer = null;
+  let cliCopied = $state(false);
+  let cliCopiedTimer = null;
   provideContextMenu((x, y, items) => (menu = { x, y, items }));
 
   // Preflight (Doctor) check state.
@@ -103,10 +106,15 @@
   let skippedCount = $state(0);
   let notedCount = $state(0);
   let retryCount = $state(0);
+  let issueCount = $state(0);
   let runStartedAt = $state(0);
+  let lastProgressAt = $state(0);
+  let sinceProgressSeconds = $state(0);
   // The latest photo the run saved, shown to confirm it saves real photos.
   let lastPhoto = $state(null); // { file, time, src }
   let lastPhotoTimer = null;
+  let lastPhotoLoadedAt = 0;
+  let lastPhotoLoading = false;
   // The device screen saved with a failed run's diagnostics.
   let failureShot = $state('');
   // Where an activity run for the chosen date would continue.
@@ -130,6 +138,12 @@
   let events = $state.raw([]);
   let totalEvents = $state(0);
   let nextEventId = 0;
+  let logFilter = $state('all');
+  let logHovering = $state(false);
+  let logScrolled = $state(false);
+  let logListEl = $state(null);
+  let frozenEvents = $state.raw(null);
+  let frozenTotal = $state(0);
   let logFile = $state('');
   let diagnosticsDir = $state('');
   let testingAlert = $state(false);
@@ -262,18 +276,100 @@
     question: 'Needs you'
   };
   // Progress lines worth keeping in the readable log.
-  const readableProgress = /^(Skipped|Reached|Stopped|Starting|Already)/;
+  const readableProgress = /^(Skipped|Already|Reached|Stopped|Starting)/;
+
+  function isSkippedProgress(event) {
+    return (
+      event.kind === 'progress' && /^(Skipped|Already saved|.+already saved)/i.test(event.message)
+    );
+  }
+
+  function isNotedMissing(event) {
+    return event.kind === 'warning' && Boolean(event.file && event.file.endsWith('.no-photo.txt'));
+  }
+
+  let shouldFreezeLog = $derived(busy && (logHovering || logScrolled));
+  $effect(() => {
+    if (shouldFreezeLog) {
+      untrack(() => {
+        if (!frozenEvents) {
+          frozenEvents = events;
+          frozenTotal = totalEvents;
+        }
+      });
+    } else {
+      frozenEvents = null;
+      frozenTotal = 0;
+    }
+  });
+
+  let pendingLogCount = $derived(frozenEvents ? Math.max(0, totalEvents - frozenTotal) : 0);
+
+  function resumeLiveLog() {
+    frozenEvents = null;
+    frozenTotal = 0;
+    logScrolled = false;
+    if (logListEl) logListEl.scrollTop = 0;
+  }
+
+  function handleLogScroll(event) {
+    logScrolled = event.currentTarget.scrollTop > 8;
+  }
+
+  function toggleLogFilter(kind) {
+    logFilter = logFilter === kind ? 'all' : kind;
+  }
+
   // The readable log leaves out progress steps, and the error the banner
-  // above it already shows.
-  let shownEvents = $derived(
-    logMode === 'verbose'
-      ? events
-      : events.filter(
-          (event) =>
-            (event.kind !== 'progress' || readableProgress.test(event.message)) &&
-            !(event.kind === 'error' && status === 'error' && event.message === message)
-        )
+  // above it already shows. Explicit telemetry filters search all events.
+  let shownEvents = $derived.by(() => {
+    const source = frozenEvents ?? events;
+    if (logFilter === 'saved') return source.filter((event) => event.kind === 'saved');
+    if (logFilter === 'skipped') return source.filter(isSkippedProgress);
+    if (logFilter === 'noted') return source.filter(isNotedMissing);
+    if (logFilter === 'retry') return source.filter((event) => event.kind === 'retry');
+    if (logFilter === 'issues') {
+      return source.filter(
+        (event) =>
+          ['error', 'alert', 'question'].includes(event.kind) ||
+          (event.kind === 'warning' && !isNotedMissing(event))
+      );
+    }
+    if (logMode === 'verbose') return source;
+    return source.filter(
+      (event) =>
+        (event.kind !== 'progress' || readableProgress.test(event.message)) &&
+        !(event.kind === 'error' && status === 'error' && event.message === message)
+    );
+  });
+
+  let throughputText = $derived.by(() => {
+    const parts = [];
+    if (saved > 0 && elapsedSeconds >= 2) {
+      const rate = elapsedSeconds / saved;
+      parts.push(rate >= 10 ? `${Math.round(rate)}s / photo` : `${rate.toFixed(1)}s / photo`);
+    }
+    if (busy && daysTotal > 0 && daysDone > 0 && elapsedSeconds >= 3) {
+      const remainingDays = Math.max(0, daysTotal - daysDone);
+      if (remainingDays > 0) {
+        const eta = Math.round((elapsedSeconds / daysDone) * remainingDays);
+        parts.push(`~${formatElapsed(eta)} remaining`);
+      }
+    }
+    return parts.join(' · ');
+  });
+
+  let heartbeatWarn = $derived(
+    busy && sinceProgressSeconds >= (stallMinutes > 0 ? Math.min(30, stallMinutes * 30) : 25)
   );
+
+  let heartbeatText = $derived.by(() => {
+    if (!busy || sinceProgressSeconds < 8) return '';
+    if (stallMinutes > 0) {
+      return `Last progress ${sinceProgressSeconds}s ago · stall alert at ${stallMinutes * 60}s`;
+    }
+    return `Last progress ${sinceProgressSeconds}s ago`;
+  });
 
   function chooseLogMode(next) {
     logMode = next;
@@ -304,15 +400,28 @@
     return () => (stale = true);
   });
 
-  // Tick elapsed seconds while a run is active.
+  // Tick elapsed seconds and stall heartbeat while a run is active.
   $effect(() => {
     if (!busy || !runStartedAt) return;
     const tick = () => {
-      elapsedSeconds = Math.max(0, Math.floor((Date.now() - runStartedAt) / 1000));
+      const now = Date.now();
+      elapsedSeconds = Math.max(0, Math.floor((now - runStartedAt) / 1000));
+      sinceProgressSeconds = lastProgressAt
+        ? Math.max(0, Math.floor((now - lastProgressAt) / 1000))
+        : 0;
     };
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
+  });
+
+  $effect(() => {
+    if (!lightboxEl) return;
+    if (lightboxSrc && !lightboxEl.open) {
+      lightboxEl.showModal();
+    } else if (!lightboxSrc && lightboxEl.open) {
+      lightboxEl.close();
+    }
   });
 
   // A question can appear below the fold when the panes are stacked.
@@ -368,6 +477,9 @@
       });
     return () => {
       if (saveTimer) clearTimeout(saveTimer);
+      if (toastNoteTimer) clearTimeout(toastNoteTimer);
+      if (cliCopiedTimer) clearTimeout(cliCopiedTimer);
+      if (lastPhotoTimer) clearTimeout(lastPhotoTimer);
       unsubscribe();
     };
   });
@@ -554,12 +666,20 @@
       pagesRead = event.page;
       daysDone = event.daysDone ?? 0;
       daysTotal = event.daysTotal ?? 0;
+      lastProgressAt = Date.now();
+      sinceProgressSeconds = 0;
     }
     if (event.logFile) logFile = event.logFile;
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
     if (event.kind === 'saved') {
       saved += 1;
+      lastProgressAt = Date.now();
+      sinceProgressSeconds = 0;
       if (event.file) showLastPhoto(event.file, item.time);
+    }
+    if (event.kind === 'progress') {
+      lastProgressAt = Date.now();
+      sinceProgressSeconds = 0;
     }
     if (event.kind === 'error' && event.diagnosticsDir) {
       loadFailureShot(event.diagnosticsDir);
@@ -567,14 +687,13 @@
     if (event.kind === 'retry') {
       retryCount += 1;
     }
-    if (
-      event.kind === 'progress' &&
-      /^(Skipped|Already saved|.+already saved)/i.test(event.message)
-    ) {
+    if (isSkippedProgress(event)) {
       skippedCount += 1;
     }
-    if (event.kind === 'warning' && event.file && event.file.endsWith('.no-photo.txt')) {
+    if (isNotedMissing(event)) {
       notedCount += 1;
+    } else if (['error', 'warning', 'alert', 'question'].includes(event.kind)) {
+      issueCount += 1;
     }
     if (event.kind === 'question' && event.photo) {
       question = { runId: event.runId, message: event.message, ...event.photo };
@@ -603,22 +722,45 @@
     }
   }
 
-  // Reads the latest saved photo at most every 1.5 seconds: previews are
-  // full-size files, and an activity run saves one every few seconds.
+  // Loads the first saved photo immediately on the leading edge, then throttles
+  // bursts to at most one decode every 1.5 seconds.
+  async function fetchLastPhotoPreview(target) {
+    lastPhotoLoading = true;
+    lastPhotoLoadedAt = Date.now();
+    try {
+      const src = await callGo('ReadRunPhoto', target);
+      if (lastPhoto?.file === target) lastPhoto = { ...lastPhoto, src };
+    } catch {
+      // The name and time still show; the preview is only a confirmation.
+    } finally {
+      lastPhotoLoading = false;
+      if (lastPhoto && lastPhoto.file !== target) {
+        scheduleLastPhotoPreview();
+      }
+    }
+  }
+
+  function scheduleLastPhotoPreview() {
+    if (lastPhotoTimer) return;
+    const wait = Math.max(0, 1500 - (Date.now() - lastPhotoLoadedAt));
+    if (wait === 0 && !lastPhotoLoading) {
+      const target = lastPhoto?.file;
+      if (target) fetchLastPhotoPreview(target);
+      return;
+    }
+    lastPhotoTimer = setTimeout(
+      () => {
+        lastPhotoTimer = null;
+        const target = lastPhoto?.file;
+        if (target) fetchLastPhotoPreview(target);
+      },
+      Math.max(50, wait)
+    );
+  }
+
   function showLastPhoto(file, time) {
     lastPhoto = { file, time, src: lastPhoto?.src ?? '' };
-    if (lastPhotoTimer) return;
-    lastPhotoTimer = setTimeout(async () => {
-      lastPhotoTimer = null;
-      const target = lastPhoto?.file;
-      if (!target) return;
-      try {
-        const src = await callGo('ReadRunPhoto', target);
-        if (lastPhoto?.file === target) lastPhoto = { ...lastPhoto, src };
-      } catch {
-        // The name and time still show; the preview is only a confirmation.
-      }
-    }, 1500);
+    scheduleLastPhotoPreview();
   }
 
   async function loadFailureShot(dir) {
@@ -667,17 +809,30 @@
     skippedCount = 0;
     notedCount = 0;
     retryCount = 0;
+    issueCount = 0;
     pagesRead = 0;
     daysDone = 0;
     daysTotal = 0;
     runMode = mode;
     selectedDate = '';
+    if (lastPhotoTimer) {
+      clearTimeout(lastPhotoTimer);
+      lastPhotoTimer = null;
+    }
+    lastPhotoLoadedAt = 0;
     lastPhoto = null;
     failureShot = '';
     elapsedSeconds = 0;
-    runStartedAt = Date.now();
+    sinceProgressSeconds = 0;
+    const now = Date.now();
+    runStartedAt = now;
+    lastProgressAt = now;
     events = [];
     totalEvents = 0;
+    logFilter = 'all';
+    frozenEvents = null;
+    frozenTotal = 0;
+    logScrolled = false;
     question = null;
     logFile = '';
     diagnosticsDir = '';
@@ -715,27 +870,30 @@
     };
   }
 
-  function flashToolbar(text) {
-    toolbarNote = text;
-    if (toolbarNoteTimer) clearTimeout(toolbarNoteTimer);
-    toolbarNoteTimer = setTimeout(() => (toolbarNote = ''), 2500);
+  function flashToast(text) {
+    toastNote = text;
+    if (toastNoteTimer) clearTimeout(toastNoteTimer);
+    toastNoteTimer = setTimeout(() => (toastNote = ''), 2400);
   }
 
   async function copyText(text, what = 'Copied') {
     try {
       await callGo('CopyText', text);
-      flashToolbar(what);
+      flashToast(what);
     } catch (error) {
-      flashToolbar(String(error));
+      flashToast(String(error));
     }
   }
 
   async function copyCLICommand() {
     try {
       const command = await callGo('CLICommand', runRequest());
-      await copyText(command, 'CLI command copied');
+      await callGo('CopyText', command);
+      cliCopied = true;
+      if (cliCopiedTimer) clearTimeout(cliCopiedTimer);
+      cliCopiedTimer = setTimeout(() => (cliCopied = false), 1800);
     } catch (error) {
-      flashToolbar(String(error));
+      flashToast(String(error));
     }
   }
 
@@ -743,7 +901,7 @@
     try {
       await callGo('RevealRunFile', file);
     } catch (error) {
-      flashToolbar(String(error));
+      flashToast(String(error));
     }
   }
 
@@ -950,15 +1108,28 @@
   <header class="topbar">
     <h1 class="visually-hidden">Small Wonder Scraper</h1>
     <div class="topbar-right">
-      {#if toolbarNote}<span class="toolbar-note" role="status">{toolbarNote}</span>{/if}
       <button
-        class="settings-trigger"
+        class={['settings-trigger', { copied: cliCopied }]}
         type="button"
         onclick={copyCLICommand}
         disabled={busy}
         title="Copy a PowerShell command that runs this setup with the command-line scraper"
       >
-        Copy CLI command
+        {#if cliCopied}
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M3.2 8.4l3 3 6.6-6.8"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span>CLI command copied</span>
+        {:else}
+          <span>Copy CLI command</span>
+        {/if}
       </button>
       <button
         class="settings-trigger"
@@ -1470,11 +1641,78 @@
           </div>
         </div>
 
-        {#if skippedCount || notedCount || retryCount}
-          <div class="telemetry-strip">
-            {#if skippedCount}<span>{skippedCount} skipped</span>{/if}
-            {#if notedCount}<span>{notedCount} noted missing</span>{/if}
-            {#if retryCount}<span>{retryCount} retries</span>{/if}
+        {#if throughputText || heartbeatText}
+          <div class="run-pace-bar" role="status">
+            {#if throughputText}<span>{throughputText}</span>{/if}
+            {#if heartbeatText}
+              <span class={{ 'heartbeat-warn': heartbeatWarn }}>{heartbeatText}</span>
+            {/if}
+          </div>
+        {/if}
+
+        {#if saved || skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
+          <div class="telemetry-strip" role="group" aria-label="Filter run log">
+            {#if logFilter !== 'all'}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={false}
+                onclick={() => (logFilter = 'all')}
+              >
+                All
+              </button>
+            {/if}
+            {#if saved}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'saved'}
+                onclick={() => toggleLogFilter('saved')}
+              >
+                {saved} saved
+              </button>
+            {/if}
+            {#if skippedCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'skipped'}
+                onclick={() => toggleLogFilter('skipped')}
+              >
+                {skippedCount} skipped
+              </button>
+            {/if}
+            {#if notedCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'noted'}
+                onclick={() => toggleLogFilter('noted')}
+              >
+                {notedCount} noted missing
+              </button>
+            {/if}
+            {#if retryCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'retry'}
+                onclick={() => toggleLogFilter('retry')}
+              >
+                {retryCount} retries
+              </button>
+            {/if}
+            {#if issueCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'issues'}
+                onclick={() => toggleLogFilter('issues')}
+              >
+                {issueCount}
+                {issueCount === 1 ? 'issue' : 'issues'}
+              </button>
+            {/if}
           </div>
         {/if}
 
@@ -1583,35 +1821,61 @@
           </div>
         </div>
         {#if shownEvents.length}
-          <ol class={['event-list', logMode]} aria-live="polite" aria-relevant="additions">
-            {#each shownEvents as event (event.id)}
-              <li
-                class={`event-${event.kind}`}
-                oncontextmenu={(menuEvent) => eventMenu(menuEvent, event)}
-              >
-                <time>{event.time}</time>
-                <div>
-                  <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
-                  <p>{event.message}</p>
-                  {#if logMode === 'verbose' && event.file}
-                    <small title={event.file}>{event.file}</small>
-                  {:else if logMode === 'readable' && event.current && event.kind !== 'progress'}
-                    <small>{event.current}</small>
-                  {/if}
-                </div>
-              </li>
-            {/each}
-          </ol>
+          <div
+            class="event-list-wrap"
+            role="presentation"
+            onpointerenter={() => (logHovering = true)}
+            onpointerleave={() => (logHovering = false)}
+          >
+            {#if pendingLogCount > 0}
+              <button class="log-freeze-banner" type="button" onclick={resumeLiveLog}>
+                {pendingLogCount} new {pendingLogCount === 1 ? 'event' : 'events'} — show latest
+              </button>
+            {/if}
+            <ol
+              class={['event-list', logMode]}
+              bind:this={logListEl}
+              onscroll={handleLogScroll}
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              {#each shownEvents as event (event.id)}
+                <li
+                  class={`event-${event.kind}`}
+                  oncontextmenu={(menuEvent) => eventMenu(menuEvent, event)}
+                >
+                  <time>{event.time}</time>
+                  <div>
+                    <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
+                    <p>{event.message}</p>
+                    {#if logMode === 'verbose' && event.file}
+                      <small title={event.file}>{event.file}</small>
+                    {:else if logMode === 'readable' && event.current && event.kind !== 'progress'}
+                      <small>{event.current}</small>
+                    {/if}
+                  </div>
+                </li>
+              {/each}
+            </ol>
+          </div>
         {:else}
           <div class="empty-events">
             <div class="empty-lines" aria-hidden="true">
               <span></span><span></span><span></span>
             </div>
-            <strong>{events.length ? 'Nothing to show yet' : 'Nothing running yet'}</strong>
+            <strong>
+              {logFilter !== 'all'
+                ? 'No matching events'
+                : events.length
+                  ? 'Nothing to show yet'
+                  : 'Nothing running yet'}
+            </strong>
             <p>
-              {events.length
-                ? 'Progress steps are hidden in the readable log. Choose Verbose to see them.'
-                : 'Your saved photos, retries, and alerts will appear here.'}
+              {logFilter !== 'all'
+                ? 'Clear the active filter to return to the full run log.'
+                : events.length
+                  ? 'Progress steps are hidden in the readable log. Choose Verbose to see them.'
+                  : 'Your saved photos, retries, and alerts will appear here.'}
             </p>
           </div>
         {/if}
@@ -1648,15 +1912,29 @@
 />
 
 {#if lightboxSrc}
-  <button
-    class="lightbox"
-    type="button"
-    aria-label="Close enlarged screenshot"
-    onclick={() => (lightboxSrc = '')}
+  <dialog
+    class="lightbox-dialog"
+    bind:this={lightboxEl}
+    aria-label="Enlarged screenshot"
+    onclose={() => (lightboxSrc = '')}
+    onclick={(event) => {
+      if (event.target === lightboxEl) lightboxSrc = '';
+    }}
   >
-    <img src={lightboxSrc} alt="Enlarged emulator screen" />
-    <span class="lightbox-hint">Click anywhere or press Esc to close</span>
-  </button>
+    <button
+      class="lightbox"
+      type="button"
+      aria-label="Close enlarged screenshot"
+      onclick={() => (lightboxSrc = '')}
+    >
+      <img src={lightboxSrc} alt="Enlarged emulator screen" />
+      <span class="lightbox-hint">Click anywhere or press Esc to close</span>
+    </button>
+  </dialog>
+{/if}
+
+{#if toastNote}
+  <div class="status-toast" role="status" aria-live="polite">{toastNote}</div>
 {/if}
 
 {#if viewer}

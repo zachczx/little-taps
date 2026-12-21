@@ -25,6 +25,7 @@
 
   const openMenu = useContextMenu();
   let calendarEl = $state(null);
+  let activityListEl = $state(null);
 
   let stock = $state(null);
   let error = $state('');
@@ -317,6 +318,11 @@
   let activityDays = $derived([...(stock?.activity ?? [])].reverse());
   let activityTotal = $derived(activityDays.reduce((sum, day) => sum + day.photos, 0));
   let activityMost = $derived(Math.max(1, ...activityDays.map((day) => day.photos)));
+  let activityFocusDate = $derived.by(() => {
+    if (!activityDays.length) return '';
+    if (selectedDate && activityDays.some((day) => day.date === selectedDate)) return selectedDate;
+    return activityDays[0].date;
+  });
 
   function toggleDate(dateKey) {
     onSelect(selectedDate === dateKey ? '' : dateKey);
@@ -366,8 +372,25 @@
     event.preventDefault();
     const shown = monthOf(target);
     if (shown.year !== month.year || shown.month !== month.month) month = shown;
+    if (selectedDate) onSelect(target);
     await tick();
     calendarEl?.querySelector(`[data-date="${target}"]`)?.focus();
+  }
+
+  async function handleActivityKey(event, index) {
+    if (!activityDays.length) return;
+    let nextIndex = -1;
+    if (event.key === 'ArrowDown') nextIndex = Math.min(activityDays.length - 1, index + 1);
+    else if (event.key === 'ArrowUp') nextIndex = Math.max(0, index - 1);
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = activityDays.length - 1;
+    else return;
+    event.preventDefault();
+    const target = activityDays[nextIndex]?.date;
+    if (!target) return;
+    if (selectedDate) onSelect(target);
+    await tick();
+    activityListEl?.querySelector(`[data-date="${target}"]`)?.focus();
   }
 
   function sideLabel(name, entry) {
@@ -575,13 +598,15 @@
       <div><strong>{activityTotal}</strong><span>photos</span></div>
     </div>
     {#if activityDays.length}
-      <ol class="activity-days">
-        {#each activityDays as day (day.date)}
+      <ol class="activity-days" bind:this={activityListEl}>
+        {#each activityDays as day, index (day.date)}
           <li class={{ current: day.date === current, selected: day.date === selectedDate }}>
             <button
               class="activity-row-button"
               type="button"
               data-date={day.date}
+              tabindex={day.date === activityFocusDate ? 0 : -1}
+              onkeydown={(event) => handleActivityKey(event, index)}
               oncontextmenu={(event) => dayMenu(event, day.date)}
               aria-pressed={day.date === selectedDate}
               onclick={() => toggleDate(day.date)}

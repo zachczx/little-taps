@@ -105,7 +105,16 @@
         onclick={() => step(-1)}
         aria-label="Previous photo"
       >
-        ‹
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <path
+            d="M12.5 4.5L7 10l5.5 5.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
       </button>
     {/if}
     {#key path}
@@ -113,7 +122,16 @@
     {/key}
     {#if photos.length > 1}
       <button class="viewer-step" type="button" onclick={() => step(1)} aria-label="Next photo">
-        ›
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+          <path
+            d="M7.5 4.5L13 10l-5.5 5.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
       </button>
     {/if}
   </div>
