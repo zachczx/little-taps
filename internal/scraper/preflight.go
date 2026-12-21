@@ -124,15 +124,15 @@ func runPreflight(ctx context.Context, adb *adbClient, mode Mode, profile attend
 	expected := expectedScreenSize(mode, profile)
 	actual, err := adb.screenSize(ctx)
 	if err != nil {
-		return fmt.Errorf("preflight screen size check: %w", err)
+		return fmt.Errorf("could not read the device's screen size; check the emulator is running (%w)", err)
 	}
 	if actual != expected {
-		return fmt.Errorf("device screen size is %dx%d, expected %dx%d for this profile; check the emulator resolution or screen profile",
+		return fmt.Errorf("the device screen is %dx%d, but this screen profile needs %dx%d; change the emulator's resolution or pick the matching screen profile",
 			actual.width, actual.height, expected.width, expected.height)
 	}
 	pkg, anr, err := adb.foregroundApp(ctx)
 	if err != nil {
-		return fmt.Errorf("preflight foreground app check: %w", err)
+		return fmt.Errorf("could not tell which app is open on the device (%w)", err)
 	}
 	if anr {
 		if dismissErr := dismissANRIfPresent(ctx, adb); dismissErr != nil {
@@ -140,16 +140,39 @@ func runPreflight(ctx context.Context, adb *adbClient, mode Mode, profile attend
 		}
 		pkg, anr, err = adb.foregroundApp(ctx)
 		if err != nil {
-			return fmt.Errorf("preflight foreground app check after dismissing ANR: %w", err)
+			return fmt.Errorf("could not tell which app is open after closing the 'isn't responding' dialog (%w)", err)
 		}
 		if anr {
 			return fmt.Errorf("%w is still blocking the screen; tap Wait or restart the app", errANRDialog)
 		}
 	}
 	if pkg != appPackageName {
-		return fmt.Errorf("expected %s in the foreground, found %q; open the Small Wonder app screen first", appPackageName, pkg)
+		return wrongAppError(pkg, mode)
 	}
 	return nil
+}
+
+// wrongAppError explains, in words a parent can act on, that Small Wonder is
+// not the app on screen.
+func wrongAppError(pkg string, mode Mode) error {
+	screen := "the activity photo the run should start from"
+	if mode == AttendanceMode {
+		screen = "the attendance page"
+	}
+	return fmt.Errorf("Small Wonder isn't open on the device; it is showing %s. Open Small Wonder at %s, then start again", describeForegroundApp(pkg), screen)
+}
+
+// describeForegroundApp names the app on screen without Android package jargon
+// where it can.
+func describeForegroundApp(pkg string) string {
+	switch {
+	case pkg == "":
+		return "no app"
+	case strings.Contains(strings.ToLower(pkg), "launcher"):
+		return "the home screen"
+	default:
+		return fmt.Sprintf("another app (%s)", pkg)
+	}
 }
 
 func dismissANRIfPresent(ctx context.Context, adb *adbClient) error {
@@ -271,7 +294,7 @@ func Doctor(ctx context.Context, options DoctorOptions, report func(Event)) erro
 			} else if anr {
 				recordFail("Foreground app", errors.New("Android 'isn't responding' dialog is blocking the screen"))
 			} else if pkg != appPackageName {
-				recordFail("Foreground app", fmt.Errorf("found %q, expected %s", pkg, appPackageName))
+				recordFail("Foreground app", wrongAppError(pkg, options.Mode))
 			} else {
 				recordOK("Foreground app", pkg)
 			}
