@@ -122,7 +122,7 @@ func TestSetJPEGDatesAddsExifToPlainJPEG(t *testing.T) {
 	}
 	_, exif := readJPEGExif(t, out)
 	if exif[tagDateTimeOriginal] != "2025:12:19 11:00:05" || exif[tagCreateDate] != "2025:12:19 11:00:05" {
-		t.Fatalf("dates = %q", exif)
+		t.Fatalf("dates = %v", exif)
 	}
 	if _, err := jpeg.Decode(bytes.NewReader(out)); err != nil {
 		t.Fatalf("rewritten JPEG does not decode: %v", err)
@@ -142,10 +142,10 @@ func TestSetJPEGDatesKeepsExistingExif(t *testing.T) {
 		}
 		ifd0, exif := readJPEGExif(t, out)
 		if ifd0[tagOrientation] != "6" {
-			t.Fatalf("%v: orientation lost: %q", order, ifd0)
+			t.Fatalf("%v: orientation lost: %v", order, ifd0)
 		}
 		if exif[tagDateTimeOriginal] != "2025:12:19 08:45:00" || exif[tagCreateDate] != "2025:12:19 08:45:00" {
-			t.Fatalf("%v: dates = %q", order, exif)
+			t.Fatalf("%v: dates = %v", order, exif)
 		}
 		// Both tags now exist, so writing again changes them in place.
 		again, err := setJPEGDates(out, stamp.Add(time.Hour))
@@ -156,7 +156,7 @@ func TestSetJPEGDatesKeepsExistingExif(t *testing.T) {
 			t.Fatalf("%v: second write grew the file from %d to %d bytes", order, len(out), len(again))
 		}
 		if _, exif := readJPEGExif(t, again); exif[tagCreateDate] != "2025:12:19 09:45:00" {
-			t.Fatalf("%v: second write dates = %q", order, exif)
+			t.Fatalf("%v: second write dates = %v", order, exif)
 		}
 	}
 }
