@@ -20,7 +20,10 @@
   let attendanceMax = $state(100);
   let maxItems = $state(500);
   let downloadAttempts = $state(3);
-  let stallMinutes = $state(1);
+  // The backend takes 0 minutes as off; the UI keeps a switch and remembers the minutes.
+  let stallEnabled = $state(true);
+  let stallValue = $state(1);
+  let stallMinutes = $derived(stallEnabled ? Number(stallValue) : 0);
   let pace = $state(1);
   let photoSource = $state('original');
   let alertMode = $state('toast');
@@ -40,9 +43,27 @@
   let saveTimer = null;
 
   let busy = $derived(['starting', 'running', 'stopping'].includes(status));
-  let ready = $derived(
-    devices.some((device) => device.serial === serial && device.state === 'device')
-  );
+  let manualDevice = $state(false);
+  let selectedDevice = $derived(devices.find((device) => device.serial === serial));
+  let ready = $derived(selectedDevice?.state === 'device');
+  let showDeviceInput = $derived(manualDevice || !devices.length || !selectedDevice);
+  let deviceNote = $derived.by(() => {
+    if (deviceError) return deviceError;
+    if (ready) return 'Device connected and ready';
+    if (selectedDevice) return describeState(selectedDevice.state);
+    if (devices.length) return 'This device is not connected. Pick a detected device or refresh.';
+    return 'No connected device found. Start your emulator, then refresh.';
+  });
+  const eventLabels = {
+    progress: 'Progress',
+    saved: 'Saved',
+    retry: 'Retrying',
+    warning: 'Warning',
+    alert: 'Alert',
+    error: 'Error',
+    finished: 'Done',
+    stopped: 'Stopped'
+  };
   let statusText = $derived(
     {
       idle: 'Ready to start',
@@ -69,7 +90,9 @@
         activityMax = settings.activityMax || 500;
         attendanceMax = settings.attendanceMax || 100;
         downloadAttempts = settings.downloadAttempts || 3;
-        stallMinutes = settings.stallMinutes ?? 1;
+        const loadedStall = settings.stallMinutes ?? 1;
+        stallEnabled = loadedStall > 0;
+        stallValue = loadedStall > 0 ? loadedStall : 1;
         pace = settings.pace || 1;
         photoSource = settings.photoSource || 'original';
         alertMode = settings.alert || 'toast';
@@ -104,7 +127,7 @@
       activityMax: nextActivityMax,
       attendanceMax: nextAttendanceMax,
       downloadAttempts: Number(downloadAttempts),
-      stallMinutes: Number(stallMinutes),
+      stallMinutes,
       pace: Number(pace),
       photoSource,
       alert: alertMode
@@ -158,7 +181,42 @@
     saveSettingsNow();
   }
 
+  function describeState(state) {
+    if (state === 'unauthorized')
+      return 'Allow USB debugging on the device when it asks, then refresh.';
+    if (state === 'offline')
+      return 'Device is offline. Restart the emulator or reconnect the cable, then refresh.';
+    return `Device is ${state}, not ready yet. Refresh once it finishes connecting.`;
+  }
+
+  function describeDevice(device) {
+    if (device.state === 'device') return `${device.serial} · ready`;
+    return `${device.serial} · ${device.state}`;
+  }
+
+  function chooseDevice(value) {
+    if (value === '') {
+      manualDevice = true;
+      return;
+    }
+    manualDevice = false;
+    serial = value;
+  }
+
+  function pickDetectedDevice() {
+    manualDevice = false;
+    if (!selectedDevice && devices.length) {
+      serial = (devices.find((device) => device.state === 'device') ?? devices[0]).serial;
+    }
+  }
+
+  // Picks up a device connected while the window was in the background.
+  function refreshOnFocus() {
+    if (settingsLoaded && !busy && !refreshing) refreshDevices();
+  }
+
   async function refreshDevices() {
+    if (refreshing) return;
     refreshing = true;
     deviceError = '';
     try {
@@ -225,7 +283,7 @@
         profile,
         maxItems: Number(maxItems),
         downloadAttempts: Number(downloadAttempts),
-        stallMinutes: Number(stallMinutes),
+        stallMinutes,
         pace: Number(pace),
         photoSource,
         alert: alertMode
@@ -280,6 +338,8 @@
     }
   }
 </script>
+
+<svelte:window onfocus={refreshOnFocus} />
 
 <svelte:head>
   <title>Small Wonder Scraper</title>
@@ -336,22 +396,39 @@
           </div>
 
           <div class="device-row">
-            <label class="field-group" for="device">
-              <span class="field-label">Android device</span>
-              <input
-                id="device"
-                list="connected-devices"
-                bind:value={serial}
-                spellcheck="false"
-                autocomplete="off"
-                required
-              />
-              <datalist id="connected-devices">
-                {#each devices as device}
-                  <option value={device.serial}>{device.state}</option>
-                {/each}
-              </datalist>
-            </label>
+            <div class="field-group">
+              <div class="label-row">
+                <label class="field-label" for="device">Android device</label>
+                {#if showDeviceInput && devices.length}
+                  <button class="link-button" type="button" onclick={pickDetectedDevice}>
+                    Pick a detected device
+                  </button>
+                {/if}
+              </div>
+              {#if showDeviceInput}
+                <input
+                  id="device"
+                  class="path-input"
+                  bind:value={serial}
+                  placeholder="emulator-5554"
+                  spellcheck="false"
+                  autocomplete="off"
+                  required
+                />
+              {:else}
+                <select
+                  id="device"
+                  class="path-input"
+                  value={serial}
+                  onchange={(event) => chooseDevice(event.currentTarget.value)}
+                >
+                  {#each devices as device (device.serial)}
+                    <option value={device.serial}>{describeDevice(device)}</option>
+                  {/each}
+                  <option value="">Enter a serial manually…</option>
+                </select>
+              {/if}
+            </div>
             <button
               class="button secondary refresh"
               type="button"
@@ -362,11 +439,8 @@
               {refreshing ? 'Checking…' : 'Refresh'}
             </button>
           </div>
-          <div class={['device-note', { problem: !!deviceError || !ready }]}>
-            <span class="tiny-dot"></span>
-            {#if deviceError}{deviceError}{:else if ready}Device connected and ready{:else if devices.length}Selected
-              device is not ready{:else}No connected device found. Start your emulator, then
-              refresh.{/if}
+          <div class={['device-note', { problem: !ready }]} role="status">
+            <span class="tiny-dot"></span>{deviceNote}
           </div>
 
           {#if mode === 'activity'}
@@ -420,14 +494,6 @@
                 required
               />
               <button class="button secondary" type="button" onclick={chooseOutput}>Browse</button>
-              <button
-                class="button secondary"
-                type="button"
-                onclick={() => openPath(output)}
-                disabled={!output.trim()}
-              >
-                Open folder
-              </button>
             </div>
           </div>
 
@@ -439,6 +505,97 @@
                 {mode === 'activity'
                   ? 'Open the first unsaved activity photo in the Android app.'
                   : 'Open the attendance grid in the Android app.'}
+              </p>
+            </div>
+          </div>
+
+          <div class="run-options">
+            <h3 class="group-heading">While it runs</h3>
+            <div class="field-group">
+              <div class="label-row">
+                <label class="field-label" for="pace">Pace</label>
+                <span class="pace-value">
+                  {Number(pace).toFixed(1)}×
+                  {#if Number(pace) !== 1}
+                    <button class="link-button" type="button" onclick={() => (pace = 1)}>
+                      Reset
+                    </button>
+                  {/if}
+                </span>
+              </div>
+              <input
+                id="pace"
+                class="slider"
+                type="range"
+                min="0.5"
+                max="3"
+                step="0.1"
+                list="pace-marks"
+                bind:value={pace}
+                aria-describedby="pace-help"
+                aria-valuetext={`${Number(pace).toFixed(1)} times the normal waits`}
+              />
+              <datalist id="pace-marks"><option value="1"></option></datalist>
+              <div class="slider-scale" aria-hidden="true">
+                <span>Faster</span><span class="normal-mark">Normal</span><span>Slower</span>
+              </div>
+              <p class="help" id="pace-help">
+                Slow it down if a slow device misses taps or photos.
+              </p>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="alert">Alert method</label>
+              <div class="output-row two">
+                <select id="alert" bind:value={alertMode}>
+                  <option value="toast">Windows toast</option>
+                  <option value="sound">Sound</option>
+                  <option value="popup">Popup</option>
+                  <option value="terminal">Log only</option>
+                  <option value="off">Off</option>
+                </select>
+                <button
+                  class="button secondary"
+                  type="button"
+                  onclick={testAlert}
+                  disabled={testingAlert || alertMode === 'off'}
+                >
+                  {testingAlert ? 'Sending…' : 'Test'}
+                </button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <div class="switch-row">
+                <label class="switch" for="stall-enabled">
+                  <input
+                    id="stall-enabled"
+                    type="checkbox"
+                    role="switch"
+                    bind:checked={stallEnabled}
+                  />
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="field-label">Alert when the run stalls</span>
+                </label>
+                <label class="stall-minutes" for="stall">
+                  <span class="visually-hidden">Minutes without progress</span>
+                  <span aria-hidden="true">after</span>
+                  <input
+                    id="stall"
+                    type="number"
+                    min="1"
+                    max="1440"
+                    bind:value={stallValue}
+                    disabled={!stallEnabled}
+                    required={stallEnabled}
+                  />
+                  <span aria-hidden="true">min</span>
+                </label>
+              </div>
+              <p class="help">
+                {stallEnabled
+                  ? `Alerts if the run makes no progress for ${stallValue || '…'} minute${Number(stallValue) === 1 ? '' : 's'}.`
+                  : 'No alert if the run stops making progress.'}
               </p>
             </div>
           </div>
@@ -468,32 +625,7 @@
                   required
                 />
               </label>
-              <label class="field-group" for="stall">
-                <span class="field-label">
-                  Alert after idle <span class="optional">minutes; 0 turns off</span>
-                </span><input
-                  id="stall"
-                  type="number"
-                  min="0"
-                  max="1440"
-                  bind:value={stallMinutes}
-                  required
-                />
-              </label>
-              <label class="field-group" for="pace">
-                <span class="field-label">
-                  Pace <span class="optional">above 1 waits longer for a slow device</span>
-                </span><input
-                  id="pace"
-                  type="number"
-                  min="0.5"
-                  max="3"
-                  step="0.1"
-                  bind:value={pace}
-                  required
-                />
-              </label>
-              <label class="field-group" for="photo-source">
+              <label class="field-group wide" for="photo-source">
                 <span class="field-label">Photo to save</span><select
                   id="photo-source"
                   bind:value={photoSource}
@@ -503,18 +635,6 @@
                   >
                     App's recompressed copy
                   </option>
-                </select>
-              </label>
-              <label class="field-group" for="alert">
-                <span class="field-label">Alert method</span><select
-                  id="alert"
-                  bind:value={alertMode}
-                >
-                  <option value="toast">Windows toast</option><option value="sound">
-                    Sound
-                  </option><option value="popup">Popup</option><option value="terminal">
-                    Log only
-                  </option><option value="off">Off</option>
                 </select>
               </label>
               <label class="field-group wide" for="adb-path">
@@ -541,18 +661,18 @@
               {status === 'stopping' ? 'Stopping…' : 'Stop run'}
             </button>
           {:else}
-            <button class="button primary" type="submit">
+            <button
+              class="button primary"
+              type="submit"
+              disabled={!ready}
+              aria-describedby="start-hint"
+            >
               Start {mode === 'activity' ? 'activity' : 'attendance'} run
             </button>
+            {#if !ready}
+              <span class="start-hint" id="start-hint">Connect a ready device to start.</span>
+            {/if}
           {/if}
-          <button
-            class="button text-button"
-            type="button"
-            onclick={testAlert}
-            disabled={testingAlert || busy}
-          >
-            Test alert
-          </button>
         </div>
       </form>
     </section>
@@ -614,10 +734,10 @@
       {#if events.length}
         <ol class="event-list" aria-live="polite" aria-relevant="additions">
           {#each events as event (event.id)}
-            <li class={{ 'alert-event': event.kind === 'alert' || event.kind === 'error' }}>
+            <li class={`event-${event.kind}`}>
               <time>{event.time}</time>
               <div>
-                <span class="event-kind">{event.kind}</span>
+                <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
                 <p>{event.message}</p>
                 {#if event.file}<small title={event.file}>{event.file}</small>{/if}
               </div>

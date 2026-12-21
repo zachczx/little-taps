@@ -35,8 +35,11 @@ button:disabled {
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
+/* A fixed-height window: each column scrolls on its own and the run log fills the monitor. */
 .app-shell {
-  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   max-width: 1440px;
   margin: 0 auto;
 }
@@ -99,16 +102,23 @@ button:disabled {
 .workspace {
   display: grid;
   grid-template-columns: minmax(360px, 0.98fr) minmax(340px, 1.02fr);
-  min-height: calc(100vh - 83px);
+  flex: 1;
+  min-height: 0;
 }
 .setup {
   padding: var(--space-8) var(--space-10) 0;
   background: var(--color-sheet);
   border-right: 1px solid var(--color-rule);
+  overflow-y: auto;
+  scrollbar-color: var(--color-rule) transparent;
 }
 .monitor {
+  display: flex;
+  flex-direction: column;
   padding: var(--space-8) var(--space-10) var(--space-10);
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
 }
 .section-heading {
   margin-bottom: var(--space-8);
@@ -180,8 +190,7 @@ input::placeholder {
 input[type='number'] {
   font-variant-numeric: tabular-nums;
 }
-.path-input,
-#device {
+.path-input {
   font-family: var(--font-data);
   font-size: 12px;
 }
@@ -221,8 +230,136 @@ input[type='number'] {
 }
 .output-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: var(--space-2);
+}
+.label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.help {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.run-options {
+  border-top: 1px solid var(--color-rule);
+  padding-top: var(--space-5);
+  margin-bottom: var(--space-2);
+}
+.group-heading {
+  margin: 0 0 var(--space-4);
+  font-size: 13px;
+}
+.pace-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-family: var(--font-data);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+input.slider {
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--color-action);
+  cursor: pointer;
+}
+input.slider:disabled {
+  background: transparent;
+  cursor: not-allowed;
+}
+.slider-scale {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  margin-top: calc(-1 * var(--space-1));
+  color: var(--color-muted);
+  font-size: 11px;
+}
+/* 1.0 sits a fifth of the way along the 0.5 to 3 range; the thumb is inset by its 16px width. */
+.slider-scale .normal-mark {
+  position: absolute;
+  left: calc(8px + (100% - 16px) * 0.2);
+  transform: translateX(-50%);
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.switch-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--color-rule);
+  transition: background-color 140ms ease;
+}
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--color-sheet);
+  box-shadow: 0 1px 2px #1d302b40;
+  transition: transform 140ms ease;
+}
+.switch input:checked + .switch-track {
+  background: var(--color-action);
+}
+.switch input:checked + .switch-track::after {
+  transform: translateX(16px);
+}
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.switch input:disabled + .switch-track {
+  opacity: 0.6;
+}
+.stall-minutes {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.stall-minutes input {
+  width: 76px;
+}
+.start-hint {
+  color: var(--color-alert);
+  font-size: 12px;
 }
 .device-row .field-group {
   margin-bottom: var(--space-2);
@@ -271,26 +408,13 @@ input[type='number'] {
 .button.stop:disabled {
   opacity: 0.6;
 }
-.button.text-button {
-  background: transparent;
-  color: var(--color-action);
-  padding-inline: var(--space-2);
-}
-.button.text-button:hover {
-  color: var(--color-action-hover);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.button.text-button:disabled {
-  color: var(--color-muted);
-}
 .refresh {
   margin-bottom: var(--space-2);
 }
 .device-note {
   color: var(--color-success);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   min-height: 20px;
   margin-bottom: var(--space-5);
@@ -303,6 +427,7 @@ input[type='number'] {
 .tiny-dot {
   width: 6px;
   height: 6px;
+  margin-top: 6px;
 }
 .paired-fields {
   display: grid;
@@ -469,7 +594,8 @@ input[type='number'] {
   list-style: none;
   padding: 0;
   margin: 0;
-  max-height: 480px;
+  flex: 1;
+  min-height: 160px;
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
@@ -494,8 +620,21 @@ input[type='number'] {
   letter-spacing: 0.08em;
   font-weight: 700;
 }
-.event-list li.alert-event .event-kind {
+.event-list li.event-saved .event-kind,
+.event-list li.event-finished .event-kind {
+  color: var(--color-success);
+}
+.event-list li.event-progress .event-kind,
+.event-list li.event-stopped .event-kind {
+  color: var(--color-muted);
+}
+.event-list li.event-retry .event-kind,
+.event-list li.event-warning .event-kind,
+.event-list li.event-alert .event-kind {
   color: var(--color-alert);
+}
+.event-list li.event-error .event-kind {
+  color: var(--color-error);
 }
 .event-list p {
   margin: var(--space-1) 0 0;
@@ -512,7 +651,8 @@ input[type='number'] {
 }
 .empty-events {
   display: flex;
-  min-height: 260px;
+  flex: 1;
+  min-height: 200px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -564,15 +704,25 @@ input[type='number'] {
   }
 }
 @media (max-width: 760px) {
+  .app-shell {
+    height: auto;
+    min-height: 100vh;
+  }
   .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
   .setup {
     border-right: 0;
     border-bottom: 1px solid var(--color-rule);
+    overflow-y: visible;
   }
   .monitor {
     min-height: 390px;
+    overflow-y: visible;
+  }
+  .event-list {
+    flex: none;
+    max-height: 480px;
   }
 }
 @media (max-width: 480px) {
@@ -606,7 +756,9 @@ input[type='number'] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .button {
+  .button,
+  .switch-track,
+  .switch-track::after {
     transition: none;
   }
   .mode-switch button:active,

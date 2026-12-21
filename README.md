@@ -70,12 +70,12 @@ just app
 In the desktop window:
 
 1. Choose **Activity** or **Attendance**.
-2. Press **Refresh** and select the intended connected device. If ADB was not found, enter its path under the advanced controls and refresh again.
+2. Pick the device from the list of connected devices, which also refreshes when the window regains focus. The note under it says what to do if the device is not ready, for example allowing USB debugging. To type a serial instead, choose **Enter a serial manually…**. If ADB was not found, enter its path under **Advanced settings** and press **Refresh**.
 3. Choose a save folder. Activity needs a photo date and starting time; Attendance needs a screen profile and optionally a stop date.
 4. In the Android app, open the first **unsaved** activity photo or the attendance grid.
-5. Press **Start activity run** or **Start attendance run**. Follow progress, retries, saves, errors, and alerts in the monitor. Use **Stop run** to cancel.
+5. Press **Start activity run** or **Start attendance run**; it is enabled once the selected device is ready. Follow progress, retries, saves, errors, and alerts in the monitor. Use **Stop run** to cancel.
 
-**Test alert** checks the chosen Windows toast, sound, popup, or log-only mode without starting a scrape. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Small Wonder Scraper` in your user folder. Settings (device, folders, profile, ADB path, limits, and alert mode) are saved between sessions under your user config folder (`%APPDATA%\Small Wonder Scraper\settings.json`), alongside full per-run logs (`logs\`) and failure diagnostics (`diagnostics\`). Use **Open folder**, **Open log**, and **Open diagnostics** to inspect outputs directly in Explorer.
+**While it runs** holds the settings that shape a run: the Pace slider, the alert method with a **Test** button that checks it without starting a scrape, and a switch with a minutes field for the stall alert. Maximum items, download attempts, the photo to save and the ADB path are under **Advanced settings**. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Small Wonder Scraper` in your user folder. Settings (device, folders, profile, ADB path, limits, and alert mode) are saved between sessions under your user config folder (`%APPDATA%\Small Wonder Scraper\settings.json`), alongside full per-run logs (`logs\`) and failure diagnostics (`diagnostics\`). Use **Open folder**, **Open log**, and **Open diagnostics** to inspect outputs directly in Explorer.
 
 For local development after installing the desktop build dependencies, run `just dev`.
 
