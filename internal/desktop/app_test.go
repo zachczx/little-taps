@@ -330,3 +330,14 @@ func TestAppMissingPhotoQuestionEndsWithRun(t *testing.T) {
 		t.Fatal("the question must be cleared when the run stops")
 	}
 }
+
+func TestAppStocktake(t *testing.T) {
+	app := &App{}
+	if _, err := app.Stocktake("attendance", "  "); err == nil {
+		t.Fatal("an empty folder must be rejected")
+	}
+	stock, err := app.Stocktake("activity", " "+t.TempDir()+" ")
+	if err != nil || stock.Mode != scraper.ActivityMode || len(stock.Activity) != 0 {
+		t.Fatalf("stock = %+v, %v", stock, err)
+	}
+}

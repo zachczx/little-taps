@@ -499,9 +499,10 @@ input.slider:disabled {
 }
 .monitor-heading {
   display: flex;
-  align-items: start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+  margin-bottom: var(--space-6);
 }
 .live-label {
   color: var(--color-success);
@@ -792,4 +793,212 @@ input.slider:disabled {
   .button:active {
     transform: none;
   }
+}
+/* Monitor tabs */
+.view-tabs {
+  display: inline-grid;
+  grid-auto-flow: column;
+  padding: var(--space-1);
+  background: var(--color-inset);
+  border-radius: 10px;
+}
+.view-tabs button {
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  border-radius: 7px;
+  min-height: 34px;
+  padding: 0 var(--space-4);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.view-tabs button:hover {
+  color: var(--color-ink);
+}
+.view-tabs button.selected {
+  color: var(--color-ink);
+  background: var(--color-sheet);
+  box-shadow: 0 2px 7px -5px var(--color-ink);
+}
+.view-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.view-intro {
+  margin: 0 0 var(--space-5);
+  color: var(--color-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.path-text {
+  font-family: var(--font-data);
+  color: var(--color-ink);
+}
+/* Stocktake */
+.stocktake {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.stock-empty,
+.stock-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.stock-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: var(--space-2);
+}
+.stock-summary div {
+  padding: var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-sheet);
+}
+.stock-summary strong {
+  display: block;
+  font-size: 22px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.stock-summary span {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.calendar-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.month-step {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--color-sheet);
+  color: var(--color-ink);
+  font-size: 16px;
+  line-height: 1;
+}
+.month-step:hover {
+  border-color: var(--color-muted);
+}
+.calendar {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 4px;
+  margin: calc(-1 * var(--space-1));
+}
+.calendar th {
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding-bottom: var(--space-1);
+}
+.calendar td {
+  height: 46px;
+  padding: 5px 6px;
+  vertical-align: top;
+  border: 1px solid var(--color-rule);
+  border-radius: 6px;
+  background: var(--color-sheet);
+}
+.calendar td.weekend {
+  background: var(--color-inset);
+}
+.calendar td.pad {
+  border: 0;
+  background: transparent;
+}
+.calendar td.current {
+  border-color: var(--color-action);
+  box-shadow: inset 0 0 0 1px var(--color-action);
+}
+.day-number {
+  display: block;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-muted);
+}
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin-top: 6px;
+}
+.side {
+  display: block;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--color-rule);
+  opacity: 0.55;
+}
+.side.photo {
+  background: var(--color-success);
+  opacity: 1;
+}
+.side.missing {
+  background: var(--color-missing);
+  opacity: 1;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  color: var(--color-muted);
+  font-size: 11px;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.legend .side {
+  width: 16px;
+}
+.activity-days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.activity-days li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+.activity-days li.current time {
+  color: var(--color-action);
+  font-weight: 700;
+}
+.activity-days time {
+  font-family: var(--font-data);
+  font-size: 12px;
+}
+.activity-days .bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--color-inset);
+  overflow: hidden;
+}
+.activity-days .bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-success);
+}
+.activity-days strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

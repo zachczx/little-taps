@@ -434,6 +434,15 @@ func (a *App) confirmExifTool(ctx context.Context, count int) (bool, error) {
 	return answer == "Yes", nil
 }
 
+// Stocktake lists what a save folder already holds, read from filenames.
+func (a *App) Stocktake(mode, folder string) (scraper.Stocktake, error) {
+	folder = strings.TrimSpace(folder)
+	if folder == "" {
+		return scraper.Stocktake{}, errors.New("choose a save folder first")
+	}
+	return scraper.TakeStock(folder, scraper.Mode(mode))
+}
+
 // askMissingPhoto shows a question in the window and waits for
 // AnswerMissingPhoto, or for the run to be stopped.
 func (a *App) askMissingPhoto(ctx context.Context, runID int, photo scraper.MissingPhoto, report func(scraper.Event)) (scraper.MissingPhotoAnswer, error) {
