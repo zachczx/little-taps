@@ -43,6 +43,8 @@ Use unscoped Conventional Commit prefixes such as `feat:`, `fix:`, `refactor:`, 
 
 Give each commit a short body that says what changed and why, in prose or full-sentence bullets.
 
+Do not hard-wrap commit bodies or pull request descriptions at 72 columns, terminal width or any other fixed width. Write each paragraph and each bullet as one line and let the viewer wrap it.
+
 Pull requests open with the problem or context in a few sentences, then list the changes, link the issue when there is one, and give the commands run. Say plainly what was verified and what was not, including whether anything was tried against a live emulator or device, and note known rough edges.
 
 Do not add agent attribution to commit messages or pull request descriptions: no Claude Code session links, `Claude-Session:` trailers, `Co-Authored-By:` agent trailers, or "Generated with Claude Code" lines. The checked-in `.claude/settings.json` turns off Claude Code's own attribution.
