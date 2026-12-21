@@ -558,6 +558,21 @@ func TestActivityFeedStartsFromTheMonthsNewestDay(t *testing.T) {
 	}
 }
 
+func TestActivityFeedClosesAPhotoLeftOpen(t *testing.T) {
+	t.Parallel()
+	// A classic activity run starts from an open photo, so the viewer may
+	// still be open when a feed run starts.
+	feed := newFakeFeed(t, sampleFeed())
+	feed.viewer, feed.post = true, 0
+	events, err := runFakeFeed(t, feed, t.TempDir(), "2026-11", 100)
+	if err != nil {
+		t.Fatalf("feed run: %v\n%v", err, events)
+	}
+	if feed.downloads != 17 || feed.viewer {
+		t.Fatalf("%d downloads, viewer open %v", feed.downloads, feed.viewer)
+	}
+}
+
 func TestActivityFeedToleratesScrollsThatGoTooFar(t *testing.T) {
 	t.Parallel()
 	for _, overshoot := range []int{5, 20} {
