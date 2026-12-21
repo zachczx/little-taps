@@ -346,6 +346,9 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 			run.monitor.StopAlert("Activity feed stopped: " + runErr.Error())
 		}
 	}()
+	if err := run.leaveOpenViewer(ctx); err != nil {
+		return err
+	}
 	adb.emit(Event{Kind: "progress", Message: "Finding the start of " + first.Format("January 2006") + " in the feed"})
 	anchor, err := run.seek(ctx)
 	if err != nil {
@@ -399,6 +402,20 @@ func (r *feedRun) readFeed(ctx context.Context) (feedScreen, error) {
 		return feedScreen{}, errors.New("the Activities feed is not on screen; open Activities in Small Wonder and start again")
 	}
 	return screen, nil
+}
+
+// leaveOpenViewer closes a photo viewer left open when the run starts, as
+// one is for a classic activity run, so the run starts from the feed under it.
+func (r *feedRun) leaveOpenViewer(ctx context.Context) error {
+	screen, err := r.read(ctx)
+	if err != nil {
+		return err
+	}
+	if screen.feed || !screen.viewer || !screen.hasClose {
+		return nil
+	}
+	r.adb.emit(Event{Kind: "progress", Message: "Closing the open photo to start from the Activities feed"})
+	return r.closeViewer(ctx, screen)
 }
 
 // bandDate reads the date drawn in a post's band, taking one screenshot per
