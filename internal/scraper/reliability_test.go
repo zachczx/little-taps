@@ -71,13 +71,13 @@ func TestRunReadRetriesOnlyReads(t *testing.T) {
 	}
 }
 
-func TestRemovePictureDeletesInOneCommand(t *testing.T) {
+func TestRemoveRemoteDeletesInOneCommand(t *testing.T) {
 	var commands []string
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
 		commands = append(commands, strings.Join(args, " "))
 		return []byte("removed\n"), nil
 	}}
-	if err := adb.removePicture(context.Background(), "photo.jpg", 42); err != nil {
+	if err := adb.removeRemote(context.Background(), picturesDir+"/photo.jpg", 42); err != nil {
 		t.Fatal(err)
 	}
 	if len(commands) != 1 || !strings.Contains(commands[0], `[ "$s" -eq 42 ]`) || !strings.Contains(commands[0], "rm -- '"+picturesDir+"/photo.jpg'") {

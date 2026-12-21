@@ -382,7 +382,7 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 		if err != nil {
 			return err
 		}
-		staged, _, err := stagePhoto(ctx, adb, output, name)
+		staged, photo, err := stagePhoto(ctx, adb, output, name)
 		if err != nil {
 			return err
 		}
@@ -390,7 +390,7 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 		if err := validatePhoto(staged); err != nil {
 			return err
 		}
-		final := filepath.Join(output, base+strings.ToLower(filepath.Ext(name)))
+		final := filepath.Join(output, base+photo.ext)
 		if err := finalizePhoto(adb, undated, staged, final, stamp); err != nil {
 			return err
 		}

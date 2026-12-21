@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -11,6 +12,7 @@ import (
 	_ "image/png"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -75,32 +77,125 @@ func attendanceTimestamp(date time.Time, rawClock string) (time.Time, bool, erro
 	return time.Date(date.Year(), date.Month(), date.Day(), hours, minutes, 0, 0, date.Location()), true, nil
 }
 
-func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) (string, int64, error) {
-	ext := filepath.Ext(remoteName)
+// devicePhoto is one photo the app downloaded. The app writes the file the
+// server sent to appDownloadDir, then saves a smaller re-encoded copy to
+// Pictures. The scraper pulls the app-folder copy when it is there, so saved
+// photos keep the server's bytes, and removes both copies after saving.
+type devicePhoto struct {
+	pictures     string // copy in Pictures, whose arrival signals the download
+	picturesSize int64
+	source       string // copy that was pulled: the app-folder copy, or pictures
+	sourceSize   int64
+	ext          string // extension for the saved file, from its contents
+}
+
+// appCopyName gives the app-folder name for a Pictures download: the app
+// keeps the server's <id>.png (a JPEG, despite the name) and saves
+// <id>.png.jpg to Pictures. A name with a single extension has no app copy.
+func appCopyName(picturesName string) string {
+	stem := strings.TrimSuffix(picturesName, filepath.Ext(picturesName))
+	if filepath.Ext(stem) == "" {
+		return ""
+	}
+	return stem
+}
+
+func stagePhoto(ctx context.Context, adb *adbClient, output, remoteName string) (string, devicePhoto, error) {
+	if err := checkPictureName(remoteName); err != nil {
+		return "", devicePhoto{}, err
+	}
+	ext := strings.ToLower(filepath.Ext(remoteName))
 	if ext == "" || strings.ContainsAny(ext, `/\`) {
-		return "", 0, fmt.Errorf("download has no safe extension: %q", remoteName)
+		return "", devicePhoto{}, fmt.Errorf("download has no safe extension: %q", remoteName)
 	}
 	if err := os.MkdirAll(output, 0o700); err != nil {
-		return "", 0, err
+		return "", devicePhoto{}, err
 	}
-	expectedSize, err := adb.waitStablePictureSize(ctx, remoteName, adb.paced(8*time.Second))
+	photo := devicePhoto{pictures: path.Join(picturesDir, remoteName), ext: ext}
+	size, err := adb.waitStableSize(ctx, photo.pictures, adb.paced(8*time.Second))
 	if err != nil {
-		return "", 0, err
+		return "", devicePhoto{}, err
 	}
-	file, err := os.CreateTemp(output, ".download-*.part"+ext)
+	photo.picturesSize, photo.source, photo.sourceSize = size, photo.pictures, size
+	if original := appCopyName(remoteName); original != "" {
+		remote := path.Join(appDownloadDir, original)
+		_, exists, err := adb.remoteSize(ctx, remote)
+		if err != nil {
+			return "", devicePhoto{}, err
+		}
+		if exists {
+			size, err := adb.waitStableSize(ctx, remote, adb.paced(8*time.Second))
+			if err != nil {
+				return "", devicePhoto{}, err
+			}
+			photo.source, photo.sourceSize = remote, size
+		}
+	}
+	if photo.source == photo.pictures && !adb.warnedNoAppCopy {
+		adb.warnedNoAppCopy = true
+		adb.emit(Event{Kind: "warning", Message: "The app's own copy of the photo was not found; saving the smaller re-encoded copy from Pictures"})
+	}
+
+	file, err := os.CreateTemp(output, ".download-*.part")
 	if err != nil {
-		return "", 0, err
+		return "", devicePhoto{}, err
 	}
-	staged := file.Name()
+	pulled := file.Name()
 	if err := file.Close(); err != nil {
-		os.Remove(staged)
-		return "", 0, err
+		os.Remove(pulled)
+		return "", devicePhoto{}, err
 	}
-	if err := adb.pull(ctx, remoteName, staged, expectedSize); err != nil {
-		os.Remove(staged)
-		return "", 0, err
+	if err := adb.pull(ctx, photo.source, pulled, photo.sourceSize); err != nil {
+		os.Remove(pulled)
+		return "", devicePhoto{}, err
 	}
-	return staged, expectedSize, nil
+	if photo.ext, err = imageExt(pulled, ext); err != nil {
+		os.Remove(pulled)
+		return "", devicePhoto{}, err
+	}
+	// The staged name carries the real extension, which validatePhoto reads.
+	staged := pulled + photo.ext
+	if err := os.Rename(pulled, staged); err != nil {
+		os.Remove(pulled)
+		return "", devicePhoto{}, err
+	}
+	return staged, photo, nil
+}
+
+// imageExt names a file's format from its first bytes, since the app's own
+// copies end in .png but hold JPEG data. Unknown formats keep fallback.
+func imageExt(file, fallback string) (string, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	head := make([]byte, 8)
+	n, err := io.ReadFull(f, head)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return "", err
+	}
+	head = head[:n]
+	switch {
+	case bytes.HasPrefix(head, []byte{0xFF, 0xD8, 0xFF}):
+		return ".jpg", nil
+	case bytes.HasPrefix(head, []byte("\x89PNG\r\n\x1a\n")):
+		return ".png", nil
+	case bytes.HasPrefix(head, []byte("GIF8")):
+		return ".gif", nil
+	}
+	return fallback, nil
+}
+
+// removeDownload deletes a staged photo's device copies, each only if it
+// still has the size recorded when it was staged.
+func (a *adbClient) removeDownload(ctx context.Context, photo devicePhoto) error {
+	var errs []error
+	if photo.source != photo.pictures {
+		errs = append(errs, a.removeRemote(ctx, photo.source, photo.sourceSize))
+	}
+	errs = append(errs, a.removeRemote(ctx, photo.pictures, photo.picturesSize))
+	return errors.Join(errs...)
 }
 
 // undatedPhoto is a saved photo that is not a JPEG, so only its file times

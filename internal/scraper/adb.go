@@ -14,6 +14,10 @@ import (
 )
 
 const picturesDir = "/storage/emulated/0/Pictures"
+
+// appDownloadDir is where the app writes each photo as the server sent it,
+// before saving a re-encoded copy named <name>.jpg to picturesDir.
+const appDownloadDir = "/storage/emulated/0/Android/data/" + appPackageName + "/files/busybees/download"
 const uiDumpPath = "/data/local/tmp/small-app-scraper-ui.xml"
 
 // readAttempts bounds retries of ADB commands that only read device state.
@@ -29,6 +33,8 @@ type adbClient struct {
 	pace   float64
 	runFn  func(context.Context, ...string) ([]byte, error)
 	report func(Event)
+	// warnedNoAppCopy keeps the fallback-to-Pictures warning to one per run.
+	warnedNoAppCopy bool
 }
 
 func (a *adbClient) emit(event Event) {
@@ -174,8 +180,8 @@ func (a *adbClient) waitNewPicture(ctx context.Context, before []string, wait ti
 		}
 		for _, name := range files {
 			if !known[name] {
-				if path.Base(name) != name || strings.ContainsAny(name, "\r\n") {
-					return "", fmt.Errorf("unsafe downloaded filename %q", name)
+				if err := checkPictureName(name); err != nil {
+					return "", err
 				}
 				return name, nil
 			}
@@ -224,27 +230,47 @@ func (a *adbClient) downloadPicture(ctx context.Context, button coordinate, atte
 	return "", fmt.Errorf("no new device photo after %d download attempts", attempts)
 }
 
-func (a *adbClient) pictureSize(ctx context.Context, name string) (int64, error) {
-	if path.Base(name) != name {
-		return 0, fmt.Errorf("unsafe downloaded filename %q", name)
+// checkPictureName rejects a device filename that could name another folder.
+func checkPictureName(name string) error {
+	if path.Base(name) != name || name == "." || name == ".." || strings.ContainsAny(name, "\r\n") {
+		return fmt.Errorf("unsafe downloaded filename %q", name)
 	}
-	remote := path.Join(picturesDir, name)
-	output, err := a.shellRead(ctx, "wc -c < "+shellQuote(remote))
-	if err != nil {
-		return 0, err
-	}
-	size, err := strconv.ParseInt(strings.TrimSpace(string(output)), 10, 64)
-	if err != nil || size < 0 {
-		return 0, fmt.Errorf("invalid device file size for %q: %q", name, strings.TrimSpace(string(output)))
-	}
-	return size, nil
+	return nil
 }
 
-func (a *adbClient) waitStablePictureSize(ctx context.Context, name string, wait time.Duration) (int64, error) {
+// remoteSize reports the size of a device file, and whether it exists, in one
+// read so a missing file is not retried as a failed command.
+func (a *adbClient) remoteSize(ctx context.Context, remote string) (int64, bool, error) {
+	quoted := shellQuote(remote)
+	output, err := a.shellRead(ctx, "if [ -f "+quoted+" ]; then wc -c < "+quoted+"; else echo missing; fi")
+	if err != nil {
+		return 0, false, err
+	}
+	result := strings.TrimSpace(string(output))
+	if result == "missing" {
+		return 0, false, nil
+	}
+	size, err := strconv.ParseInt(result, 10, 64)
+	if err != nil || size < 0 {
+		return 0, false, fmt.Errorf("invalid device file size for %q: %q", remote, result)
+	}
+	return size, true, nil
+}
+
+// existingSize is remoteSize for a file that must exist.
+func (a *adbClient) existingSize(ctx context.Context, remote string) (int64, error) {
+	size, exists, err := a.remoteSize(ctx, remote)
+	if err == nil && !exists {
+		err = fmt.Errorf("device photo %q is missing", remote)
+	}
+	return size, err
+}
+
+func (a *adbClient) waitStableSize(ctx context.Context, remote string, wait time.Duration) (int64, error) {
 	deadline := time.Now().Add(wait)
 	var previous int64
 	for {
-		size, err := a.pictureSize(ctx, name)
+		size, err := a.existingSize(ctx, remote)
 		if err != nil {
 			return 0, err
 		}
@@ -253,7 +279,7 @@ func (a *adbClient) waitStablePictureSize(ctx context.Context, name string, wait
 		}
 		previous = size
 		if !time.Now().Before(deadline) {
-			return 0, fmt.Errorf("device photo %q did not settle within %s", name, wait)
+			return 0, fmt.Errorf("device photo %q did not settle within %s", remote, wait)
 		}
 		if err := sleep(ctx, 500*time.Millisecond); err != nil {
 			return 0, err
@@ -261,8 +287,7 @@ func (a *adbClient) waitStablePictureSize(ctx context.Context, name string, wait
 	}
 }
 
-func (a *adbClient) pull(ctx context.Context, name, local string, expectedSize int64) error {
-	remote := path.Join(picturesDir, name)
+func (a *adbClient) pull(ctx context.Context, remote, local string, expectedSize int64) error {
 	if _, err := a.run(ctx, "pull", remote, local); err != nil {
 		return err
 	}
@@ -271,27 +296,24 @@ func (a *adbClient) pull(ctx context.Context, name, local string, expectedSize i
 		return fmt.Errorf("check pulled photo: %w", err)
 	}
 	if info.Size() != expectedSize {
-		return fmt.Errorf("pulled photo %q has %d bytes; device had %d bytes", name, info.Size(), expectedSize)
+		return fmt.Errorf("pulled photo %q has %d bytes; device had %d bytes", remote, info.Size(), expectedSize)
 	}
-	deviceSize, err := a.pictureSize(ctx, name)
+	deviceSize, err := a.existingSize(ctx, remote)
 	if err != nil {
 		return err
 	}
 	if deviceSize != expectedSize {
-		return fmt.Errorf("device photo %q changed during pull (%d to %d bytes)", name, expectedSize, deviceSize)
+		return fmt.Errorf("device photo %q changed during pull (%d to %d bytes)", remote, expectedSize, deviceSize)
 	}
 	return nil
 }
 
-// removePicture deletes a device download only if it still has the size that
-// was verified locally. The size check and delete run in one device shell call
-// so the file cannot change between them.
-func (a *adbClient) removePicture(ctx context.Context, name string, expectedSize int64) error {
-	if path.Base(name) != name {
-		return fmt.Errorf("unsafe downloaded filename %q", name)
-	}
-	remote := shellQuote(path.Join(picturesDir, name))
-	command := fmt.Sprintf(`s=$(wc -c < %s) || exit 1; if [ "$s" -eq %d ]; then rm -- %s && echo removed; else echo "size:$s"; fi`, remote, expectedSize, remote)
+// removeRemote deletes a device download only if it still has the size that
+// was recorded when it was staged. The size check and delete run in one device
+// shell call so the file cannot change between them.
+func (a *adbClient) removeRemote(ctx context.Context, remote string, expectedSize int64) error {
+	quoted := shellQuote(remote)
+	command := fmt.Sprintf(`s=$(wc -c < %s) || exit 1; if [ "$s" -eq %d ]; then rm -- %s && echo removed; else echo "size:$s"; fi`, quoted, expectedSize, quoted)
 	output, err := a.shell(ctx, command)
 	if err != nil {
 		return err
@@ -301,9 +323,9 @@ func (a *adbClient) removePicture(ctx context.Context, name string, expectedSize
 		return nil
 	}
 	if size, found := strings.CutPrefix(result, "size:"); found {
-		return fmt.Errorf("device photo %q changed before cleanup (%d to %s bytes)", name, expectedSize, strings.TrimSpace(size))
+		return fmt.Errorf("device photo %q changed before cleanup (%d to %s bytes)", remote, expectedSize, strings.TrimSpace(size))
 	}
-	return fmt.Errorf("unexpected cleanup result for %q: %q", name, result)
+	return fmt.Errorf("unexpected cleanup result for %q: %q", remote, result)
 }
 
 // adb shell executes through Android's shell. Quote remote paths separately from
