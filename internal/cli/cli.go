@@ -176,6 +176,7 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 		fs.IntVar(&options.MaxItems, "max-pages", options.MaxItems, "maximum attendance dates to visit (1-10000)")
 		fs.StringVar(&options.Until, "until", options.Until, "stop after this date (YYYY-MM-DD)")
 		fs.BoolVar(&options.SkipWeekends, "skip-weekends", options.SkipWeekends, "go from Monday straight to Friday without opening Saturday and Sunday")
+		fs.BoolVar(&options.Continue, "continue", options.Continue, "go back to the earliest date already saved and carry on from there")
 		fs.BoolVar(&options.SkipHolidays, "skip-holidays", options.SkipHolidays, "go past Singapore public holidays without opening them")
 	}
 	if err := fs.Parse(args[1:]); err != nil {
@@ -384,7 +385,7 @@ func printOrganized(w io.Writer, result scraper.Organized) {
 func usage() {
 	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|stocktake|organize|doctor|retime|alert-test] [flags]")
 	fmt.Fprintln(os.Stderr, "  CLI build; open small-wonder-scraper.exe for the desktop app")
-	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false] [--skip-holidays=false] [--month-folders]")
+	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false] [--skip-holidays=false] [--continue] [--month-folders]")
 	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--start HH:MM:SS] [--max-photos N] [--month-folders] [--yes] YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  stocktake [--mode attendance|activity] FOLDER")
 	fmt.Fprintln(os.Stderr, "  organize FOLDER")

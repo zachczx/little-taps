@@ -102,11 +102,11 @@ func TestCLIAndAppPrepareSameScrape(t *testing.T) {
 		},
 		{
 			name: "attendance in month folders",
-			args: []string{"attendance", "--output", "2026", "--month-folders"},
+			args: []string{"attendance", "--output", "2026", "--month-folders", "--continue"},
 			request: scrapeRequest{
 				Mode: "attendance", Serial: "emulator-5554", Output: "2026", StartTime: "11:00:00",
 				Profile: "emulator", MaxItems: 100, DownloadAttempts: 3, StallMinutes: 1, Alert: "toast",
-				MonthFolders: true,
+				MonthFolders: true, Continue: true,
 			},
 		},
 	} {
@@ -255,6 +255,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.IncludeWeekends = true
 	custom.MonthFolders = true
 	custom.IncludeHolidays = true
+	custom.Continue = true
 	if err := app.SaveSettings(custom); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
 		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 ||
-		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays {
+		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
 	}
 }

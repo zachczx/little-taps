@@ -646,3 +646,79 @@ func TestAttendanceWarnsWithoutHolidayList(t *testing.T) {
 		t.Fatalf("events = %s", events)
 	}
 }
+
+func TestAttendanceContinuesFromEarliestSaved(t *testing.T) {
+	// Today is Mon 21 Dec 2026 and the earliest saved date is Mon 30 Nov:
+	// 21 taps in batches of 15 and 6, then the run reads from 30 Nov.
+	target := mustDate("2026-11-30")
+	taps, events := runSkipping(t, time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local), attendanceHooks{continueFrom: target})
+	if taps != 22 {
+		t.Fatalf("taps = %d, want 21 to reach 30 Nov and one more for the next page", taps)
+	}
+	for _, want := range []string{"moving back from 2026-12-21", "Reached 2026-11-30 after 21 Previous taps", "Attendance 2026-11-30", "Attendance 2026-11-29"} {
+		if !strings.Contains(events, want) {
+			t.Fatalf("events lack %q:\n%s", want, events)
+		}
+	}
+	if strings.Contains(events, "Attendance 2026-12-") {
+		t.Fatalf("dates after the earliest saved were read:\n%s", events)
+	}
+}
+
+func TestJumpBackToRecoversMissedTaps(t *testing.T) {
+	start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
+	taps, moved, dumps := 0, 0, 0
+	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch {
+		case cmd == "shell "+uiDumpCommand():
+			dumps++
+			date := start.AddDate(0, 0, -moved).Format("2 Jan 2006")
+			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="` + date + `"/></hierarchy>`), nil
+		case strings.HasPrefix(cmd, "shell input tap "):
+			// The app misses every fourth tap.
+			if taps++; taps%4 != 0 {
+				moved++
+			}
+			return nil, nil
+		}
+		t.Fatalf("unexpected ADB command: %s", cmd)
+		return nil, nil
+	}}
+	var events []string
+	adb.report = func(event Event) { events = append(events, event.Message) }
+	profile, err := attendanceProfile("emulator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := jumpBackTo(context.Background(), adb, profile, mustDate("2026-11-30"), func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if details.date != "30 Nov 2026" || moved != 21 {
+		t.Fatalf("landed on %q after moving %d days", details.date, moved)
+	}
+	if dumps > 6 {
+		t.Fatalf("read the screen %d times; batches should keep reads few", dumps)
+	}
+	if !strings.Contains(strings.Join(events, "\n"), "Reached 2026-11-30") {
+		t.Fatalf("events = %v", events)
+	}
+}
+
+func TestEarliestSaved(t *testing.T) {
+	if _, found, err := earliestSaved(filepath.Join(t.TempDir(), "missing")); err != nil || found {
+		t.Fatalf("missing folder: %v, %v", found, err)
+	}
+	folder := t.TempDir()
+	writeTree(t, folder, map[string]string{
+		"12/2026-12-01_0830_sign-in.jpg":          "",
+		"11/2026-11-27_0831_sign-in.no-photo.txt": "",
+		"2026-11-30_0830_sign-in.jpg":             "",
+		"notes.txt":                               "",
+	})
+	date, found, err := earliestSaved(folder)
+	if err != nil || !found || date.Format("2006-01-02") != "2026-11-27" {
+		t.Fatalf("earliest = %v, %v, %v", date, found, err)
+	}
+}

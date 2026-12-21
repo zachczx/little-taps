@@ -244,6 +244,9 @@ type attendanceHooks struct {
 	confirmMissing func(context.Context, MissingPhoto) (MissingPhotoAnswer, error)
 	// notify gets the user's attention before confirmMissing waits.
 	notify *alert.Notifier
+	// continueFrom, when set, moves the app back to this date before
+	// reading any, so a run carries on from the earliest date saved.
+	continueFrom time.Time
 }
 
 func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, layout saveLayout, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration, hooks attendanceHooks) (runErr error) {
@@ -265,6 +268,12 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 	}
 	var previousDate string
 	var next *gridDetails
+	if !hooks.continueFrom.IsZero() {
+		var err error
+		if next, err = jumpBackTo(ctx, adb, coords, hooks.continueFrom, monitor.Progress); err != nil {
+			return err
+		}
+	}
 	warnedYears := map[int]bool{}
 	for page := 0; page < maxPages; page++ {
 		var details gridDetails
@@ -375,6 +384,68 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		next = &nextDetails
 	}
 	return nil
+}
+
+// jumpBatch is how many Previous taps are made between screen reads when
+// moving back to a date, so a missed tap costs one read to notice.
+const jumpBatch = 15
+
+// jumpBackTo taps Previous until the grid shows target, reading the screen
+// only after each batch of taps instead of at every date. It returns the
+// screen it ends on. Landing before target means taps were doubled: the
+// dates in between are reported, since the run goes on from where it is.
+func jumpBackTo(ctx context.Context, adb *adbClient, coords attendanceCoordinates, target time.Time, progress func()) (*gridDetails, error) {
+	details, err := readGrid(ctx, adb)
+	if err != nil {
+		return nil, err
+	}
+	if !details.visible {
+		return nil, errors.New("attendance grid disappeared")
+	}
+	date, err := parseAttendanceDate(details.date)
+	if err != nil {
+		return nil, err
+	}
+	targetKey := target.Format("2006-01-02")
+	if !date.After(target) {
+		adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Starting from %s; the earliest date saved is %s", date.Format("2006-01-02"), targetKey), Current: date.Format("2006-01-02")})
+		return &details, nil
+	}
+	adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Continuing from %s, the earliest date saved: moving back from %s", targetKey, date.Format("2006-01-02")), Current: date.Format("2006-01-02")})
+	taps := 0
+	for date.After(target) {
+		remaining := int(date.Sub(target).Round(24*time.Hour) / (24 * time.Hour))
+		batch := min(remaining, jumpBatch)
+		previous := coords.previous
+		if details.hasPrevious {
+			previous = details.previous
+		}
+		for tap := 0; tap < batch; tap++ {
+			if tap > 0 {
+				if err := adb.settle(ctx, time.Second); err != nil {
+					return nil, err
+				}
+			}
+			if err := adb.tap(ctx, previous); err != nil {
+				return nil, err
+			}
+		}
+		taps += batch
+		if details, err = waitForNextDate(ctx, adb, date.Format("2006-01-02")); err != nil {
+			return nil, err
+		}
+		if date, err = parseAttendanceDate(details.date); err != nil {
+			return nil, err
+		}
+		progress()
+	}
+	dateKey := date.Format("2006-01-02")
+	if date.Before(target) {
+		adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Went past %s to %s; the dates between were not read and are missing from the save folder", targetKey, dateKey), Current: dateKey})
+	} else {
+		adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Reached %s after %d Previous taps", dateKey, taps), Current: dateKey})
+	}
+	return &details, nil
 }
 
 // waitForNextDate polls until the grid shows a date other than previous and

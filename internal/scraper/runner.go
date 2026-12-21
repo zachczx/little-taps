@@ -64,6 +64,9 @@ type Options struct {
 	// SkipHolidays moves an attendance run past Singapore public holidays
 	// without reading them.
 	SkipHolidays bool
+	// Continue moves an attendance run back to the earliest date already
+	// saved before reading any, instead of reading from the app's date.
+	Continue bool
 	// MonthFolders saves each photo in a subfolder of Output named for its
 	// month, 01 to 12. Output is then usually a year folder.
 	MonthFolders bool
@@ -252,9 +255,20 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 		return runActivity(ctx, adb, undated, plan.layout(), plan.start, plan.options.MaxItems,
 			plan.options.DownloadAttempts, notify, plan.options.StallAfter, interaction.ConfirmActivity)
 	case AttendanceMode:
+		hooks := attendanceHooks{skipWeekends: plan.options.SkipWeekends, skipHolidays: plan.options.SkipHolidays, confirmMissing: interaction.ConfirmMissingPhoto, notify: notify}
+		if plan.options.Continue {
+			earliest, found, err := earliestSaved(plan.options.Output)
+			if err != nil {
+				return err
+			}
+			if found {
+				hooks.continueFrom = earliest
+			} else {
+				report(Event{Kind: "progress", Message: "Nothing saved yet, so starting from the app's date"})
+			}
+		}
 		return runAttendance(ctx, adb, undated, plan.profile, plan.layout(), plan.options.MaxItems,
-			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter,
-			attendanceHooks{skipWeekends: plan.options.SkipWeekends, skipHolidays: plan.options.SkipHolidays, confirmMissing: interaction.ConfirmMissingPhoto, notify: notify})
+			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter, hooks)
 	default:
 		return fmt.Errorf("unsupported scrape mode %q", plan.options.Mode)
 	}
