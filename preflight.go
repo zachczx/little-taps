@@ -143,7 +143,7 @@ func runPreflight(ctx context.Context, adb *adbClient, mode scrapeMode, profile 
 			return fmt.Errorf("preflight foreground app check after dismissing ANR: %w", err)
 		}
 		if anr {
-			return errors.New("Small Wonder app 'isn't responding' dialog is still blocking the screen; tap Wait or restart the app")
+			return fmt.Errorf("%w is still blocking the screen; tap Wait or restart the app", errANRDialog)
 		}
 	}
 	if pkg != appPackageName {
@@ -166,7 +166,7 @@ func dismissANRIfPresent(ctx context.Context, adb *adbClient) error {
 			return nil
 		}
 		if !details.hasANRWait {
-			return errors.New("Small Wonder app 'isn't responding' dialog is blocking the screen (no Wait button bounds found); check the emulator")
+			return fmt.Errorf("%w is blocking the screen (no Wait button bounds found); check the emulator", errANRDialog)
 		}
 		adb.emit(runEvent{Kind: "warning", Message: "Android showed 'isn't responding' dialog; tapping Wait"})
 		if err := adb.tap(ctx, details.anrWait); err != nil {
@@ -179,7 +179,7 @@ func dismissANRIfPresent(ctx context.Context, adb *adbClient) error {
 	data, err := adb.dumpUI(ctx)
 	if err == nil {
 		if details, parseErr := parseGrid(data); parseErr == nil && details.anrVisible {
-			return errors.New("Small Wonder app 'isn't responding' dialog persisted after tapping Wait; check the emulator")
+			return fmt.Errorf("%w persisted after tapping Wait; check the emulator", errANRDialog)
 		}
 	}
 	return nil

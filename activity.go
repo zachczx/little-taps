@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,7 +21,15 @@ var activityCoordinates = struct {
 	swipeTo:   coordinate{300, 1600},
 }
 
-func runActivity(ctx context.Context, adb *adbClient, output string, start time.Time, maxPhotos, downloadAttempts int, notify *notifier, stallAfter time.Duration, confirmStart func(context.Context, int) error) (runErr error) {
+// activityPhoto is the last saved photo, kept in memory so each new download is
+// compared without decoding the saved file again.
+type activityPhoto struct {
+	digest    [sha256.Size]byte
+	hasDigest bool // false for a photo saved by an earlier run, whose bytes ExifTool changed
+	img       image.Image
+}
+
+func runActivity(ctx context.Context, adb *adbClient, meta *exifTool, output string, start time.Time, maxPhotos, downloadAttempts int, notify *notifier, stallAfter time.Duration, confirmStart func(context.Context, int) error) (runErr error) {
 	if err := os.MkdirAll(output, 0o700); err != nil {
 		return err
 	}
@@ -38,6 +48,14 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 	}
 	if err := runPreflight(ctx, adb, activityMode, attendanceCoordinates{}); err != nil {
 		return err
+	}
+	var last *activityPhoto
+	if lastSaved != "" {
+		img, err := decodeImage(lastSaved)
+		if err != nil {
+			return err
+		}
+		last = &activityPhoto{img: img}
 	}
 	adb.emit(runEvent{Kind: "progress", Message: fmt.Sprintf("Starting at photo %d", saved+1), Current: start.Format("2006-01-02"), Saved: saved})
 	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
@@ -61,15 +79,21 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		if err != nil {
 			return err
 		}
-		duplicate := false
-		if lastSaved != "" {
-			duplicate, err = samePixels(lastSaved, staged)
-		} else {
-			_, err = decodeImage(staged)
-		}
+		// Identical bytes are a duplicate without decoding; otherwise compare pixels,
+		// since the app may re-encode the same photo.
+		digest, err := fileDigest(staged)
 		if err != nil {
 			os.Remove(staged)
 			return err
+		}
+		duplicate := last != nil && last.hasDigest && last.digest == digest
+		var img image.Image
+		if !duplicate {
+			if img, err = decodeImage(staged); err != nil {
+				os.Remove(staged)
+				return err
+			}
+			duplicate = last != nil && equalImages(last.img, img)
 		}
 		if duplicate {
 			os.Remove(staged)
@@ -95,14 +119,14 @@ func runActivity(ctx context.Context, adb *adbClient, output string, start time.
 		ext := strings.ToLower(filepath.Ext(name))
 		filename := fmt.Sprintf("%s_%s_%03d%s", start.Format("2006-01-02"), stamp.Format("150405"), saved, ext)
 		final := filepath.Join(output, filename)
-		if err := finalizePhoto(ctx, staged, final, stamp); err != nil {
+		if err := finalizePhoto(ctx, meta, staged, final, stamp); err != nil {
 			os.Remove(staged)
 			return err
 		}
 		if err := adb.removePicture(ctx, name, pulledSize); err != nil {
 			adb.emit(runEvent{Kind: "warning", Message: "Saved photo, but could not remove device download: " + err.Error(), File: final})
 		}
-		lastSaved = final
+		last = &activityPhoto{digest: digest, hasDigest: true, img: img}
 		saved++
 		duplicates = 0
 		monitor.Progress()

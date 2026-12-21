@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -81,6 +83,21 @@ func writePNG(t *testing.T, file string, fill color.Color) {
 	if err := output.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func encodeJPEG(t *testing.T, fill color.Color) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			img.Set(x, y, fill)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 func TestRetimeTarget(t *testing.T) {
@@ -200,10 +217,10 @@ func TestStagePhotoRejectsChangedDeviceFile(t *testing.T) {
 
 func TestRemovePictureRejectsChangedDeviceFile(t *testing.T) {
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		if args[0] != "shell" || !strings.HasPrefix(args[1], "wc -c < ") {
+		if args[0] != "shell" || !strings.HasPrefix(args[1], "s=$(wc -c < ") || !strings.Contains(args[1], `[ "$s" -eq 4 ]`) {
 			t.Fatalf("cleanup attempted unexpected command: %v", args)
 		}
-		return []byte("5\n"), nil
+		return []byte("size:5\n"), nil
 	}}
 	if err := adb.removePicture(context.Background(), "photo.jpg", 4); err == nil || !strings.Contains(err.Error(), "changed before cleanup") {
 		t.Fatalf("expected cleanup guard, got %v", err)
@@ -400,9 +417,7 @@ func TestReadGridDismissesANRDialog(t *testing.T) {
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
 		cmd := strings.Join(args, " ")
 		switch {
-		case cmd == "shell rm -f '"+uiDumpPath+"'", cmd == "shell uiautomator dump '"+uiDumpPath+"'":
-			return nil, nil
-		case cmd == "exec-out cat "+uiDumpPath:
+		case cmd == "shell "+uiDumpCommand():
 			dumps++
 			if dumps == 1 {
 				return []byte(`<hierarchy><node resource-id="android:id/aerr_close" bounds="[82,1469][1262,1613]"/><node resource-id="android:id/aerr_wait" bounds="[82,1613][1262,1757]"/></hierarchy>`), nil
@@ -471,6 +486,7 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 		`<node resource-id="` + prevDateID + `" bounds="[45,392][135,482]"/>` +
 		`</hierarchy>`
 
+	photoBytes := encodeJPEG(t, color.RGBA{G: 200, A: 255})
 	listed := 0
 	var taps []string
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
@@ -480,9 +496,7 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 			return []byte("Physical size: 1344x2992\n"), nil
 		case cmd == "shell dumpsys window":
 			return []byte("  mCurrentFocus=Window{123 u0 " + appPackageName + "/.MainActivity}\n"), nil
-		case cmd == "shell rm -f '"+uiDumpPath+"'", cmd == "shell uiautomator dump '"+uiDumpPath+"'":
-			return nil, nil
-		case cmd == "exec-out cat "+uiDumpPath:
+		case cmd == "shell "+uiDumpCommand():
 			return []byte(gridXML), nil
 		case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
 			listed++
@@ -491,9 +505,9 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 			}
 			return nil, nil
 		case strings.HasPrefix(cmd, "shell wc -c < "):
-			return []byte("5\n"), nil
+			return []byte(fmt.Sprintf("%d\n", len(photoBytes))), nil
 		case args[0] == "pull":
-			if err := os.WriteFile(args[2], []byte("photo"), 0o600); err != nil {
+			if err := os.WriteFile(args[2], photoBytes, 0o600); err != nil {
 				return nil, err
 			}
 			return nil, nil
@@ -506,7 +520,7 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 		}
 	}}
 	notify, _ := newNotifier("off")
-	if err := runAttendance(context.Background(), adb, plan.profile, output, plan.options.MaxItems, 2, plan.until, notify, 0); err != nil {
+	if err := runAttendance(context.Background(), adb, nil, plan.profile, output, plan.options.MaxItems, 2, plan.until, notify, 0); err != nil {
 		t.Fatalf("attendance run failed: %v", err)
 	}
 	savedFile := filepath.Join(output, "2025-12-19_0845_left.jpg")

@@ -26,7 +26,11 @@
   let message = $state('');
   let current = $state('');
   let saved = $state(0);
-  let events = $state([]);
+  // Newest first, capped so long runs stay responsive; the log file keeps every event.
+  const maxShownEvents = 300;
+  let events = $state.raw([]);
+  let totalEvents = $state(0);
+  let nextEventId = 0;
   let logFile = $state('');
   let diagnosticsDir = $state('');
   let testingAlert = $state(false);
@@ -166,8 +170,13 @@
   }
 
   function handleEvent(event) {
-    const item = { ...event, time: new Date().toLocaleTimeString([], { hour12: false }) };
-    events = [...events, item];
+    const item = {
+      ...event,
+      id: nextEventId++,
+      time: new Date().toLocaleTimeString([], { hour12: false })
+    };
+    events = [item, ...events.slice(0, maxShownEvents - 1)];
+    totalEvents += 1;
     if (event.current) current = event.current;
     if (event.logFile) logFile = event.logFile;
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
@@ -192,6 +201,7 @@
     current = '';
     saved = 0;
     events = [];
+    totalEvents = 0;
     logFile = '';
     diagnosticsDir = '';
     status = 'starting';
@@ -527,7 +537,13 @@
       <div class="event-heading">
         <h3>Run log</h3>
         <div class="event-tools">
-          <span>{events.length ? `${events.length} events` : 'Waiting for a run'}</span>
+          <span
+            >{totalEvents
+              ? totalEvents > events.length
+                ? `${totalEvents} events, latest ${events.length} shown`
+                : `${totalEvents} events`
+              : 'Waiting for a run'}</span
+          >
           {#if output.trim()}
             <button class="link-button" type="button" onclick={() => openPath(output)}
               >Open folder</button
@@ -547,7 +563,7 @@
       </div>
       {#if events.length}
         <ol class="event-list" aria-live="polite" aria-relevant="additions">
-          {#each [...events].reverse() as event}
+          {#each events as event (event.id)}
             <li class:alert-event={event.kind === 'alert' || event.kind === 'error'}>
               <time>{event.time}</time>
               <div>
