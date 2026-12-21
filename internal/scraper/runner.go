@@ -219,6 +219,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	}()
 	adb = newADB(plan.options.Serial, executable)
 	adb.report = report
+	adb.trace = recorder.Trace
 	adb.pace = plan.options.Pace
 	adb.photoSource = plan.options.PhotoSource
 	if err := adb.checkDevice(ctx); err != nil {

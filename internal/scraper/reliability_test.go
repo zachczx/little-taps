@@ -239,3 +239,43 @@ func TestEnsureGridStopsOnANRSentinel(t *testing.T) {
 		t.Fatalf("expected ANR sentinel error, got %v", err)
 	}
 }
+
+func TestRunLogRecordsMillisecondsAndTiming(t *testing.T) {
+	t.Setenv(AppDataDirEnv, t.TempDir())
+	recorder, err := newRunRecorder(AttendanceMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Record(Event{Kind: "saved", Message: "Saved sign-in attendance photo"})
+	recorder.Trace("ui dump: 2100 ms")
+	recorder.Close()
+	data, err := os.ReadFile(recorder.LogPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want 3 log lines, got %q", lines)
+	}
+	for _, line := range lines {
+		if _, err := time.ParseInLocation(logTimeFormat, line[:len(logTimeFormat)], time.Local); err != nil {
+			t.Fatalf("line %q does not start with a millisecond time: %v", line, err)
+		}
+	}
+	if !strings.HasSuffix(lines[2], "[timing] ui dump: 2100 ms") {
+		t.Fatalf("timing line = %q", lines[2])
+	}
+}
+
+func TestTraceCommandShortensLongCommands(t *testing.T) {
+	if got := traceCommand([]string{"shell", uiDumpCommand()}); got != "ui dump" {
+		t.Fatalf("UI dump = %q", got)
+	}
+	if got := traceCommand([]string{"shell", "input tap 10 20"}); got != "shell input tap 10 20" {
+		t.Fatalf("short command = %q", got)
+	}
+	long := traceCommand([]string{"pull", strings.Repeat("é", 100)})
+	if n := len([]rune(long)); n != 81 || !strings.HasSuffix(long, "…") {
+		t.Fatalf("long command has %d runes: %q", n, long)
+	}
+}

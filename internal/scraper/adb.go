@@ -33,6 +33,8 @@ type adbClient struct {
 	pace   float64
 	runFn  func(context.Context, ...string) ([]byte, error)
 	report func(Event)
+	// trace records how long each ADB call took, in the run log only.
+	trace func(string)
 	// photoSource picks which device copy of a photo is saved.
 	photoSource PhotoSource
 	// warnedNoAppCopy keeps the fallback-to-Pictures warning to one per run.
@@ -59,6 +61,10 @@ func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
 	if a.runFn != nil {
 		return a.runFn(ctx, args...)
 	}
+	if a.trace != nil {
+		started := time.Now()
+		defer func() { a.trace(fmt.Sprintf("%s: %d ms", traceCommand(args), time.Since(started).Milliseconds())) }()
+	}
 	callCtx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	fullArgs := append([]string{"-s", a.serial}, args...)
@@ -72,6 +78,20 @@ func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("adb %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
 	}
 	return output, nil
+}
+
+// traceCommand shortens an ADB command for the timing log; the UI dump
+// command is a long shell script, so it gets a short name.
+func traceCommand(args []string) string {
+	command := strings.Join(args, " ")
+	if strings.Contains(command, "uiautomator dump") {
+		return "ui dump"
+	}
+	const limit = 80
+	if runes := []rune(command); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return command
 }
 
 // runRead retries commands that only read device state, so a brief ADB or

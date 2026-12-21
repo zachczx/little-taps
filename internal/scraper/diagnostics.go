@@ -32,6 +32,9 @@ type runRecorder struct {
 	lines   []string
 }
 
+// logTimeFormat keeps milliseconds so the gaps between device steps can be measured.
+const logTimeFormat = "2006-01-02 15:04:05.000"
+
 func newRunRecorder(mode Mode) (*runRecorder, error) {
 	recorder := &runRecorder{}
 	root, err := AppDataDir()
@@ -49,7 +52,7 @@ func newRunRecorder(mode Mode) (*runRecorder, error) {
 	}
 	recorder.file = file
 	recorder.logPath = file.Name()
-	recorder.appendLine(fmt.Sprintf("%s [info] Small Wonder Scraper %s run started", time.Now().Format("2006-01-02 15:04:05"), mode))
+	recorder.appendLine(fmt.Sprintf("%s [info] Small Wonder Scraper %s run started", time.Now().Format(logTimeFormat), mode))
 	return recorder, nil
 }
 
@@ -60,7 +63,7 @@ func (r *runRecorder) LogPath() string {
 }
 
 func (r *runRecorder) Record(event Event) {
-	parts := []string{fmt.Sprintf("%s [%s] %s", time.Now().Format("2006-01-02 15:04:05"), event.Kind, event.Message)}
+	parts := []string{fmt.Sprintf("%s [%s] %s", time.Now().Format(logTimeFormat), event.Kind, event.Message)}
 	if event.Current != "" {
 		parts = append(parts, "current="+event.Current)
 	}
@@ -75,12 +78,19 @@ func (r *runRecorder) Record(event Event) {
 	r.mu.Unlock()
 }
 
+// Trace writes a line to the log file only, not to the interfaces.
+func (r *runRecorder) Trace(message string) {
+	r.mu.Lock()
+	r.appendLine(fmt.Sprintf("%s [timing] %s", time.Now().Format(logTimeFormat), message))
+	r.mu.Unlock()
+}
+
 func (r *runRecorder) RecordError(err error) {
 	if err == nil {
 		return
 	}
 	r.mu.Lock()
-	r.appendLine(fmt.Sprintf("%s [error] %s", time.Now().Format("2006-01-02 15:04:05"), err.Error()))
+	r.appendLine(fmt.Sprintf("%s [error] %s", time.Now().Format(logTimeFormat), err.Error()))
 	r.mu.Unlock()
 }
 
@@ -142,10 +152,10 @@ func (r *runRecorder) SaveDiagnostics(adb *adbClient, mode Mode, runErr error) (
 	copy(lines, r.lines)
 	r.mu.Unlock()
 	if runErr != nil {
-		lines = append(lines, fmt.Sprintf("%s [failure] %s", time.Now().Format("2006-01-02 15:04:05"), runErr.Error()))
+		lines = append(lines, fmt.Sprintf("%s [failure] %s", time.Now().Format(logTimeFormat), runErr.Error()))
 	}
 	for _, note := range notes {
-		lines = append(lines, fmt.Sprintf("%s [diagnostics] %s", time.Now().Format("2006-01-02 15:04:05"), note))
+		lines = append(lines, fmt.Sprintf("%s [diagnostics] %s", time.Now().Format(logTimeFormat), note))
 	}
 	if err := os.WriteFile(filepath.Join(diagDir, "run.log"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		return diagDir, err
