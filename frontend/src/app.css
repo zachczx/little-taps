@@ -50,37 +50,110 @@ kbd {
 }
 /* A fixed-height window: each column scrolls on its own and the run log fills the monitor. */
 .app-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
+  --wails-drop-target: drop;
 }
-/* A slim toolbar: the window title already names the app. */
+.app-shell.wails-drop-target-active::after {
+  content: 'Drop folder to set save destination';
+  position: fixed;
+  inset: 10px;
+  z-index: 65;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: var(--space-6);
+  border: 2px dashed var(--color-action);
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--color-action) 10%, transparent);
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+}
+/* Unified command bar matching the native titlebar plane. */
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-4);
-  padding: var(--space-2) var(--space-8);
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 46px;
+  padding: 6px var(--space-5);
   border-bottom: 1px solid var(--color-rule-subtle);
   background: var(--color-rail);
 }
-.topbar-right {
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+}
+.topbar-center {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  font-size: 13px;
+}
+.topbar-center strong {
+  flex: none;
+  font-size: 13px;
+}
+.topbar-meta {
+  flex: none;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+.topbar-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-3);
-  width: 100%;
+  gap: var(--space-2);
+  flex: none;
 }
-.topbar-right .run-state {
-  order: -1;
-  margin-right: auto;
+.rail-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+.rail-toggle:hover {
+  background: var(--color-inset);
+  color: var(--color-ink);
+}
+.rail-toggle.active {
+  background: var(--color-sheet);
+  border-color: var(--color-rule);
+  color: var(--color-ink);
 }
 .settings-trigger {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 34px;
+  height: 32px;
   padding: 0 var(--space-3);
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-control);
@@ -150,72 +223,89 @@ kbd {
   background: currentColor;
   flex: none;
 }
-/* The layout follows the run phase. Idle: setup, the stocktake as the main
-   pane, then a side pane with the inspected date or the last run. During a
-   run, setup folds into a one-line bar with Stop, and the run monitor takes
-   the room setup had. */
+/* Three-zone resizable workspace: collapsible Setup rail on the left, Stocktake
+   canvas in the centre, and the non-destructive Monitor / Day side pane on the right. */
 .workspace {
   display: grid;
   flex: 1;
   min-height: 0;
+  grid-template-columns:
+    clamp(280px, var(--setup-w, 368px), 36vw)
+    7px
+    minmax(300px, 1fr)
+    7px
+    clamp(300px, var(--side-w, 400px), 40vw);
+  grid-template-areas: 'setup split-left stock split-right side';
 }
-.workspace.phase-idle {
-  grid-template-columns: minmax(340px, 400px) minmax(0, 1fr) minmax(340px, 420px);
-  grid-template-areas: 'setup stock side';
+.workspace.setup-collapsed {
+  grid-template-columns:
+    minmax(320px, 1fr)
+    7px
+    clamp(300px, var(--side-w, 400px), 48vw);
+  grid-template-areas: 'stock split-right side';
 }
-.workspace.phase-run {
-  grid-template-columns: minmax(0, 1fr) minmax(380px, 0.85fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  grid-template-areas:
-    'bar bar'
-    'stock side';
+.workspace.is-resizing {
+  user-select: none;
+  cursor: col-resize;
 }
-.run-bar {
-  grid-area: bar;
+.pane-splitter {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-8);
-  border-bottom: 1px solid var(--color-rule-subtle);
+  justify-content: center;
+  padding: 0;
+  border: 0;
   background: var(--color-rail);
-  min-width: 0;
+  cursor: col-resize;
+  touch-action: none;
 }
-.run-bar-text {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  min-width: 0;
-  font-size: 13px;
+.pane-splitter.split-left {
+  grid-area: split-left;
 }
-.run-bar-text strong {
-  flex: none;
-  font-size: 14px;
+.pane-splitter.split-right {
+  grid-area: split-right;
 }
-.run-bar-text span {
-  flex: none;
-  color: var(--color-muted);
+.splitter-line {
+  width: 1px;
+  height: 100%;
+  background: var(--color-rule-subtle);
+  transition:
+    background-color 120ms ease,
+    width 120ms ease;
 }
-.run-bar-text .path-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.pane-splitter:hover .splitter-line,
+.pane-splitter:focus-visible .splitter-line,
+.pane-splitter.dragging .splitter-line {
+  width: 3px;
+  border-radius: 999px;
+  background: var(--color-action);
 }
-.run-bar-stop {
-  flex: none;
+.pane-splitter:focus-visible {
+  outline: none;
 }
 .setup {
   grid-area: setup;
   display: flex;
   flex-direction: column;
-  padding: var(--space-6) var(--space-8) 0;
+  padding: var(--space-5) var(--space-6) 0;
   background: var(--color-rail);
-  border-right: 1px solid var(--color-rule-subtle);
   min-height: 0;
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
+}
+.setup-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.setup-readonly-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-inset);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
 }
 .setup-form {
   display: flex;
@@ -230,7 +320,7 @@ kbd {
 }
 .stock-pane {
   grid-area: stock;
-  padding: var(--space-6) var(--space-8) var(--space-8);
+  padding: var(--space-6) var(--space-6) var(--space-8);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -238,27 +328,84 @@ kbd {
 }
 .side-pane {
   grid-area: side;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-rail);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.side-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-5);
+  border-bottom: 1px solid var(--color-rule-subtle);
+  background: var(--color-rail);
+  flex: none;
+}
+.side-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.side-tab:hover {
+  color: var(--color-ink);
+  background: var(--color-inset);
+}
+.side-tab[aria-pressed='true'] {
+  color: var(--color-ink);
+  background: var(--color-sheet);
+  box-shadow: 0 1px 4px -3px var(--color-ink);
+}
+.side-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-inset);
+  color: var(--color-muted);
+  font-family: var(--font-data);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.side-tab-badge.live {
+  background: var(--color-success-surface);
+  color: var(--color-success-ink);
+}
+.side-tab-badge .tiny-dot {
+  margin-top: 0;
+}
+.side-body[hidden] {
+  display: none !important;
 }
 .inspector-pane {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: var(--space-3);
-  padding: var(--space-6);
-  border-left: 1px solid var(--color-rule-subtle);
+  padding: var(--space-5);
   background: var(--color-rail);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
-.back-to-run {
-  align-self: flex-start;
-}
 .monitor {
   display: flex;
   flex-direction: column;
-  padding: var(--space-6) var(--space-6) var(--space-6);
-  border-left: 1px solid var(--color-rule-subtle);
+  flex: 1;
+  padding: var(--space-5);
   background: var(--color-rail);
   min-width: 0;
   min-height: 0;
@@ -274,27 +421,8 @@ kbd {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-@media (max-width: 1200px) {
-  .workspace.phase-idle {
-    grid-template-columns: minmax(330px, 390px) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
-    grid-template-areas:
-      'setup stock'
-      'setup side';
-  }
-  .phase-idle .side-pane {
-    border-left: 0;
-    border-top: 1px solid var(--color-rule);
-    padding-inline: var(--space-8);
-  }
-}
-/* A short or narrow window keeps the monitor beside the stocktake, so the
-   run log always has the window's height. */
-@media (max-width: 1000px) {
-  .workspace.phase-run {
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 0.8fr);
-  }
-  .run-bar-text span:not(.path-text) {
+@media (max-width: 1100px) {
+  .topbar-meta {
     display: none;
   }
 }
@@ -750,8 +878,8 @@ input.slider:disabled {
   position: sticky;
   bottom: 0;
   z-index: 2;
-  margin: auto calc(-1 * var(--space-8)) 0;
-  padding: var(--space-4) var(--space-8) var(--space-5);
+  margin: auto calc(-1 * var(--space-6)) 0;
+  padding: var(--space-4) var(--space-6) var(--space-5);
   border-top: 1px solid var(--color-rule-subtle);
   background: var(--color-rail);
 }
@@ -1333,7 +1461,6 @@ input.slider:disabled {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 1040px;
 }
 .stock-empty,
 .stock-note {
@@ -2020,26 +2147,36 @@ input.slider:disabled {
     padding-inline: var(--space-5);
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   .app-shell {
     height: auto;
     min-height: 100vh;
   }
-  .workspace.phase-idle,
-  .workspace.phase-run {
+  .topbar {
+    flex-wrap: wrap;
+  }
+  .topbar-center {
+    order: 3;
+    flex-basis: 100%;
+    padding: 0;
+  }
+  .pane-splitter {
+    display: none;
+  }
+  .workspace,
+  .workspace.setup-collapsed {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
     grid-template-areas: 'setup' 'stock' 'side';
   }
-  .workspace.phase-run {
-    grid-template-areas: 'bar' 'stock' 'side';
+  .workspace.setup-collapsed {
+    grid-template-areas: 'stock' 'side';
   }
   .question.question-pane {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'head' 'text' 'shot' 'actions' 'help';
   }
   .setup {
-    border-right: 0;
     border-bottom: 1px solid var(--color-rule);
     overflow-y: visible;
   }
@@ -2048,6 +2185,11 @@ input.slider:disabled {
   }
   .side-pane {
     min-height: 390px;
+    border-top: 1px solid var(--color-rule);
+    overflow: visible;
+  }
+  .monitor,
+  .inspector-pane {
     overflow-y: visible;
   }
   .event-list {
@@ -2107,6 +2249,8 @@ input.slider:disabled {
 @media (forced-colors: active) {
   .button,
   .mode-switch button,
+  .rail-toggle,
+  .side-tab,
   .settings-trigger,
   .telemetry-chip,
   .month-step,

@@ -763,3 +763,67 @@ func TestThemeSettingIsKeptOrFallsBackToSystem(t *testing.T) {
 		t.Error("the dark theme is always dark")
 	}
 }
+
+func TestPaneWidthsClampAndPreserveOnSave(t *testing.T) {
+	t.Setenv(scraper.AppDataDirEnv, t.TempDir())
+	app := &App{}
+	defaults := app.LoadSettings()
+	if defaults.SetupWidth != defaultSetupWidth || defaults.SideWidth != defaultSideWidth {
+		t.Fatalf("unexpected default pane widths: %+v", defaults)
+	}
+
+	clamped := sanitizeSettings(appSettings{SetupWidth: 120, SideWidth: 999}, defaults)
+	if clamped.SetupWidth != minSetupWidth || clamped.SideWidth != maxSideWidth {
+		t.Fatalf("pane widths did not clamp: %+v", clamped)
+	}
+
+	saved := defaults
+	saved.SetupWidth = 420
+	saved.SideWidth = 480
+	if err := app.SaveSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	partial := app.defaultSettings()
+	partial.SetupWidth = 0
+	partial.SideWidth = 0
+	if err := app.SaveSettings(partial); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := app.LoadSettings()
+	if reloaded.SetupWidth != 420 || reloaded.SideWidth != 480 {
+		t.Fatalf("pane widths were not preserved: %+v", reloaded)
+	}
+}
+
+func TestResolveDroppedFolderAndIgnoreWhileBusy(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "2026-03-14_0830_sign-in.jpg")
+	if err := os.WriteFile(file, []byte("jpg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ResolveDroppedFolder([]string{"  ", dir}); err != nil || got != filepath.Clean(dir) {
+		t.Fatalf("directory drop = %q, %v", got, err)
+	}
+	if got, err := ResolveDroppedFolder([]string{file}); err != nil || got != filepath.Clean(dir) {
+		t.Fatalf("file drop should resolve to parent folder, got %q, %v", got, err)
+	}
+	if _, err := ResolveDroppedFolder([]string{filepath.Join(dir, "missing")}); err == nil {
+		t.Fatal("missing dropped path must fail")
+	}
+	if _, err := ResolveDroppedFolder(nil); err == nil {
+		t.Fatal("empty drop list must fail")
+	}
+
+	var dropped string
+	app := &App{emitDrop: func(folder string) { dropped = folder }}
+	app.active = &activeRun{id: 1}
+	app.handleFileDrop([]string{dir})
+	if dropped != "" {
+		t.Fatalf("drop during an active run must be ignored, got %q", dropped)
+	}
+	app.active = nil
+	app.handleFileDrop([]string{file})
+	if dropped != filepath.Clean(dir) {
+		t.Fatalf("expected dropped folder %q, got %q", filepath.Clean(dir), dropped)
+	}
+}

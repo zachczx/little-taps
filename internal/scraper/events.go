@@ -21,4 +21,7 @@ type Event struct {
 	// the date being read. Both are 0 when the end is not known.
 	DaysDone  int `json:"daysDone,omitempty"`
 	DaysTotal int `json:"daysTotal,omitempty"`
+	// Preflight is set on an error event when the run stopped at its
+	// start-of-run screen check, before reading any photo.
+	Preflight bool `json:"preflight,omitempty"`
 }

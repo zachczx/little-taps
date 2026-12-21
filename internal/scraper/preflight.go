@@ -120,7 +120,28 @@ func expectedScreenSize(mode Mode, profile attendanceCoordinates) screenDimensio
 	return activityScreenSize
 }
 
+// ErrPreflight marks a run that stopped at its start-of-run screen check,
+// before any photo was read, so an interface can offer an itemised check.
+var ErrPreflight = errors.New("preflight check failed")
+
+type preflightError struct{ err error }
+
+func (e preflightError) Error() string   { return e.err.Error() }
+func (e preflightError) Unwrap() []error { return []error{e.err, ErrPreflight} }
+
+// runPreflight checks the screen size and foreground app once at the start
+// of a run. Its failures match ErrPreflight and keep their own causes.
 func runPreflight(ctx context.Context, adb *adbClient, mode Mode, profile attendanceCoordinates) error {
+	if err := checkPreflight(ctx, adb, mode, profile); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		return preflightError{err: err}
+	}
+	return nil
+}
+
+func checkPreflight(ctx context.Context, adb *adbClient, mode Mode, profile attendanceCoordinates) error {
 	expected := expectedScreenSize(mode, profile)
 	actual, err := adb.screenSize(ctx)
 	if err != nil {
