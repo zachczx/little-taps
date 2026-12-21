@@ -15,8 +15,11 @@ import (
 	"small-app-scraper/internal/alert"
 )
 
-// Subprocess ADB stand-in for runner tests. No real device is accessed.
+// Subprocess ADB and jpegtran stand-ins for tests. No real device is accessed.
 func TestMain(m *testing.M) {
+	if mode := os.Getenv("SCRAPER_TEST_JPEGTRAN"); mode != "" {
+		fakeJpegtran(mode, os.Args[1:])
+	}
 	if os.Getenv("SCRAPER_TEST_ADB") == "1" {
 		args := os.Args[1:]
 		if len(args) < 3 || args[0] != "-s" || args[1] != "test-device" {

@@ -26,6 +26,19 @@ const (
 	MaxPace                  = 3.0
 )
 
+// PhotoSource picks which copy of a downloaded photo is saved.
+type PhotoSource string
+
+const (
+	// OriginalPhotos saves the file the server sent, which the app keeps in
+	// its own folder. With jpegtran installed, sideways photos are rotated
+	// upright without re-encoding.
+	OriginalPhotos PhotoSource = "original"
+	// RecompressedPhotos saves the copy the app re-encodes into Pictures,
+	// which is already upright.
+	RecompressedPhotos PhotoSource = "recompressed"
+)
+
 // Options is the interface-independent input to the Go scraper.
 // The CLI parses flags into it; the desktop bridge translates its form into it.
 type Options struct {
@@ -42,8 +55,9 @@ type Options struct {
 	StallAfter       time.Duration
 	// Pace scales the waits for the app to settle after a tap or swipe and
 	// the timeouts for a photo to appear: above 1 is slower, below 1 faster.
-	Pace  float64
-	Alert string
+	Pace        float64
+	PhotoSource PhotoSource
+	Alert       string
 }
 
 // Plan is a validated run returned by Prepare.
@@ -69,7 +83,7 @@ type Interaction struct {
 func DefaultOptions(mode Mode) Options {
 	options := Options{
 		Mode: mode, Serial: "emulator-5554", StartTime: "11:00:00", Profile: "emulator",
-		DownloadAttempts: 3, StallAfter: time.Minute, Pace: 1, Alert: "toast",
+		DownloadAttempts: 3, StallAfter: time.Minute, Pace: 1, PhotoSource: OriginalPhotos, Alert: "toast",
 	}
 	switch mode {
 	case ActivityMode:
@@ -108,6 +122,11 @@ func Prepare(options Options) (Plan, error) {
 	}
 	if !(options.Pace >= MinPace && options.Pace <= MaxPace) {
 		return Plan{}, fmt.Errorf("pace must be between %g and %g", MinPace, MaxPace)
+	}
+	switch options.PhotoSource {
+	case OriginalPhotos, RecompressedPhotos:
+	default:
+		return Plan{}, fmt.Errorf("photo source must be %s or %s", OriginalPhotos, RecompressedPhotos)
 	}
 	if err := alert.ValidateMode(options.Alert); err != nil {
 		return Plan{}, err
@@ -201,6 +220,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	adb = newADB(plan.options.Serial, executable)
 	adb.report = report
 	adb.pace = plan.options.Pace
+	adb.photoSource = plan.options.PhotoSource
 	if err := adb.checkDevice(ctx); err != nil {
 		return err
 	}

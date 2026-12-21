@@ -33,8 +33,16 @@ type adbClient struct {
 	pace   float64
 	runFn  func(context.Context, ...string) ([]byte, error)
 	report func(Event)
+	// photoSource picks which device copy of a photo is saved.
+	photoSource PhotoSource
 	// warnedNoAppCopy keeps the fallback-to-Pictures warning to one per run.
 	warnedNoAppCopy bool
+	// jpegtran is the tool that rotates sideways photos, looked up on first
+	// use; empty when it is not installed.
+	jpegtran        string
+	jpegtranChecked bool
+	// warnedRotation keeps the rotation warning to one per run.
+	warnedRotation bool
 }
 
 func (a *adbClient) emit(event Event) {

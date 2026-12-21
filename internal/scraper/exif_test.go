@@ -20,8 +20,6 @@ import (
 	"small-app-scraper/internal/alert"
 )
 
-const tagOrientation = 0x0112
-
 // readJPEGExif returns the tags of a JPEG's IFD0 and Exif directory, with
 // ASCII values as text and SHORT values as decimal digits.
 func readJPEGExif(t *testing.T, data []byte) (ifd0, exif map[uint16]string) {

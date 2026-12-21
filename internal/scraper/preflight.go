@@ -241,6 +241,12 @@ func Doctor(ctx context.Context, options DoctorOptions, report func(Event)) erro
 		recordOK("ExifTool", "not found; optional, needed only for PNG and GIF photos")
 	}
 
+	if found, ok := resolveJpegtran(); ok {
+		recordOK("jpegtran", found+" (optional, rotates sideways photos losslessly)")
+	} else {
+		recordOK("jpegtran", "not found; optional, rotates sideways photos losslessly")
+	}
+
 	if adbExec != "" {
 		adb := newADB(strings.TrimSpace(options.Serial), adbExec)
 		adb.report = report

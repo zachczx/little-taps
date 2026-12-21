@@ -36,6 +36,7 @@ Check before pushing with `just check` (CLI: gofmt, vet, tests and a build) or `
 - Microsoft WebView2 Runtime to open the desktop window
 - Android platform-tools (`adb`)
 - Optional: ExifTool on `PATH`, only to write capture dates into PNG or GIF photos
+- Optional: `jpegtran` from [libjpeg-turbo](https://libjpeg-turbo.org/) (`winget install libjpeg-turbo.libjpeg-turbo.VC`), to save original photos upright without re-encoding them. It is found on `PATH` or in the installer's `C:\libjpeg-turbo64\bin`
 - An emulator or device logged into the app
 
 The built executable still needs ADB at runtime. It finds ADB on `PATH`, through `ANDROID_HOME` or `ANDROID_SDK_ROOT`, or in the usual Windows Android SDK location. Use `--adb PATH` for another installation. The default serial and coordinates target the emulated Pixel 8 Pro (1344x2992) used by the original scripts. Check connected devices before running and use `--serial` for another device. Attendance also has a `--profile pixel8pro` coordinate set for a physical Pixel 8 Pro (`--profile pixel8` is kept as an alias). Activity coordinates have only been recorded for the emulator.
@@ -91,7 +92,7 @@ just cli
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
 ```
 
-`doctor` runs the same preflight checks used before a scrape: ADB discovery, whether the optional ExifTool is installed, device readiness, screen resolution against the selected profile, foreground app (`com.taidii.diibear.busybees`), and (for attendance mode) grid visibility.
+`doctor` runs the same preflight checks used before a scrape: ADB discovery, whether the optional ExifTool and jpegtran are installed, device readiness, screen resolution against the selected profile, foreground app (`com.taidii.diibear.busybees`), and (for attendance mode) grid visibility.
 
 If ADB is already on `PATH`, `adb devices` works as well.
 
@@ -125,6 +126,8 @@ Both download commands alert when they stop or make no progress for one minute. 
 
 `--pace` (0.5 to 3, default 1) scales how long the scraper waits for the app to settle after a tap or swipe, and how long it waits for a downloaded photo to appear. Raise it, for example to `--pace 1.5`, if a slow emulator misses photos or loses its place; lower it to run faster on a quick device. The swipe gesture itself keeps its fixed length so it is not read as a fling or long press. The desktop app has the same setting as Pace.
 
+`--photo-source` picks which copy of each photo is saved. `original`, the default, saves the file the server sent. `recompressed` saves the copy the app re-encodes into Pictures, as versions before the original copy was used did. The two look the same: the server already sends small photos, at 640×480 or 1280×720, and the app re-encodes them at quality 90 without resizing. The original avoids that second round of compression. It is stored sideways with an EXIF rotation tag, so with `jpegtran` installed the scraper turns its pixels upright losslessly and resets the tag. Without `jpegtran` the tag is kept, which most viewers follow, and the run warns once. The desktop app has the same setting as Photo to save, under Advanced settings.
+
 Both interfaces accept item limits from 1 to 10,000, download attempts from 1 to 10, and stall intervals from 0 to 24 hours. The app enters stall intervals in whole minutes; the CLI accepts Go durations such as `30s` or `2m`. The CLI now applies the same upper limits as the app.
 
 Use `.\build\bin\small-app-scraper.exe alert-test` to check the Windows toast without connecting an emulator. Add `--alert sound` or `--alert popup` to test other alert modes.
@@ -141,9 +144,9 @@ To set capture dates and file times again from the filenames of a file or a dire
 
 - Before the first tap, both modes run preflight checks on the screen resolution (`wm size`) and foreground package (`com.taidii.diibear.busybees`). Attendance uses UI node bounds for the grid's photo thumbnails and previous-date arrow when available, falling back to profile coordinates, and automatically taps **Wait** if Android shows an "isn't responding" (ANR) dialog.
 - Every run writes a full log under `%APPDATA%\Small Wonder Scraper\logs\`. If a run stops on an error (rather than user cancellation), a diagnostics folder (`run.log`, `ui.xml`, and `screen.png`) is saved under `%APPDATA%\Small Wonder Scraper\diagnostics\`, outside the repository.
-- ADB waits up to eight seconds for a newly downloaded filename under the device's Pictures directory, then waits for its size to settle. The Pictures file is a smaller copy the app re-encodes, so the scraper pulls the file the app keeps under `Android/data/com.taidii.diibear.busybees/files/busybees/download` instead, the photo as the server sent it. If that file is missing, it saves the Pictures copy and warns once. The saved extension follows the file's contents: the app's copy ends in `.png` but holds a JPEG. It compares device and local sizes after the pull. Attendance leaves device downloads in place; activity checks the device sizes again before removing both copies of a verified download.
+- ADB waits up to eight seconds for a newly downloaded filename under the device's Pictures directory, then waits for its size to settle. The Pictures file is a copy the app re-encodes. With the `original` photo source, the scraper pulls the file the app keeps under `Android/data/com.taidii.diibear.busybees/files/busybees/download` instead, the photo as the server sent it. If that file is missing, it saves the Pictures copy and warns once. The saved extension follows the file's contents: the app's copy ends in `.png` but holds a JPEG. It compares device and local sizes after the pull. Attendance leaves device downloads in place; activity checks the device sizes again before removing both copies of a verified download.
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
-- Files are first pulled into a temporary file in the output directory. Their capture dates (EXIF `DateTimeOriginal` and `CreateDate`) and file times must be written before the file is moved to its final name. Existing EXIF data, such as orientation, is kept. Existing final names are not overwritten.
+- Files are first pulled into a temporary file in the output directory. Their capture dates (EXIF `DateTimeOriginal` and `CreateDate`) and file times must be written before the file is moved to its final name. Existing EXIF data is kept. A sideways original is rotated with `jpegtran -perfect`, which fails rather than trim edge pixels; then the photo keeps its rotation tag. Existing final names are not overwritten.
 - A photo that is not a JPEG is still saved, with only its file times set. At the end of the run the app alerts. If ExifTool is on `PATH`, the desktop app asks in a dialog, and the CLI asks when run from a terminal, whether ExifTool may write their capture dates. Otherwise it suggests running `retime` on the folder.
 - The output folders and local UI dumps are ignored by Git. Do not add personal photos or UI captures to Git.
 - Run `just check` for CLI/core validation or `just check-all` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. A real device run is still needed to verify navigation and download timing.
