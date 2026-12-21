@@ -121,10 +121,10 @@ func (a *adbClient) checkDevice(ctx context.Context) error {
 	}
 	output, err := a.runRead(ctx, "get-state")
 	if err != nil {
-		return fmt.Errorf("device %s: %w", a.serial, err)
+		return fmt.Errorf("could not reach device %s; check the emulator is running (%w)", a.serial, err)
 	}
 	if strings.TrimSpace(string(output)) != "device" {
-		return fmt.Errorf("device %s is not ready: %s", a.serial, strings.TrimSpace(string(output)))
+		return fmt.Errorf("device %s is not ready (ADB reports %q); wait for the emulator to finish starting, then try again", a.serial, strings.TrimSpace(string(output)))
 	}
 	return nil
 }

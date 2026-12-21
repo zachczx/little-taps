@@ -201,7 +201,7 @@ func TestExecuteScrapeSavesDiagnosticsOnFailure(t *testing.T) {
 	err = Execute(context.Background(), plan, Interaction{
 		Report: func(event Event) { events = append(events, event) },
 	})
-	if err == nil || !strings.Contains(err.Error(), appPackageName) {
+	if err == nil || !strings.Contains(err.Error(), "Small Wonder isn't open on the device; it is showing the home screen") {
 		t.Fatalf("expected foreground app preflight error, got %v", err)
 	}
 	var diagDir string

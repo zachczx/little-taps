@@ -367,6 +367,24 @@ func TestParseForegroundApp(t *testing.T) {
 	}
 }
 
+func TestWrongAppErrorNamesTheScreenPlainly(t *testing.T) {
+	cases := []struct {
+		pkg  string
+		mode Mode
+		want string
+	}{
+		{"com.google.android.apps.nexuslauncher", AttendanceMode, "it is showing the home screen. Open Small Wonder at the attendance page"},
+		{"", ActivityMode, "it is showing no app. Open Small Wonder at the activity photo"},
+		{"com.android.chrome", AttendanceMode, "it is showing another app (com.android.chrome)"},
+	}
+	for _, c := range cases {
+		got := wrongAppError(c.pkg, c.mode).Error()
+		if !strings.Contains(got, c.want) || strings.Contains(got, appPackageName) {
+			t.Errorf("wrongAppError(%q, %s) = %q, want it to contain %q", c.pkg, c.mode, got, c.want)
+		}
+	}
+}
+
 func TestParseGridBoundsAndANR(t *testing.T) {
 	xml := `<hierarchy>` +
 		`<node resource-id="` + gridDateID + `" text="19 Dec 2025"/>` +
