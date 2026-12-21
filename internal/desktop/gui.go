@@ -8,6 +8,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -27,6 +28,12 @@ func Run(assets fs.FS) error {
 	if saved.WindowMaximized {
 		startState = options.Maximised
 	}
+	// The page paints its own theme; the window background shows before it
+	// loads, so match the system theme to avoid a flash.
+	background := &options.RGBA{R: 247, G: 246, B: 242, A: 255}
+	if systemPrefersDark() {
+		background = &options.RGBA{R: 20, G: 27, B: 24, A: 255}
+	}
 	return wails.Run(&options.App{
 		Title:            "Small Wonder Scraper",
 		Width:            width,
@@ -34,12 +41,34 @@ func Run(assets fs.FS) error {
 		MinWidth:         minWindowWidth,
 		MinHeight:        minWindowHeight,
 		WindowStartState: startState,
+		// A window with a saved position starts hidden; domReady moves it,
+		// then shows it.
+		StartHidden:      saved.WindowHasPos && !saved.WindowMaximized,
 		AssetServer:      &assetserver.Options{Assets: assets},
-		BackgroundColour: &options.RGBA{R: 247, G: 246, B: 242, A: 1},
-		OnStartup:        app.startup,
-		OnDomReady:       app.domReady,
-		OnBeforeClose:    app.beforeClose,
-		OnShutdown:       app.shutdown,
+		BackgroundColour: background,
+		Windows: &windows.Options{
+			Theme: windows.SystemDefault,
+			// Title bar colours match the page: paper and ink in light mode,
+			// their dark counterparts in dark mode. Colours are 0x00BBGGRR.
+			CustomTheme: &windows.ThemeSettings{
+				LightModeTitleBar:          0x00F2F6F7,
+				LightModeTitleBarInactive:  0x00F2F6F7,
+				LightModeTitleText:         0x002B301D,
+				LightModeTitleTextInactive: 0x00626A56,
+				LightModeBorder:            0x00CFD8CD,
+				LightModeBorderInactive:    0x00CFD8CD,
+				DarkModeTitleBar:           0x00181B14,
+				DarkModeTitleBarInactive:   0x00181B14,
+				DarkModeTitleText:          0x00E7EBE4,
+				DarkModeTitleTextInactive:  0x00A3AB9A,
+				DarkModeBorder:             0x00383D2F,
+				DarkModeBorderInactive:     0x00383D2F,
+			},
+		},
+		OnStartup:     app.startup,
+		OnDomReady:    app.domReady,
+		OnBeforeClose: app.beforeClose,
+		OnShutdown:    app.shutdown,
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "small-wonder-scraper-desktop-v1",
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {

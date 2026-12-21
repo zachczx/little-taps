@@ -17,6 +17,7 @@
     photoSource = $bindable('original'),
     adbPath = $bindable(''),
     testingAlert = false,
+    testAlertNote = '',
     onTestAlert = () => {},
     onClose = () => {}
   } = $props();
@@ -133,6 +134,9 @@
                   {testingAlert ? 'Sending…' : 'Test'}
                 </button>
               </div>
+              {#if testAlertNote}
+                <p class="help" role="status">{testAlertNote}</p>
+              {/if}
             </div>
 
             <div class="field-group">

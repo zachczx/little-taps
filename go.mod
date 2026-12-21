@@ -2,7 +2,10 @@ module small-app-scraper
 
 go 1.26.0
 
-require github.com/wailsapp/wails/v2 v2.17.4
+require (
+	github.com/wailsapp/wails/v2 v2.17.4
+	golang.org/x/sys v0.51.0
+)
 
 require (
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
@@ -31,6 +34,5 @@ require (
 	github.com/wailsapp/go-webview2 v1.0.23 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )

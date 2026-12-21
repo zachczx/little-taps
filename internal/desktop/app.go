@@ -174,32 +174,39 @@ func (a *App) startup(ctx context.Context) {
 	a.flashWindow = flashTaskbarAttention
 }
 
+// domReady moves the window to where it was last closed, then shows it. The
+// window starts hidden when there is a position to restore, so it does not
+// open in one place and jump to another.
 func (a *App) domReady(ctx context.Context) {
-	saved := a.LoadSettings()
+	defer wailsruntime.WindowShow(ctx)
+	x, y, ok := restorablePosition(a.LoadSettings(), pointOnMonitor)
+	if !ok {
+		return
+	}
+	if !moveWindow(x, y) {
+		wailsruntime.WindowSetPosition(ctx, x, y)
+	}
+}
+
+// restorablePosition is the saved window position, when the window was not
+// maximised and its title bar would land on a connected monitor, so it can
+// still be dragged. Monitors left of or above the primary have negative
+// coordinates.
+func restorablePosition(saved appSettings, onMonitor func(x, y int) bool) (int, int, bool) {
 	if !saved.WindowHasPos || saved.WindowMaximized {
-		return
+		return 0, 0, false
 	}
-	screens, err := wailsruntime.ScreenGetAll(ctx)
-	if err != nil || len(screens) == 0 {
-		return
+	width := saved.WindowWidth
+	if width < minWindowWidth {
+		width = defaultWindowWidth
 	}
-	// Only restore position when the titlebar sits inside a connected display.
-	x, y := saved.WindowX, saved.WindowY
-	w := saved.WindowWidth
-	if w < minWindowWidth {
-		w = defaultWindowWidth
-	}
-	for _, s := range screens {
-		sw, sh := s.Size.Width, s.Size.Height
-		if sw <= 0 || sh <= 0 {
-			continue
-		}
-		if x+120 >= 0 && x < sw*2 && y >= -40 && y < sh*2 {
-			wailsruntime.WindowSetPosition(ctx, x, y)
-			return
+	titleY := saved.WindowY + 16
+	for _, x := range []int{saved.WindowX + 120, saved.WindowX + width - 160} {
+		if onMonitor(x, titleY) {
+			return saved.WindowX, saved.WindowY, true
 		}
 	}
-	_ = w
+	return 0, 0, false
 }
 
 func (a *App) beforeClose(ctx context.Context) bool {
