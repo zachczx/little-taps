@@ -1,8 +1,12 @@
 package main
 
 import (
+	"context"
+	"os"
+	"os/exec"
 	"runtime"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -15,6 +19,32 @@ var (
 func playAlertSound() {
 	// MB_ICONWARNING uses the user's configured Windows warning sound.
 	messageBeep.Call(0x30)
+}
+
+func showAlertToast(message string) {
+	const script = `$title = 'Small Wonder Scraper'
+$body = $env:SMALL_WONDER_TOAST_MESSAGE
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null
+$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+$nodes = $xml.GetElementsByTagName('text')
+$nodes.Item(0).AppendChild($xml.CreateTextNode($title)) > $null
+$nodes.Item(1).AppendChild($xml.CreateTextNode($body)) > $null
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+$appId = 'SmallWonderScraper'
+$reg = 'HKCU:\Software\Classes\AppUserModelId\' + $appId
+if (-not (Test-Path $reg)) { New-Item -Path $reg -Force > $null }
+Set-ItemProperty -Path $reg -Name 'DisplayName' -Value $title -Force
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)`
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+	cmd.Env = append(os.Environ(), "SMALL_WONDER_TOAST_MESSAGE="+message)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Run(); err != nil {
+		playAlertSound()
+	}
 }
 
 func showAlertPopup(message string) {
