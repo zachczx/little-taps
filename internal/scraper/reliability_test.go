@@ -691,7 +691,9 @@ func TestJumpBackToRecoversMissedTaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	details, err := jumpBackTo(context.Background(), adb, profile, mustDate("2026-11-30"), func() {})
+	// A UTC midnight target, as on a machine in UTC, must still match the
+	// app's dates, which are read in Singapore time.
+	details, err := jumpBackTo(context.Background(), adb, profile, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), func() {})
 	if err != nil {
 		t.Fatal(err)
 	}

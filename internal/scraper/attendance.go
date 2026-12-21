@@ -406,7 +406,12 @@ func jumpBackTo(ctx context.Context, adb *adbClient, coords attendanceCoordinate
 	if err != nil {
 		return nil, err
 	}
+	// Compare calendar dates: the target is put in the same zone as the
+	// dates read from the app, whatever zone it was made in.
 	targetKey := target.Format("2006-01-02")
+	if target, err = parseAttendanceDate(targetKey); err != nil {
+		return nil, err
+	}
 	if !date.After(target) {
 		adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Starting from %s; the earliest date saved is %s", date.Format("2006-01-02"), targetKey), Current: date.Format("2006-01-02")})
 		return &details, nil
