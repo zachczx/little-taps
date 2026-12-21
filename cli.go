@@ -29,7 +29,7 @@ func runCLI(args []string) error {
 		if err != nil {
 			return err
 		}
-		interaction := scrapeInteraction{Report: printCLIEvent}
+		interaction := scrapeInteraction{Report: printCLIEvent, WaitForAlerts: true}
 		if options.Mode == activityMode && !yes {
 			interaction.ConfirmActivity = confirmActivityStart
 		}
@@ -81,8 +81,11 @@ func runCLI(args []string) error {
 		}, printCLIEvent)
 	case "alert-test":
 		fs := flag.NewFlagSet("alert-test", flag.ContinueOnError)
-		alertMode := fs.String("alert", "sound", "alert mode: sound, popup, terminal, or off")
+		alertMode := fs.String("alert", "toast", "alert mode: toast, sound, popup, terminal, or off")
 		if err := fs.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
 			return err
 		}
 		if fs.NArg() != 0 {
@@ -93,6 +96,7 @@ func runCLI(args []string) error {
 			return err
 		}
 		notify.Alert("This is a test alert from the Small Wonder scraper.")
+		notify.Wait()
 		return nil
 	case "help", "-h", "--help":
 		usage()
@@ -121,7 +125,7 @@ func parseScrapeArgs(args []string) (scrapeOptions, bool, error) {
 	fs.StringVar(&options.ADBPath, "adb", options.ADBPath, "path to adb executable (auto-detected if omitted)")
 	fs.StringVar(&options.Output, "output", options.Output, "output directory")
 	fs.IntVar(&options.DownloadAttempts, "download-attempts", options.DownloadAttempts, "download taps per photo before stopping (1-10)")
-	fs.StringVar(&options.Alert, "alert", options.Alert, "alert mode: sound, popup, terminal, or off")
+	fs.StringVar(&options.Alert, "alert", options.Alert, "alert mode: toast, sound, popup, terminal, or off")
 	fs.DurationVar(&options.StallAfter, "stall-after", options.StallAfter, "alert after no progress for this long (0-24h; 0 disables stall alert)")
 	yes := false
 	switch options.Mode {
@@ -200,9 +204,9 @@ func confirmActivityStart(ctx context.Context, photo int) error {
 func usage() {
 	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|doctor|retime|alert-test] [flags]")
 	fmt.Fprintln(os.Stderr, "  CLI build; open small-wonder-scraper.exe for the desktop app")
-	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD]")
-	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert sound|popup|terminal|off] [--stall-after 1m] [--start HH:MM:SS] [--max-photos N] [--yes] YYYY-MM-DD")
+	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD]")
+	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--start HH:MM:SS] [--max-photos N] [--yes] YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
 	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")
-	fmt.Fprintln(os.Stderr, "  alert-test [--alert sound|popup|terminal|off]")
+	fmt.Fprintln(os.Stderr, "  alert-test [--alert toast|sound|popup|terminal|off]")
 }

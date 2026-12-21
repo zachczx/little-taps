@@ -119,11 +119,11 @@ For example, after preparing the Android app screen:
 .\build\bin\small-app-scraper.exe activity --help
 ```
 
-Both download commands alert when they stop or make no progress for one minute. The default alert prints a message and plays the Windows warning sound. Use `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. The alert after an exhausted retry still fires unless `--alert off` is set.
+Both download commands alert when they stop or make no progress for one minute. The default alert (`toast`) shows a persistent Windows toast notification (falling back to the Windows warning sound if toast delivery fails). Use `--alert sound`, `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. Stop and failure alerts still fire even after an earlier stall alert, unless `--alert off` is set.
 
 Both interfaces accept item limits from 1 to 10,000, download attempts from 1 to 10, and stall intervals from 0 to 24 hours. The app enters stall intervals in whole minutes; the CLI accepts Go durations such as `30s` or `2m`. The CLI now applies the same upper limits as the app.
 
-Use `.\build\bin\small-app-scraper.exe alert-test` to check the sound without connecting an emulator. Add `--alert popup` to try the optional desktop popup.
+Use `.\build\bin\small-app-scraper.exe alert-test` to check the Windows toast without connecting an emulator. Add `--alert sound` or `--alert popup` to test other alert modes.
 
 To apply the original manual timestamp repair rule to a file or a directory's immediate files:
 

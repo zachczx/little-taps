@@ -47,12 +47,13 @@ type scrapeInteraction struct {
 	// Report may be called concurrently by the scraper and its stall monitor.
 	Report          func(runEvent)
 	ConfirmActivity func(context.Context, int) error
+	WaitForAlerts   bool
 }
 
 func defaultScrapeOptions(mode scrapeMode) scrapeOptions {
 	options := scrapeOptions{
 		Mode: mode, Serial: "emulator-5554", StartTime: "11:00:00", Profile: "emulator",
-		DownloadAttempts: 3, StallAfter: time.Minute, Alert: "sound",
+		DownloadAttempts: 3, StallAfter: time.Minute, Alert: "toast",
 	}
 	switch mode {
 	case activityMode:
@@ -124,6 +125,9 @@ func executeScrape(ctx context.Context, plan scrapePlan, interaction scrapeInter
 	notify, err := newNotifier(plan.options.Alert)
 	if err != nil {
 		return err
+	}
+	if interaction.WaitForAlerts {
+		defer notify.Wait()
 	}
 	recorder, _ := newRunRecorder(plan.options.Mode)
 	defer recorder.Close()
