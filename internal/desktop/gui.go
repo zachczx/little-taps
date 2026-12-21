@@ -29,10 +29,15 @@ func Run(assets fs.FS) error {
 		startState = options.Maximised
 	}
 	// The page paints its own theme; the window background shows before it
-	// loads, so match the system theme to avoid a flash.
-	background := &options.RGBA{R: 247, G: 246, B: 242, A: 255}
-	if systemPrefersDark() {
-		background = &options.RGBA{R: 20, G: 27, B: 24, A: 255}
+	// loads, so match the saved theme to avoid a flash.
+	r, g, b := windowBackground(usesDark(saved.Theme))
+	background := &options.RGBA{R: r, G: g, B: b, A: 255}
+	theme := windows.SystemDefault
+	switch saved.Theme {
+	case themeLight:
+		theme = windows.Light
+	case themeDark:
+		theme = windows.Dark
 	}
 	return wails.Run(&options.App{
 		Title:            "Small Wonder Scraper",
@@ -47,7 +52,7 @@ func Run(assets fs.FS) error {
 		AssetServer:      &assetserver.Options{Assets: assets, Handler: app.photoHandler()},
 		BackgroundColour: background,
 		Windows: &windows.Options{
-			Theme: windows.SystemDefault,
+			Theme: theme,
 			// Title bar colours match the page: paper and ink in light mode,
 			// their dark counterparts in dark mode. Colours are 0x00BBGGRR.
 			CustomTheme: &windows.ThemeSettings{

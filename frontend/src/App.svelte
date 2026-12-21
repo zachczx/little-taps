@@ -7,6 +7,7 @@
   import ContextMenu from './ContextMenu.svelte';
   import PhotoViewer from './PhotoViewer.svelte';
   import { provideContextMenu } from './menu.js';
+  import { applyTheme, storedTheme } from './theme.js';
 
   function todayLocalISO() {
     const now = new Date();
@@ -55,6 +56,7 @@
   let continueRun = $state(false);
   let monthFolders = $state(false);
   let settingsOpen = $state(false);
+  let theme = $state(storedTheme());
   let lightboxSrc = $state('');
   // The open context menu { x, y, items } and photo viewer { photos, index }.
   let menu = $state(null);
@@ -355,6 +357,7 @@
         skipHolidays = !settings.includeHolidays;
         continueRun = Boolean(settings.continue);
         monthFolders = Boolean(settings.monthFolders);
+        theme = settings.theme || 'system';
         output = mode === 'activity' ? activityOutput : attendanceOutput;
         settingsLoaded = true;
         refreshDevices();
@@ -390,7 +393,8 @@
       includeWeekends: !skipWeekends,
       includeHolidays: !skipHolidays,
       continue: continueRun,
-      monthFolders
+      monthFolders,
+      theme
     };
   }
 
@@ -426,9 +430,17 @@
       skipWeekends,
       skipHolidays,
       continueRun,
-      monthFolders
+      monthFolders,
+      theme
     ];
     scheduleSaveSettings();
+  });
+
+  // The page follows the Theme setting at once; the title bar and window
+  // background follow it through the desktop app.
+  $effect(() => {
+    applyTheme(theme);
+    callGo('SetTheme', theme).catch(() => {});
   });
 
   function chooseMode(next) {
@@ -1616,6 +1628,7 @@
   bind:skipWeekends
   bind:skipHolidays
   bind:monthFolders
+  bind:theme
   bind:pace
   bind:alertMode
   bind:stallEnabled

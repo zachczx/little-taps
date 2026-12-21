@@ -739,3 +739,27 @@ func TestAppCLICommandMatchesTheForm(t *testing.T) {
 		t.Errorf("default skips should not be spelled out: %q", got)
 	}
 }
+
+func TestThemeSettingIsKeptOrFallsBackToSystem(t *testing.T) {
+	app := &App{}
+	fallback := app.defaultSettings()
+	if fallback.Theme != "system" {
+		t.Fatalf("default theme = %q, want system", fallback.Theme)
+	}
+	for _, test := range []struct{ saved, want string }{
+		{"light", "light"}, {"dark", "dark"}, {"system", "system"}, {"", "system"}, {"purple", "system"},
+	} {
+		if got := sanitizeSettings(appSettings{Theme: test.saved}, fallback).Theme; got != test.want {
+			t.Errorf("saved %q: got %q, want %q", test.saved, got, test.want)
+		}
+	}
+	if err := app.SetTheme("purple"); err == nil {
+		t.Error("an unknown theme must be refused")
+	}
+	if usesDark("light") {
+		t.Error("the light theme is never dark")
+	}
+	if !usesDark("dark") {
+		t.Error("the dark theme is always dark")
+	}
+}
