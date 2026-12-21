@@ -316,7 +316,11 @@
       </div>
 
       <div class="modal-footer">
-        <span class="shortcut-hint">Shortcut: <kbd>Ctrl</kbd>+<kbd>,</kbd></span>
+        <span class="shortcut-hint">
+          <kbd>Ctrl</kbd>+<kbd>,</kbd> settings · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> start ·
+          <kbd>Ctrl</kbd>+<kbd>.</kbd> stop · <kbd>Ctrl</kbd>+<kbd>1</kbd>/<kbd>2</kbd> mode ·
+          <kbd>F5</kbd> devices · arrows move in the calendar
+        </span>
         <button class="button primary" type="button" onclick={onClose}>Done</button>
       </div>
     </div>

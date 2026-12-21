@@ -12,3 +12,19 @@ export function onScrapeEvent(callback) {
   runtime.EventsOnMultiple('scrape:event', callback, -1);
   return () => runtime.EventsOff('scrape:event');
 }
+
+// A saved photo served by the desktop app's asset handler: kind 'thumb' is a
+// small cached JPEG at most width pixels wide, 'photo' is the original file.
+export function photoURL(kind, folder, path, width) {
+  const query = new URLSearchParams({ folder: folder.trim(), path });
+  if (width) query.set('w', String(width));
+  return `/${kind}?${query}`;
+}
+
+// The ISO date the window shows everywhere, with the weekday when asked:
+// "Wed 2026-12-09".
+export function formatDate(iso, withWeekday = false) {
+  if (!withWeekday) return iso;
+  const weekday = new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short' });
+  return `${weekday} ${iso}`;
+}

@@ -1,0 +1,58 @@
+package cli
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"small-app-scraper/internal/scraper"
+)
+
+func TestScrapeArgsRoundTrip(t *testing.T) {
+	attendance := scraper.DefaultOptions(scraper.AttendanceMode)
+	attendance.Serial = "emulator-5556"
+	attendance.Output = `C:\Users\me\Pictures\Small Wonder Scraper\Attendance\2026`
+	attendance.Until = "2026-01-05"
+	attendance.SkipWeekends = false
+	attendance.Continue = true
+	attendance.MonthFolders = true
+	attendance.Pace = 1.5
+	attendance.StallAfter = 5 * time.Minute
+	attendance.Profile = "pixel8pro"
+	attendance.MaxItems = 250
+
+	activity := scraper.DefaultOptions(scraper.ActivityMode)
+	activity.Date = "2026-12-18"
+	activity.StartTime = "09:30:00"
+	activity.PhotoSource = scraper.RecompressedPhotos
+	activity.StallAfter = 0
+	activity.Alert = "off"
+
+	for _, options := range []scraper.Options{attendance, activity, scraper.DefaultOptions(scraper.AttendanceMode)} {
+		args := ScrapeArgs(options)
+		parsed, _, err := ParseScrapeArgs(args)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if !reflect.DeepEqual(parsed, options) {
+			t.Fatalf("round trip changed options:\nargs   %v\nbefore %+v\nafter  %+v", args, options, parsed)
+		}
+	}
+	if args := ScrapeArgs(scraper.DefaultOptions(scraper.AttendanceMode)); len(args) != 1 {
+		t.Fatalf("default options should need no flags, got %v", args)
+	}
+}
+
+func TestPowerShellCommandQuotesWordsThatNeedIt(t *testing.T) {
+	got := PowerShellCommand(`C:\Program Files\Scraper\small-app-scraper.exe`, []string{
+		"attendance", `--output=C:\Users\me\Pictures\Kid's photos`, "--until=2026-01-05",
+	})
+	want := `& 'C:\Program Files\Scraper\small-app-scraper.exe' attendance '--output=C:\Users\me\Pictures\Kid''s photos' --until=2026-01-05`
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if got := PowerShellCommand("small-app-scraper.exe", []string{"activity", "2026-12-18"}); strings.Contains(got, "'") {
+		t.Fatalf("plain words need no quotes: %s", got)
+	}
+}

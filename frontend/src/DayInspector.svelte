@@ -1,5 +1,6 @@
 <script>
-  import { callGo } from './bridge.js';
+  import { callGo, formatDate, photoURL } from './bridge.js';
+  import { useContextMenu } from './menu.js';
 
   // The details of one stocktake date, shown in the side pane: its photos,
   // its no-photo notes, and actions on them. record is the attendance day or
@@ -13,31 +14,20 @@
     busy = false,
     onPickDate = () => {},
     onOpenPath = () => {},
+    onView = () => {},
+    onCopy = () => {},
     onChanged = () => {},
     onClose = () => {}
   } = $props();
 
-  // Activity days can hold hundreds of photos; previews are full-size files,
-  // so only the first few are loaded.
-  const shownThumbs = 8;
-
-  let previews = $state({}); // relPath -> { src, error }
+  const openMenu = useContextMenu();
   let deleting = $state('');
   let note = $state('');
-  let previewFolder = '';
+  let failed = $state({}); // relPath -> true when its thumbnail did not load
 
-  let label = $derived(
-    new Date(`${date}T00:00:00`).toLocaleDateString([], {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    })
-  );
-
-  let photoFiles = $derived.by(() => {
+  let photos = $derived.by(() => {
     if (!record) return [];
-    if (mode === 'activity') return (record.files ?? []).slice(0, shownThumbs);
+    if (mode === 'activity') return record.files ?? [];
     return [record.signIn, record.signOut]
       .filter((entry) => entry?.status === 'photo' && entry.file)
       .map((entry) => entry.file);
@@ -46,27 +36,8 @@
   $effect(() => {
     void date;
     note = '';
+    failed = {};
   });
-
-  $effect(() => {
-    const target = folder.trim();
-    if (target !== previewFolder) {
-      previewFolder = target;
-      previews = {};
-    }
-    for (const file of photoFiles) ensurePreview(target, file);
-  });
-
-  async function ensurePreview(target, relPath) {
-    if (!target || previews[relPath]) return;
-    previews = { ...previews, [relPath]: { src: '', error: '' } };
-    try {
-      const src = await callGo('ReadPhotoPreview', target, relPath);
-      previews = { ...previews, [relPath]: { src, error: '' } };
-    } catch (err) {
-      previews = { ...previews, [relPath]: { src: '', error: String(err) } };
-    }
-  }
 
   function fullFilePath(relPath) {
     const base = folder.trim().replace(/[\\/]+$/, '');
@@ -100,12 +71,55 @@
     onPickDate(date);
     note = mode === 'attendance' ? `Stop date set to ${date}.` : `Photo date set to ${date}.`;
   }
+
+  function view(relPath) {
+    onView(photos, Math.max(0, photos.indexOf(relPath)));
+  }
+
+  function photoMenu(event, relPath) {
+    openMenu(event, [
+      { label: 'View', action: () => view(relPath) },
+      { label: 'Open in the default app', action: () => onOpenPath(fullFilePath(relPath)) },
+      { label: 'Reveal in Explorer', action: () => reveal(relPath) },
+      { label: 'Copy path', action: () => onCopy(fullFilePath(relPath)) }
+    ]);
+  }
+
+  function noteMenu(event, relPath) {
+    openMenu(event, [
+      { label: 'Delete note to retry', action: () => deleteNote(relPath), disabled: busy },
+      { label: 'Reveal in Explorer', action: () => reveal(relPath) },
+      { label: 'Copy path', action: () => onCopy(fullFilePath(relPath)) }
+    ]);
+  }
 </script>
+
+{#snippet thumb(relPath, alt, width, cls)}
+  <button
+    class={cls}
+    type="button"
+    title={relPath}
+    onclick={() => view(relPath)}
+    oncontextmenu={(event) => photoMenu(event, relPath)}
+  >
+    {#if failed[relPath]}
+      <span class="thumb-fallback">Preview unavailable</span>
+    {:else}
+      <img
+        src={photoURL('thumb', folder, relPath, width)}
+        {alt}
+        loading="lazy"
+        decoding="async"
+        onerror={() => (failed = { ...failed, [relPath]: true })}
+      />
+    {/if}
+  </button>
+{/snippet}
 
 <div class="day-inspector" role="region" aria-labelledby="inspector-title">
   <div class="inspector-head">
     <div>
-      <h2 id="inspector-title">{label}</h2>
+      <h2 id="inspector-title">{formatDate(date, true)}</h2>
       {#if holiday}<span class="inspector-badge">{holiday}</span>{/if}
     </div>
     <button class="icon-button" type="button" onclick={onClose} aria-label="Close day details">
@@ -139,29 +153,12 @@
           {#if !slot.entry}
             <p class="slot-empty">Nothing saved</p>
           {:else if slot.entry.status === 'photo'}
-            <button
-              class="thumb-button"
-              type="button"
-              title="Open photo"
-              onclick={() => onOpenPath(fullFilePath(slot.entry.file))}
-            >
-              {#if previews[slot.entry.file]?.src}
-                <img src={previews[slot.entry.file].src} alt={`${slot.title} photo for ${date}`} />
-              {:else if previews[slot.entry.file]?.error}
-                <span class="thumb-fallback">Preview unavailable</span>
-              {:else}
-                <span class="thumb-fallback">Loading…</span>
-              {/if}
-            </button>
+            {@render thumb(slot.entry.file, `${slot.title} photo for ${date}`, 480, 'thumb-button')}
             <div class="slot-meta">
               <span class="path-text" title={slot.entry.file}>{slot.entry.file}</span>
               <div class="slot-links">
-                <button
-                  class="link-button"
-                  type="button"
-                  onclick={() => onOpenPath(fullFilePath(slot.entry.file))}
-                >
-                  Open
+                <button class="link-button" type="button" onclick={() => view(slot.entry.file)}>
+                  View
                 </button>
                 <button class="link-button" type="button" onclick={() => reveal(slot.entry.file)}>
                   Reveal
@@ -169,7 +166,12 @@
               </div>
             </div>
           {:else}
-            <div class="slot-missing-card">
+            <div
+              class="slot-missing-card"
+              role="group"
+              aria-label={`${slot.title}: no photo noted`}
+              oncontextmenu={(event) => noteMenu(event, slot.entry.file)}
+            >
               <span class="slot-missing-label">No photo noted</span>
               <span class="path-text" title={slot.entry.file}>{slot.entry.file}</span>
               <div class="slot-links">
@@ -190,39 +192,18 @@
         </div>
       {/each}
     </div>
-  {:else if record?.files?.length}
-    <p class="help">
-      {record.photos} photo{record.photos === 1 ? '' : 's'} saved for this date.
-    </p>
-    <div class="activity-thumbs">
-      {#each photoFiles as file (file)}
-        <button
-          class="activity-thumb"
-          type="button"
-          title={file}
-          onclick={() => onOpenPath(fullFilePath(file))}
-        >
-          {#if previews[file]?.src}
-            <img src={previews[file].src} alt={file} />
-          {:else}
-            <span class="thumb-fallback">{previews[file]?.error ? '—' : '…'}</span>
-          {/if}
-        </button>
-      {/each}
-      {#if record.files.length > shownThumbs}
-        <button
-          class="activity-thumb more"
-          type="button"
-          onclick={() => reveal(record.files[shownThumbs])}
-        >
-          +{record.files.length - shownThumbs} more
-        </button>
-      {/if}
-    </div>
-    <div class="slot-links">
-      <button class="link-button" type="button" onclick={() => reveal(record.files[0])}>
+  {:else if photos.length}
+    <div class="inspector-actions">
+      <p class="help">{photos.length} photo{photos.length === 1 ? '' : 's'} saved for this date.</p>
+      <button class="link-button" type="button" onclick={() => view(photos[0])}>View all</button>
+      <button class="link-button" type="button" onclick={() => reveal(photos[0])}>
         Reveal in Explorer
       </button>
+    </div>
+    <div class="activity-thumbs">
+      {#each photos as file (file)}
+        {@render thumb(file, file, 240, 'activity-thumb')}
+      {/each}
     </div>
   {:else}
     <p class="slot-empty">No activity photos saved for this date.</p>

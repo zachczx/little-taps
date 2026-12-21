@@ -1,0 +1,93 @@
+package cli
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"small-app-scraper/internal/scraper"
+)
+
+// ScrapeArgs is the command line that runs options from the CLI: the mode,
+// each flag whose value differs from the default, and for activity the
+// date. ParseScrapeArgs reads it back into the same options.
+func ScrapeArgs(options scraper.Options) []string {
+	defaults := scraper.DefaultOptions(options.Mode)
+	args := []string{string(options.Mode)}
+	text := func(name, value, fallback string) {
+		if value != fallback {
+			args = append(args, "--"+name+"="+value)
+		}
+	}
+	number := func(name string, value, fallback int) {
+		if value != fallback {
+			args = append(args, "--"+name+"="+strconv.Itoa(value))
+		}
+	}
+	flag := func(name string, value, fallback bool) {
+		if value != fallback {
+			args = append(args, "--"+name+"="+strconv.FormatBool(value))
+		}
+	}
+	text("serial", options.Serial, defaults.Serial)
+	text("adb", options.ADBPath, defaults.ADBPath)
+	text("output", options.Output, defaults.Output)
+	number("download-attempts", options.DownloadAttempts, defaults.DownloadAttempts)
+	if options.Pace != defaults.Pace {
+		args = append(args, "--pace="+strconv.FormatFloat(options.Pace, 'f', -1, 64))
+	}
+	text("photo-source", string(options.PhotoSource), string(defaults.PhotoSource))
+	text("alert", options.Alert, defaults.Alert)
+	if options.StallAfter != defaults.StallAfter {
+		args = append(args, "--stall-after="+formatDuration(options.StallAfter))
+	}
+	flag("month-folders", options.MonthFolders, defaults.MonthFolders)
+	switch options.Mode {
+	case scraper.ActivityMode:
+		text("start", options.StartTime, defaults.StartTime)
+		number("max-photos", options.MaxItems, defaults.MaxItems)
+		args = append(args, options.Date)
+	case scraper.AttendanceMode:
+		text("profile", options.Profile, defaults.Profile)
+		number("max-pages", options.MaxItems, defaults.MaxItems)
+		text("until", options.Until, defaults.Until)
+		flag("skip-weekends", options.SkipWeekends, defaults.SkipWeekends)
+		flag("continue", options.Continue, defaults.Continue)
+		flag("skip-holidays", options.SkipHolidays, defaults.SkipHolidays)
+	}
+	return args
+}
+
+// formatDuration writes whole minutes as 5m rather than 5m0s.
+func formatDuration(d time.Duration) string {
+	if d > 0 && d%time.Minute == 0 {
+		return fmt.Sprintf("%dm", d/time.Minute)
+	}
+	return d.String()
+}
+
+// PowerShellCommand joins a program and its arguments into one line for
+// PowerShell, quoting each word that needs it.
+func PowerShellCommand(program string, args []string) string {
+	words := make([]string, 0, len(args)+1)
+	quoted := quotePowerShell(program)
+	if quoted != program {
+		// A quoted program path is a string to PowerShell until it is invoked.
+		quoted = "& " + quoted
+	}
+	words = append(words, quoted)
+	for _, arg := range args {
+		words = append(words, quotePowerShell(arg))
+	}
+	return strings.Join(words, " ")
+}
+
+// quotePowerShell single-quotes a word with spaces or characters PowerShell
+// would read, doubling any single quote inside.
+func quotePowerShell(word string) string {
+	if word != "" && !strings.ContainsAny(word, " \t'\"`$&|;,(){}[]@#<>") {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", "''") + "'"
+}

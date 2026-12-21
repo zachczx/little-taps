@@ -4,10 +4,18 @@ package desktop
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -399,7 +407,7 @@ func TestAppSaveSettingsPreservesWindowBounds(t *testing.T) {
 	}
 }
 
-func TestAppReadPhotoPreviewAndDeleteNote(t *testing.T) {
+func TestAppDeleteNote(t *testing.T) {
 	folder := t.TempDir()
 	monthDir := filepath.Join(folder, "03")
 	if err := os.MkdirAll(monthDir, 0o700); err != nil {
@@ -415,16 +423,6 @@ func TestAppReadPhotoPreviewAndDeleteNote(t *testing.T) {
 	}
 
 	app := &App{}
-	dataURL, err := app.ReadPhotoPreview(folder, "03/2026-03-14_0830_sign-in.jpg")
-	if err != nil || dataURL != "data:image/jpeg;base64,/9j/2Q==" {
-		t.Fatalf("preview = %q, %v", dataURL, err)
-	}
-	if _, err := app.ReadPhotoPreview(folder, "../outside.jpg"); err == nil {
-		t.Fatal("path traversal must be rejected")
-	}
-	if _, err := app.ReadPhotoPreview(folder, "03/2026-03-14_1730_sign-out.no-photo.txt"); err == nil {
-		t.Fatal("non-image file must be rejected for preview")
-	}
 
 	if err := app.DeleteNoPhotoNote(folder, "03/2026-03-14_0830_sign-in.jpg"); err == nil {
 		t.Fatal("deleting a photo via DeleteNoPhotoNote must be rejected")
@@ -545,21 +543,21 @@ func TestAppReadRunPhotoStaysInTheRunFolder(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(photo), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(photo, []byte("jpeg"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeJPEG(t, photo, 1200, 900)
 	outside := filepath.Join(t.TempDir(), "other.jpg")
-	if err := os.WriteFile(outside, []byte("jpeg"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeJPEG(t, outside, 10, 10)
 	app := &App{}
 	if _, err := app.ReadRunPhoto(photo); err == nil {
 		t.Fatal("reading before any run must be rejected")
 	}
 	app.runOutput = folder
 	got, err := app.ReadRunPhoto(photo)
-	if err != nil || got != "data:image/jpeg;base64,anBlZw==" {
-		t.Fatalf("got %q, %v", got, err)
+	if err != nil || !strings.HasPrefix(got, "data:image/jpeg;base64,") {
+		t.Fatalf("got %.40q, %v", got, err)
+	}
+	thumb, err := jpeg.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(strings.TrimPrefix(got, "data:image/jpeg;base64,"))))
+	if err != nil || thumb.Width != 240 || thumb.Height != 180 {
+		t.Fatalf("thumbnail should be 240x180, got %dx%d, %v", thumb.Width, thumb.Height, err)
 	}
 	if _, err := app.ReadRunPhoto(outside); err == nil {
 		t.Fatal("a photo outside the run's folder must be rejected")
@@ -629,5 +627,115 @@ func TestRestorablePositionNeedsTheTitleBarOnAMonitor(t *testing.T) {
 	}
 	if _, _, ok := restorablePosition(appSettings{}, onMonitor); ok {
 		t.Error("no saved position, nothing to restore")
+	}
+}
+
+func writeJPEG(t *testing.T, path string, width, height int) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: 90, A: 255})
+		}
+	}
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if err := jpeg.Encode(file, img, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPhotoHandlerServesThumbnailsAndOriginalsInsideTheFolder(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(folder, "03"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeJPEG(t, filepath.Join(folder, "03", "2026-03-14_0830_sign-in.jpg"), 1000, 500)
+	if err := os.WriteFile(filepath.Join(folder, "03", "2026-03-14_1730_sign-out.no-photo.txt"), []byte("note"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{}
+	handler := app.photoHandler()
+	get := func(route, path, width string) *httptest.ResponseRecorder {
+		query := url.Values{"folder": {folder}, "path": {path}}
+		if width != "" {
+			query.Set("w", width)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, route+"?"+query.Encode(), nil))
+		return recorder
+	}
+
+	thumb := get("/thumb", "03/2026-03-14_0830_sign-in.jpg", "200")
+	if thumb.Code != http.StatusOK || thumb.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("thumb: %d %s", thumb.Code, thumb.Body.String())
+	}
+	config, err := jpeg.DecodeConfig(thumb.Body)
+	if err != nil || config.Width != 200 || config.Height != 100 {
+		t.Fatalf("thumb should be 200x100, got %dx%d, %v", config.Width, config.Height, err)
+	}
+	if len(app.thumbs.entries) != 1 {
+		t.Fatalf("thumbnail should be cached, cache has %d", len(app.thumbs.entries))
+	}
+	if again := get("/thumb", "03/2026-03-14_0830_sign-in.jpg", "200"); again.Code != http.StatusOK || len(app.thumbs.entries) != 1 {
+		t.Fatalf("second request should reuse the cache: %d, %d entries", again.Code, len(app.thumbs.entries))
+	}
+
+	original := get("/photo", "03/2026-03-14_0830_sign-in.jpg", "")
+	if original.Code != http.StatusOK {
+		t.Fatalf("photo: %d %s", original.Code, original.Body.String())
+	}
+	if config, err := jpeg.DecodeConfig(original.Body); err != nil || config.Width != 1000 {
+		t.Fatalf("photo should be the original, got %dx%d, %v", config.Width, config.Height, err)
+	}
+
+	for _, bad := range []struct{ route, path string }{
+		{"/thumb", "../outside.jpg"},
+		{"/photo", "../../etc/passwd"},
+		{"/photo", "03/2026-03-14_1730_sign-out.no-photo.txt"},
+		{"/thumb", filepath.Join(folder, "03", "2026-03-14_0830_sign-in.jpg")},
+	} {
+		if response := get(bad.route, bad.path, ""); response.Code == http.StatusOK {
+			t.Errorf("%s %s should be refused", bad.route, bad.path)
+		}
+	}
+}
+
+func TestThumbCacheDropsTheLeastRecentlyUsed(t *testing.T) {
+	cache := newThumbCache(2)
+	a, b, c := thumbKey{path: "a"}, thumbKey{path: "b"}, thumbKey{path: "c"}
+	cache.put(a, []byte("a"))
+	cache.put(b, []byte("b"))
+	cache.get(a)
+	cache.put(c, []byte("c"))
+	if _, ok := cache.get(b); ok {
+		t.Fatal("b was least recently used and should be gone")
+	}
+	if _, ok := cache.get(a); !ok {
+		t.Fatal("a was used recently and should stay")
+	}
+}
+
+func TestAppCLICommandMatchesTheForm(t *testing.T) {
+	app := &App{}
+	got, err := app.CLICommand(scrapeRequest{
+		Mode: "attendance", Serial: "emulator-5554", Output: `C:\Photos\Kid 2026`, Until: "2026-01-05",
+		Profile: "emulator", MaxItems: 100, DownloadAttempts: 3, StallMinutes: 1, Pace: 1, Alert: "toast",
+		Continue: true, MonthFolders: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{" attendance ", `'--output=C:\Photos\Kid 2026'`, "--until=2026-01-05", "--continue=true", "--month-folders=true"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing %q", got, want)
+		}
+	}
+	// Weekends and holidays are skipped by default, so no flag is needed.
+	if strings.Contains(got, "skip-") {
+		t.Errorf("default skips should not be spelled out: %q", got)
 	}
 }

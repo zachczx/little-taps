@@ -44,7 +44,7 @@ func Run(assets fs.FS) error {
 		// A window with a saved position starts hidden; domReady moves it,
 		// then shows it.
 		StartHidden:      saved.WindowHasPos && !saved.WindowMaximized,
-		AssetServer:      &assetserver.Options{Assets: assets},
+		AssetServer:      &assetserver.Options{Assets: assets, Handler: app.photoHandler()},
 		BackgroundColour: background,
 		Windows: &windows.Options{
 			Theme: windows.SystemDefault,
