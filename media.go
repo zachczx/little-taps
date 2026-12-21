@@ -46,6 +46,21 @@ func parseAttendanceDate(raw string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("unrecognized attendance date %q", raw)
 }
 
+func parseAttendanceUntil(raw string) (time.Time, error) {
+	location, err := singapore()
+	if err != nil {
+		return time.Time{}, err
+	}
+	until, err := time.ParseInLocation("2006-01-02", raw, location)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("end date must be YYYY-MM-DD: %w", err)
+	}
+	if until.Format("2006-01-02") != raw {
+		return time.Time{}, fmt.Errorf("end date must be YYYY-MM-DD: %q", raw)
+	}
+	return until, nil
+}
+
 func attendanceTimestamp(date time.Time, rawClock string) (time.Time, bool, error) {
 	clock := strings.TrimSpace(rawClock)
 	if clock == "" || clock == "00:00" || clock == "--:--" || strings.EqualFold(clock, "null") || strings.EqualFold(clock, "none") {
