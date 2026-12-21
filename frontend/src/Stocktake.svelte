@@ -1,5 +1,7 @@
 <script>
+  import { tick } from 'svelte';
   import { callGo } from './bridge.js';
+  import { useContextMenu } from './menu.js';
 
   // refresh changes whenever the folder may have changed, such as after a save.
   // monthFolders offers to move files into month folders; busy disables mutations.
@@ -16,8 +18,13 @@
     selectedDate = '',
     onSelect = () => {},
     onLoaded = () => {},
-    onFillGaps = () => {}
+    onFillGaps = () => {},
+    onUseDate = () => {},
+    onCopy = () => {}
   } = $props();
+
+  const openMenu = useContextMenu();
+  let calendarEl = $state(null);
 
   let stock = $state(null);
   let error = $state('');
@@ -221,6 +228,16 @@
     return dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : '';
   });
 
+  // The one calendar day in the Tab order: the selected date, else today,
+  // else the first of the shown month.
+  let focusDate = $derived.by(() => {
+    if (!month) return '';
+    const prefix = `${month.year}-${pad(month.month + 1)}-`;
+    if (selectedDate.startsWith(prefix)) return selectedDate;
+    if (today.startsWith(prefix)) return today;
+    return `${prefix}01`;
+  });
+
   let restLabel = $derived(
     skipWeekends && skipHolidays
       ? 'Weekend or holiday, skipped'
@@ -303,6 +320,54 @@
 
   function toggleDate(dateKey) {
     onSelect(selectedDate === dateKey ? '' : dateKey);
+  }
+
+  function dayMenu(event, dateKey) {
+    openMenu(event, [
+      { label: 'Show photos', action: () => onSelect(dateKey) },
+      {
+        label: mode === 'attendance' ? 'Use as stop date' : 'Use as photo date',
+        action: () => onUseDate(dateKey),
+        disabled: busy
+      },
+      { label: 'Copy date', action: () => onCopy(dateKey) }
+    ]);
+  }
+
+  // Arrow keys move between days, a week for up and down, across months.
+  async function handleDayKey(event, dateKey) {
+    const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    let target;
+    if (event.key in steps) {
+      const next = new Date(`${dateKey}T00:00:00`);
+      next.setDate(next.getDate() + steps[event.key]);
+      target = isoDate(next);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      const parsed = new Date(`${dateKey}T00:00:00`);
+      const day =
+        event.key === 'Home'
+          ? 1
+          : new Date(parsed.getFullYear(), parsed.getMonth() + 1, 0).getDate();
+      target = isoDate(new Date(parsed.getFullYear(), parsed.getMonth(), day));
+    } else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      const parsed = new Date(`${dateKey}T00:00:00`);
+      const shifted = new Date(
+        parsed.getFullYear(),
+        parsed.getMonth() + (event.key === 'PageUp' ? -1 : 1),
+        1
+      );
+      const last = new Date(shifted.getFullYear(), shifted.getMonth() + 1, 0).getDate();
+      target = isoDate(
+        new Date(shifted.getFullYear(), shifted.getMonth(), Math.min(parsed.getDate(), last))
+      );
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const shown = monthOf(target);
+    if (shown.year !== month.year || shown.month !== month.month) month = shown;
+    await tick();
+    calendarEl?.querySelector(`[data-date="${target}"]`)?.focus();
   }
 
   function sideLabel(name, entry) {
@@ -442,7 +507,7 @@
       </button>
     </div>
 
-    <table class="calendar">
+    <table class="calendar" bind:this={calendarEl}>
       <thead>
         <tr>
           {#each weekdays as weekday}<th scope="col">{weekday}</th>{/each}
@@ -469,6 +534,9 @@
                     class="day-button"
                     type="button"
                     data-date={cell.key}
+                    tabindex={cell.key === focusDate ? 0 : -1}
+                    onkeydown={(event) => handleDayKey(event, cell.key)}
+                    oncontextmenu={(event) => dayMenu(event, cell.key)}
                     title={cellLabel(cell)}
                     aria-label={cellLabel(cell)}
                     aria-pressed={cell.key === selectedDate}
@@ -514,6 +582,7 @@
               class="activity-row-button"
               type="button"
               data-date={day.date}
+              oncontextmenu={(event) => dayMenu(event, day.date)}
               aria-pressed={day.date === selectedDate}
               onclick={() => toggleDate(day.date)}
             >

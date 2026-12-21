@@ -4,6 +4,9 @@
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
   import DayInspector from './DayInspector.svelte';
+  import ContextMenu from './ContextMenu.svelte';
+  import PhotoViewer from './PhotoViewer.svelte';
+  import { provideContextMenu } from './menu.js';
 
   function todayLocalISO() {
     const now = new Date();
@@ -53,6 +56,13 @@
   let monthFolders = $state(false);
   let settingsOpen = $state(false);
   let lightboxSrc = $state('');
+  // The open context menu { x, y, items } and photo viewer { photos, index }.
+  let menu = $state(null);
+  let viewer = $state(null);
+  // A short confirmation in the toolbar, such as "Copied".
+  let toolbarNote = $state('');
+  let toolbarNoteTimer = null;
+  provideContextMenu((x, y, items) => (menu = { x, y, items }));
 
   // Preflight (Doctor) check state.
   let checkingDoctor = $state(false);
@@ -123,7 +133,7 @@
   let testingAlert = $state(false);
   // The settings dialog and the lightbox make the page inert. The control
   // focused before one opened gets focus back when it closes.
-  let overlayOpen = $derived(settingsOpen || !!lightboxSrc);
+  let overlayOpen = $derived(settingsOpen || !!lightboxSrc || !!viewer);
   let returnFocus = null;
   $effect.pre(() => {
     if (overlayOpen && !returnFocus) {
@@ -661,31 +671,86 @@
     diagnosticsDir = '';
     status = 'starting';
     try {
-      await callGo('Start', {
-        mode,
-        serial: serial.trim(),
-        adbPath: adbPath.trim(),
-        output: output.trim(),
-        date,
-        startTime,
-        until,
-        profile,
-        maxItems: Number(maxItems),
-        downloadAttempts: Number(downloadAttempts),
-        stallMinutes,
-        pace: Number(pace),
-        photoSource,
-        alert: alertMode,
-        includeWeekends: !skipWeekends,
-        includeHolidays: !skipHolidays,
-        continue: continueRun,
-        monthFolders
-      });
+      await callGo('Start', runRequest());
       if (status === 'starting') status = 'running';
     } catch (error) {
       status = 'error';
       message = String(error);
     }
+  }
+
+  // The form as the desktop app's Start and CLICommand take it.
+  function runRequest() {
+    return {
+      mode,
+      serial: serial.trim(),
+      adbPath: adbPath.trim(),
+      output: output.trim(),
+      date,
+      startTime,
+      until,
+      profile,
+      maxItems: Number(maxItems),
+      downloadAttempts: Number(downloadAttempts),
+      stallMinutes,
+      pace: Number(pace),
+      photoSource,
+      alert: alertMode,
+      includeWeekends: !skipWeekends,
+      includeHolidays: !skipHolidays,
+      continue: continueRun,
+      monthFolders
+    };
+  }
+
+  function flashToolbar(text) {
+    toolbarNote = text;
+    if (toolbarNoteTimer) clearTimeout(toolbarNoteTimer);
+    toolbarNoteTimer = setTimeout(() => (toolbarNote = ''), 2500);
+  }
+
+  async function copyText(text, what = 'Copied') {
+    try {
+      await callGo('CopyText', text);
+      flashToolbar(what);
+    } catch (error) {
+      flashToolbar(String(error));
+    }
+  }
+
+  async function copyCLICommand() {
+    try {
+      const command = await callGo('CLICommand', runRequest());
+      await copyText(command, 'CLI command copied');
+    } catch (error) {
+      flashToolbar(String(error));
+    }
+  }
+
+  async function revealRunFile(file) {
+    try {
+      await callGo('RevealRunFile', file);
+    } catch (error) {
+      flashToolbar(String(error));
+    }
+  }
+
+  function eventMenu(menuEvent, event) {
+    menuEvent.preventDefault();
+    const items = [{ label: 'Copy message', action: () => copyText(event.message) }];
+    if (event.file) {
+      items.push(
+        { label: 'Copy path', action: () => copyText(event.file) },
+        { label: 'Reveal in Explorer', action: () => revealRunFile(event.file) }
+      );
+    }
+    if (event.current) {
+      items.push({
+        label: `Show ${event.current} in the stocktake`,
+        action: () => (selectedDate = event.current)
+      });
+    }
+    menu = { x: menuEvent.clientX, y: menuEvent.clientY, items };
   }
 
   async function stop() {
@@ -772,6 +837,7 @@
   }
 
   function handleKeydown(event) {
+    if (menu || viewer) return;
     if (event.key === 'Escape') {
       if (lightboxSrc) {
         event.preventDefault();
@@ -786,6 +852,20 @@
       if (selectedDate && !isEditableTarget(event.target)) {
         event.preventDefault();
         selectedDate = '';
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key === '.') {
+      if (busy && status !== 'stopping') {
+        event.preventDefault();
+        stop();
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && (event.key === '1' || event.key === '2')) {
+      if (!settingsOpen && !busy) {
+        event.preventDefault();
+        chooseMode(event.key === '1' ? 'activity' : 'attendance');
       }
       return;
     }
@@ -858,6 +938,16 @@
   <header class="topbar">
     <h1 class="visually-hidden">Small Wonder Scraper</h1>
     <div class="topbar-right">
+      {#if toolbarNote}<span class="toolbar-note" role="status">{toolbarNote}</span>{/if}
+      <button
+        class="settings-trigger"
+        type="button"
+        onclick={copyCLICommand}
+        disabled={busy}
+        title="Copy a PowerShell command that runs this setup with the command-line scraper"
+      >
+        Copy CLI command
+      </button>
       <button
         class="settings-trigger"
         type="button"
@@ -916,7 +1006,7 @@
           type="button"
           onclick={stop}
           disabled={status === 'stopping'}
-          title="Stop the run"
+          title="Stop the run (Ctrl+.)"
         >
           <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
             <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
@@ -946,6 +1036,7 @@
                   class={{ selected: mode === 'activity' }}
                   aria-pressed={mode === 'activity'}
                   onclick={() => chooseMode('activity')}
+                  title="Activity photos (Ctrl+1)"
                 >
                   Activity photos
                 </button>
@@ -954,6 +1045,7 @@
                   class={{ selected: mode === 'attendance' }}
                   aria-pressed={mode === 'attendance'}
                   onclick={() => chooseMode('attendance')}
+                  title="Attendance (Ctrl+2)"
                 >
                   Attendance
                 </button>
@@ -1289,6 +1381,8 @@
           onSelect={(next) => (selectedDate = next)}
           onLoaded={(next) => (stock = next)}
           onFillGaps={fillGaps}
+          onUseDate={pickDateFromStocktake}
+          onCopy={(text) => copyText(text)}
         />
       </div>
     </section>
@@ -1304,6 +1398,8 @@
           {busy}
           onPickDate={pickDateFromStocktake}
           onOpenPath={openPath}
+          onView={(photos, index) => (viewer = { photos, index })}
+          onCopy={(text) => copyText(text)}
           onChanged={() => (stockRefresh += 1)}
           onClose={() => (selectedDate = '')}
         />
@@ -1477,7 +1573,10 @@
         {#if shownEvents.length}
           <ol class={['event-list', logMode]} aria-live="polite" aria-relevant="additions">
             {#each shownEvents as event (event.id)}
-              <li class={`event-${event.kind}`}>
+              <li
+                class={`event-${event.kind}`}
+                oncontextmenu={(menuEvent) => eventMenu(menuEvent, event)}
+              >
                 <time>{event.time}</time>
                 <div>
                   <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
@@ -1545,4 +1644,22 @@
     <img src={lightboxSrc} alt="Enlarged emulator screen" />
     <span class="lightbox-hint">Click anywhere or press Esc to close</span>
   </button>
+{/if}
+
+{#if viewer}
+  <PhotoViewer
+    folder={output}
+    photos={viewer.photos}
+    bind:index={viewer.index}
+    onOpen={(path) =>
+      openPath(`${output.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`)}
+    onReveal={(path) => callGo('RevealInExplorer', output.trim(), path).catch(() => {})}
+    onCopyPath={(path) =>
+      copyText(`${output.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`)}
+    onClose={() => (viewer = null)}
+  />
+{/if}
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => (menu = null)} />
 {/if}

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"small-app-scraper/internal/alert"
+	"small-app-scraper/internal/cli"
 	"small-app-scraper/internal/proc"
 	"small-app-scraper/internal/scraper"
 
@@ -48,8 +49,17 @@ type scrapeRequest struct {
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
 func (r scrapeRequest) prepare() (scraper.Plan, error) {
+	options, err := r.options()
+	if err != nil {
+		return scraper.Plan{}, err
+	}
+	return scraper.Prepare(options)
+}
+
+// options converts the window's form into scraper options.
+func (r scrapeRequest) options() (scraper.Options, error) {
 	if r.StallMinutes < 0 || r.StallMinutes > scraper.MaxStallMinutes {
-		return scraper.Plan{}, fmt.Errorf("stall alert must be between 0 and %d minutes", scraper.MaxStallMinutes)
+		return scraper.Options{}, fmt.Errorf("stall alert must be between 0 and %d minutes", scraper.MaxStallMinutes)
 	}
 	pace := r.Pace
 	if pace == 0 {
@@ -61,7 +71,7 @@ func (r scrapeRequest) prepare() (scraper.Plan, error) {
 		// A request without a photo source, as from an older window, saves originals.
 		source = scraper.OriginalPhotos
 	}
-	return scraper.Prepare(scraper.Options{
+	return scraper.Options{
 		Mode: scraper.Mode(r.Mode), Serial: r.Serial, ADBPath: r.ADBPath, Output: r.Output,
 		Date: r.Date, StartTime: r.StartTime, Until: r.Until, Profile: r.Profile,
 		MaxItems: r.MaxItems, DownloadAttempts: r.DownloadAttempts,
@@ -70,7 +80,7 @@ func (r scrapeRequest) prepare() (scraper.Plan, error) {
 		SkipHolidays: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeHolidays,
 		MonthFolders: r.MonthFolders,
 		Continue:     scraper.Mode(r.Mode) == scraper.AttendanceMode && r.Continue,
-	})
+	}, nil
 }
 
 type uiDefaults struct {
@@ -159,6 +169,7 @@ type App struct {
 	// runOutput is the save folder of the latest run, whose saved photos
 	// the window may read back.
 	runOutput     string
+	thumbs        *thumbCache
 	shuttingDown  bool
 	emitEvent     func(scraper.Event)
 	captureScreen func(context.Context, string, string) ([]byte, error)
@@ -779,52 +790,94 @@ func (a *App) CaptureScreen(serial, adbPath string) (string, error) {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
 }
 
-// ReadPhotoPreview reads a saved photo inside folder and returns it as a data URL.
-func (a *App) ReadPhotoPreview(folder, relPath string) (string, error) {
-	full, err := resolveInFolder(folder, relPath)
+// ReadRunPhoto returns a thumbnail of a photo the latest run saved, given its
+// full path as the run reported it, as a data URL. Only files inside that
+// run's save folder can be read.
+func (a *App) ReadRunPhoto(file string) (string, error) {
+	full, err := a.runFile(file)
 	if err != nil {
 		return "", err
 	}
-	mimeType, ok := previewMimeType(filepath.Ext(full))
-	if !ok {
+	if _, ok := previewMimeType(filepath.Ext(full)); !ok {
 		return "", fmt.Errorf("unsupported preview file type: %s", filepath.Base(full))
 	}
-	info, err := os.Stat(full)
+	data, err := a.thumbnails().thumbnail(full, 240)
 	if err != nil {
 		return "", err
 	}
-	if !info.Mode().IsRegular() {
-		return "", errors.New("preview target is not a regular file")
-	}
-	if info.Size() > maxPreviewBytes {
-		return "", errors.New("photo is too large to preview")
-	}
-	data, err := os.ReadFile(full)
-	if err != nil {
-		return "", err
-	}
-	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data), nil
 }
 
-// ReadRunPhoto reads a photo the latest run saved, given its full path as the
-// run reported it, and returns it as a data URL. Only files inside that run's
-// save folder can be read.
-func (a *App) ReadRunPhoto(file string) (string, error) {
+// runFile checks that file, a full path a run reported, is inside the latest
+// run's save folder.
+func (a *App) runFile(file string) (string, error) {
 	a.mu.Lock()
 	folder := a.runOutput
 	a.mu.Unlock()
 	if folder == "" {
-		return "", errors.New("no run has saved photos yet")
+		return "", errors.New("no run has saved files yet")
 	}
 	full := filepath.Clean(strings.TrimSpace(file))
 	if !filepath.IsAbs(full) {
-		return "", errors.New("photo path must be absolute")
+		return "", errors.New("file path must be absolute")
 	}
 	rel, err := filepath.Rel(filepath.Clean(folder), full)
 	if err != nil {
-		return "", errors.New("photo is not in the run's save folder")
+		return "", errors.New("file is not in the run's save folder")
 	}
-	return a.ReadPhotoPreview(folder, rel)
+	return resolveInFolder(folder, rel)
+}
+
+func (a *App) thumbnails() *thumbCache {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.thumbs == nil {
+		a.thumbs = newThumbCache(thumbCacheEntries)
+	}
+	return a.thumbs
+}
+
+// RevealRunFile selects a file the latest run reported, such as a saved
+// photo or a no-photo note, in Explorer.
+func (a *App) RevealRunFile(file string) error {
+	full, err := a.runFile(file)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(full); err != nil {
+		return err
+	}
+	return revealPathInOS(full)
+}
+
+// CopyText puts text on the clipboard.
+func (a *App) CopyText(text string) error {
+	if a.ctx == nil {
+		return errors.New("the app has not started")
+	}
+	return wailsruntime.ClipboardSetText(a.ctx, text)
+}
+
+// CLICommand is the command line that runs the window's current form from
+// the command-line scraper, for PowerShell.
+func (a *App) CLICommand(request scrapeRequest) (string, error) {
+	options, err := request.options()
+	if err != nil {
+		return "", err
+	}
+	program := "small-app-scraper.exe"
+	if exe, err := os.Executable(); err == nil {
+		// The CLI is built beside the desktop app, in build/bin.
+		if sibling := filepath.Join(filepath.Dir(exe), program); fileExists(sibling) {
+			program = sibling
+		}
+	}
+	return cli.PowerShellCommand(program, cli.ScrapeArgs(options)), nil
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // ReadDiagnosticsScreenshot returns the device screenshot saved with a failed
