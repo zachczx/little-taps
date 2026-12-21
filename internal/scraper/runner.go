@@ -58,6 +58,9 @@ type Options struct {
 	Pace        float64
 	PhotoSource PhotoSource
 	Alert       string
+	// SkipWeekends moves an attendance run from Monday straight to Friday
+	// without reading Saturday and Sunday.
+	SkipWeekends bool
 }
 
 // Plan is a validated run returned by Prepare.
@@ -76,7 +79,11 @@ type Interaction struct {
 	// ConfirmExifTool asks whether ExifTool may write capture dates into saved
 	// photos that are not JPEGs. Nil means do not ask.
 	ConfirmExifTool func(ctx context.Context, count int) (bool, error)
-	WaitForAlerts   bool
+	// ConfirmMissingPhoto asks whether an attendance photo that did not
+	// download is missing in the app too. Nil means do not ask: the photo is
+	// noted as missing after the configured download attempts.
+	ConfirmMissingPhoto func(ctx context.Context, photo MissingPhoto) (MissingPhotoAnswer, error)
+	WaitForAlerts       bool
 }
 
 // DefaultOptions returns the defaults shared by the CLI and desktop app.
@@ -90,6 +97,7 @@ func DefaultOptions(mode Mode) Options {
 		options.Output, options.MaxItems = "downloaded_messages", 500
 	case AttendanceMode:
 		options.Output, options.MaxItems = "downloaded_photos", 100
+		options.SkipWeekends = true
 	}
 	return options
 }
@@ -231,7 +239,8 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 			plan.options.DownloadAttempts, notify, plan.options.StallAfter, interaction.ConfirmActivity)
 	case AttendanceMode:
 		return runAttendance(ctx, adb, undated, plan.profile, plan.options.Output, plan.options.MaxItems,
-			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter)
+			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter,
+			attendanceHooks{skipWeekends: plan.options.SkipWeekends, confirmMissing: interaction.ConfirmMissingPhoto, notify: notify})
 	default:
 		return fmt.Errorf("unsupported scrape mode %q", plan.options.Mode)
 	}

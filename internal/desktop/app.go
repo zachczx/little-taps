@@ -37,6 +37,9 @@ type scrapeRequest struct {
 	Pace             float64 `json:"pace"`
 	PhotoSource      string  `json:"photoSource"`
 	Alert            string  `json:"alert"`
+	// IncludeWeekends is the negative of SkipWeekends, so a request or saved
+	// setting without it keeps the default of skipping weekends.
+	IncludeWeekends bool `json:"includeWeekends"`
 }
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
@@ -59,6 +62,7 @@ func (r scrapeRequest) prepare() (scraper.Plan, error) {
 		Date: r.Date, StartTime: r.StartTime, Until: r.Until, Profile: r.Profile,
 		MaxItems: r.MaxItems, DownloadAttempts: r.DownloadAttempts,
 		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Pace: pace, PhotoSource: source, Alert: r.Alert,
+		SkipWeekends: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeWeekends,
 	})
 }
 
@@ -82,6 +86,7 @@ type appSettings struct {
 	Pace             float64 `json:"pace"`
 	PhotoSource      string  `json:"photoSource"`
 	Alert            string  `json:"alert"`
+	IncludeWeekends  bool    `json:"includeWeekends"`
 }
 
 type deviceInfo struct {
@@ -95,10 +100,17 @@ type activeRun struct {
 	done   chan struct{}
 }
 
+// pendingQuestion is a missing-photo question the run is waiting on.
+type pendingQuestion struct {
+	runID  int
+	answer chan scraper.MissingPhotoAnswer
+}
+
 type App struct {
 	ctx          context.Context
 	mu           sync.Mutex
 	active       *activeRun
+	question     *pendingQuestion
 	runID        int
 	shuttingDown bool
 	emitEvent    func(scraper.Event)
@@ -205,6 +217,7 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	if err := alert.ValidateMode(loaded.Alert); err == nil {
 		result.Alert = loaded.Alert
 	}
+	result.IncludeWeekends = loaded.IncludeWeekends
 	return result
 }
 
@@ -383,7 +396,13 @@ func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 		event.RunID = run.id
 		a.emit(event)
 	}
-	err := scraper.Execute(ctx, plan, scraper.Interaction{Report: report, ConfirmExifTool: a.confirmExifTool})
+	err := scraper.Execute(ctx, plan, scraper.Interaction{
+		Report:          report,
+		ConfirmExifTool: a.confirmExifTool,
+		ConfirmMissingPhoto: func(ctx context.Context, photo scraper.MissingPhoto) (scraper.MissingPhotoAnswer, error) {
+			return a.askMissingPhoto(ctx, run.id, photo, report)
+		},
+	})
 	event := scraper.Event{RunID: run.id, Kind: "finished", Message: "Run completed"}
 	switch {
 	case ctx.Err() != nil:
@@ -413,6 +432,52 @@ func (a *App) confirmExifTool(ctx context.Context, count int) (bool, error) {
 		return false, err
 	}
 	return answer == "Yes", nil
+}
+
+// askMissingPhoto shows a question in the window and waits for
+// AnswerMissingPhoto, or for the run to be stopped.
+func (a *App) askMissingPhoto(ctx context.Context, runID int, photo scraper.MissingPhoto, report func(scraper.Event)) (scraper.MissingPhotoAnswer, error) {
+	question := &pendingQuestion{runID: runID, answer: make(chan scraper.MissingPhotoAnswer, 1)}
+	a.mu.Lock()
+	a.question = question
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		if a.question == question {
+			a.question = nil
+		}
+		a.mu.Unlock()
+	}()
+	report(scraper.Event{
+		Kind:    "question",
+		Message: fmt.Sprintf("The %s photo for %s (%s) did not download. Is it missing in the app?", photo.Side, photo.Date, photo.Time),
+		Current: photo.Date,
+		Photo:   &photo,
+	})
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case answer := <-question.answer:
+		return answer, nil
+	}
+}
+
+// AnswerMissingPhoto answers the question the given run is waiting on.
+func (a *App) AnswerMissingPhoto(runID int, answer string) error {
+	reply := scraper.MissingPhotoAnswer(answer)
+	switch reply {
+	case scraper.PhotoMissingInApp, scraper.RetryMissingPhoto, scraper.StopOnMissingPhoto:
+	default:
+		return fmt.Errorf("unknown answer %q", answer)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.question == nil || a.question.runID != runID {
+		return errors.New("no question is waiting for an answer")
+	}
+	a.question.answer <- reply
+	a.question = nil
+	return nil
 }
 
 // finishRun releases ownership before observers can request another run.

@@ -39,6 +39,7 @@ func Run(args []string) error {
 		}
 		if stdinIsTerminal() {
 			interaction.ConfirmExifTool = confirmExifTool
+			interaction.ConfirmMissingPhoto = confirmMissingPhoto
 		}
 		plan, err := scraper.Prepare(options)
 		if err != nil {
@@ -141,6 +142,7 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 		fs.StringVar(&options.Profile, "profile", options.Profile, "coordinate profile: emulator or pixel8pro")
 		fs.IntVar(&options.MaxItems, "max-pages", options.MaxItems, "maximum attendance dates to visit (1-10000)")
 		fs.StringVar(&options.Until, "until", options.Until, "stop after this date (YYYY-MM-DD)")
+		fs.BoolVar(&options.SkipWeekends, "skip-weekends", options.SkipWeekends, "go from Monday straight to Friday without opening Saturday and Sunday")
 	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return options, yes, err
@@ -221,6 +223,43 @@ func confirmExifTool(ctx context.Context, count int) (bool, error) {
 		return false, err
 	}
 	fmt.Fprintf(os.Stdout, "Write capture dates into %d PNG or GIF photo(s) with ExifTool? [y/N] ", count)
+	reply, ok, err := readReply(ctx)
+	if err != nil || !ok {
+		return false, err
+	}
+	return reply == "y" || reply == "yes", nil
+}
+
+// confirmMissingPhoto asks in the terminal about an attendance photo that did
+// not download. Closed input stops the run rather than guessing.
+func confirmMissingPhoto(ctx context.Context, photo scraper.MissingPhoto) (scraper.MissingPhotoAnswer, error) {
+	fmt.Fprintf(os.Stdout, "\nThe %s photo for %s (%s) did not download. Check the app on the device.\n", photo.Side, photo.Date, photo.Time)
+	for {
+		fmt.Fprint(os.Stdout, "[m] it is missing in the app: note it and continue; [r] try again; [s] stop the run: ")
+		reply, ok, err := readReply(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return scraper.StopOnMissingPhoto, nil
+		}
+		switch reply {
+		case "m", "missing":
+			return scraper.PhotoMissingInApp, nil
+		case "r", "retry":
+			return scraper.RetryMissingPhoto, nil
+		case "s", "stop":
+			return scraper.StopOnMissingPhoto, nil
+		}
+	}
+}
+
+// readReply reads one lower-cased line from standard input; ok is false when
+// the input is closed without one.
+func readReply(ctx context.Context) (reply string, ok bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
 	type answer struct {
 		text string
 		err  error
@@ -232,20 +271,19 @@ func confirmExifTool(ctx context.Context, count int) (bool, error) {
 	}()
 	select {
 	case <-ctx.Done():
-		return false, ctx.Err()
+		return "", false, ctx.Err()
 	case got := <-read:
 		if got.err != nil && got.text == "" {
-			return false, nil
+			return "", false, nil
 		}
-		reply := strings.ToLower(strings.TrimSpace(got.text))
-		return reply == "y" || reply == "yes", nil
+		return strings.ToLower(strings.TrimSpace(got.text)), true, nil
 	}
 }
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|doctor|retime|alert-test] [flags]")
 	fmt.Fprintln(os.Stderr, "  CLI build; open small-wonder-scraper.exe for the desktop app")
-	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD]")
+	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false]")
 	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--start HH:MM:SS] [--max-photos N] [--yes] YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
 	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")

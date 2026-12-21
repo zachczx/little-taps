@@ -542,6 +542,32 @@ input.slider:disabled {
   padding-top: 5px;
   white-space: nowrap;
 }
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  margin-bottom: var(--space-6);
+  border: 1px solid var(--color-alert);
+  border-left-width: 4px;
+  border-radius: var(--radius-control);
+  background: var(--color-alert-bg);
+}
+.question strong {
+  color: var(--color-ink);
+  font-size: 14px;
+}
+.question p {
+  margin: 0;
+}
+.question-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.run-state.waiting {
+  color: var(--color-alert);
+}
 .notice {
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-6);
@@ -628,6 +654,7 @@ input.slider:disabled {
 .event-list li.event-stopped .event-kind {
   color: var(--color-muted);
 }
+.event-list li.event-question .event-kind,
 .event-list li.event-retry .event-kind,
 .event-list li.event-warning .event-kind,
 .event-list li.event-alert .event-kind {

@@ -89,6 +89,15 @@ func TestCLIAndAppPrepareSameScrape(t *testing.T) {
 				DownloadAttempts: 3, StallMinutes: 0, Alert: "off",
 			},
 		},
+		{
+			name: "attendance with weekends",
+			args: []string{"attendance", "--output", "photos", "--skip-weekends=false"},
+			request: scrapeRequest{
+				Mode: "attendance", Serial: "emulator-5554", Output: "photos", StartTime: "11:00:00",
+				Profile: "emulator", MaxItems: 100, DownloadAttempts: 3, StallMinutes: 1, Alert: "toast",
+				IncludeWeekends: true,
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			options, _, err := cli.ParseScrapeArgs(test.args)
@@ -232,6 +241,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.StallMinutes = 5
 	custom.Pace = 1.5
 	custom.PhotoSource = "recompressed"
+	custom.IncludeWeekends = true
 	if err := app.SaveSettings(custom); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +249,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
 		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 ||
-		loaded.PhotoSource != "recompressed" {
+		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
 	}
 }
@@ -251,5 +261,72 @@ func TestAppOpenPathRejectsMissingPath(t *testing.T) {
 	}
 	if err := app.OpenPath(t.TempDir() + "\\does-not-exist"); err == nil {
 		t.Fatal("missing path must fail")
+	}
+}
+
+func TestAppAnswersMissingPhotoQuestion(t *testing.T) {
+	app := &App{}
+	var events []scraper.Event
+	var mu sync.Mutex
+	report := func(event scraper.Event) {
+		mu.Lock()
+		events = append(events, event)
+		mu.Unlock()
+	}
+	photo := scraper.MissingPhoto{Date: "2026-12-01", Side: "sign-in", Time: "08:31"}
+	if err := app.AnswerMissingPhoto(7, "missing"); err == nil {
+		t.Fatal("an answer with no question waiting must be rejected")
+	}
+	result := make(chan scraper.MissingPhotoAnswer, 1)
+	go func() {
+		answer, err := app.askMissingPhoto(context.Background(), 7, photo, report)
+		if err != nil {
+			t.Error(err)
+		}
+		result <- answer
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		asked := len(events) == 1
+		mu.Unlock()
+		if asked {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the question was not reported")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if event := events[0]; event.Kind != "question" || event.Photo == nil || *event.Photo != photo {
+		t.Fatalf("question event = %+v", event)
+	}
+	if err := app.AnswerMissingPhoto(8, "missing"); err == nil {
+		t.Fatal("an answer for another run must be rejected")
+	}
+	if err := app.AnswerMissingPhoto(7, "maybe"); err == nil {
+		t.Fatal("an unknown answer must be rejected")
+	}
+	if err := app.AnswerMissingPhoto(7, "retry"); err != nil {
+		t.Fatal(err)
+	}
+	if answer := <-result; answer != scraper.RetryMissingPhoto {
+		t.Fatalf("answer = %q", answer)
+	}
+	if err := app.AnswerMissingPhoto(7, "retry"); err == nil {
+		t.Fatal("a question can be answered only once")
+	}
+}
+
+func TestAppMissingPhotoQuestionEndsWithRun(t *testing.T) {
+	app := &App{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := app.askMissingPhoto(ctx, 1, scraper.MissingPhoto{}, func(scraper.Event) {})
+	if err == nil {
+		t.Fatal("a stopped run must not wait for an answer")
+	}
+	if err := app.AnswerMissingPhoto(1, "missing"); err == nil {
+		t.Fatal("the question must be cleared when the run stops")
 	}
 }

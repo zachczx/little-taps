@@ -27,6 +27,10 @@
   let pace = $state(1);
   let photoSource = $state('original');
   let alertMode = $state('toast');
+  let skipWeekends = $state(true);
+  // A missing-photo question the run is waiting on, or null.
+  let question = $state(null);
+  let answering = $state(false);
   let status = $state('idle');
   let message = $state('');
   let current = $state('');
@@ -62,7 +66,8 @@
     alert: 'Alert',
     error: 'Error',
     finished: 'Done',
-    stopped: 'Stopped'
+    stopped: 'Stopped',
+    question: 'Needs you'
   };
   let statusText = $derived(
     {
@@ -75,6 +80,7 @@
       error: 'Needs attention'
     }[status]
   );
+  let headerText = $derived(question && busy ? 'Waiting for you' : statusText);
 
   onMount(() => {
     const unsubscribe = onScrapeEvent(handleEvent);
@@ -96,6 +102,7 @@
         pace = settings.pace || 1;
         photoSource = settings.photoSource || 'original';
         alertMode = settings.alert || 'toast';
+        skipWeekends = !settings.includeWeekends;
         output = mode === 'activity' ? activityOutput : attendanceOutput;
         maxItems = mode === 'activity' ? activityMax : attendanceMax;
         settingsLoaded = true;
@@ -130,7 +137,8 @@
       stallMinutes,
       pace: Number(pace),
       photoSource,
-      alert: alertMode
+      alert: alertMode,
+      includeWeekends: !skipWeekends
     };
   }
 
@@ -161,7 +169,8 @@
       stallMinutes,
       pace,
       photoSource,
-      alertMode
+      alertMode,
+      skipWeekends
     ];
     scheduleSaveSettings();
   });
@@ -249,11 +258,15 @@
     if (event.kind === 'saved') {
       saved += 1;
     }
+    if (event.kind === 'question' && event.photo) {
+      question = { runId: event.runId, message: event.message, ...event.photo };
+    }
     if (event.kind === 'progress' && status === 'starting') status = 'running';
     if (event.kind === 'error') {
       status = 'error';
       message = event.message;
     }
+    if (['finished', 'stopped', 'error'].includes(event.kind)) question = null;
     if (event.kind === 'finished' || event.kind === 'stopped') {
       status = event.kind;
       message = event.message;
@@ -268,6 +281,7 @@
     saved = 0;
     events = [];
     totalEvents = 0;
+    question = null;
     logFile = '';
     diagnosticsDir = '';
     status = 'starting';
@@ -286,7 +300,8 @@
         stallMinutes,
         pace: Number(pace),
         photoSource,
-        alert: alertMode
+        alert: alertMode,
+        includeWeekends: !skipWeekends
       });
       if (status === 'starting') status = 'running';
     } catch (error) {
@@ -303,6 +318,19 @@
     } catch (error) {
       status = 'error';
       message = String(error);
+    }
+  }
+
+  async function answerQuestion(answer) {
+    if (!question || answering) return;
+    answering = true;
+    try {
+      await callGo('AnswerMissingPhoto', question.runId, answer);
+      question = null;
+    } catch (error) {
+      message = String(error);
+    } finally {
+      answering = false;
     }
   }
 
@@ -354,8 +382,14 @@
         <p>Photo downloads from your Android app</p>
       </div>
     </div>
-    <div class={['run-state', { active: busy, error: status === 'error' }]} role="status">
-      <span class="state-dot"></span>{statusText}
+    <div
+      class={[
+        'run-state',
+        { active: busy && !question, waiting: busy && !!question, error: status === 'error' }
+      ]}
+      role="status"
+    >
+      <span class="state-dot"></span>{headerText}
     </div>
   </header>
 
@@ -480,6 +514,23 @@
                   Stop at date <span class="optional">optional</span>
                 </span><input id="until" type="date" bind:value={until} />
               </label>
+            </div>
+            <div class="field-group">
+              <label class="switch" for="skip-weekends">
+                <input
+                  id="skip-weekends"
+                  type="checkbox"
+                  role="switch"
+                  bind:checked={skipWeekends}
+                />
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="field-label">Skip weekends</span>
+              </label>
+              <p class="help">
+                {skipWeekends
+                  ? 'Goes from Monday straight to Friday. Turn off if there was weekend attendance.'
+                  : 'Opens Saturdays and Sundays too.'}
+              </p>
             </div>
           {/if}
 
@@ -694,6 +745,51 @@
           </strong>
         </div>
       </div>
+
+      {#if question && busy}
+        <div
+          class="question"
+          role="alertdialog"
+          aria-labelledby="question-title"
+          aria-describedby="question-text"
+        >
+          <strong id="question-title">Is this photo missing in the app?</strong>
+          <p id="question-text">
+            The {question.side} photo for {question.date} ({question.time}) did not download. Check
+            the photo on the device, then choose.
+          </p>
+          <div class="question-actions">
+            <button
+              class="button primary"
+              type="button"
+              disabled={answering}
+              onclick={() => answerQuestion('missing')}
+            >
+              Photo is missing
+            </button>
+            <button
+              class="button secondary"
+              type="button"
+              disabled={answering}
+              onclick={() => answerQuestion('retry')}
+            >
+              Try again
+            </button>
+            <button
+              class="button secondary"
+              type="button"
+              disabled={answering}
+              onclick={() => answerQuestion('stop')}
+            >
+              Stop run
+            </button>
+          </div>
+          <p class="help">
+            "Photo is missing" saves a note with the time and carries on. "Stop run" saves
+            diagnostics, for a photo the app shows that would not download.
+          </p>
+        </div>
+      {/if}
 
       {#if message}
         <div
