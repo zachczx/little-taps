@@ -2,29 +2,46 @@
   color-scheme: light;
   --font-ui: 'IBM Plex Sans', sans-serif;
   --font-data: 'IBM Plex Mono', monospace;
+  /* Tonal surface ramp: receding peripheral rails, base paper canvas, elevated
+     sheets/controls, and recessed wells. */
+  --color-rail: #f1f0ea;
   --color-paper: #f7f6f2;
   --color-sheet: #fffcf6;
-  --color-inset: #eeeee7;
+  --color-inset: #e7eae4;
+  --color-inset-hover: #dde2da;
   --color-ink: #1d302b;
-  --color-muted: #566a62;
+  --color-muted: #53675f;
   --color-rule: #cdd8cf;
+  --color-rule-subtle: #dde4dd;
   --color-action: #1d5c49;
   --color-action-hover: #164736;
   --color-action-ink: #f8fff9;
   /* Text on the page that needs attention, such as a hint. */
-  --color-alert: #8d520e;
-  /* Filled states: an alert is yellow with black text, an error red with
-     white text, and success a brighter green than the action color. */
+  --color-alert: #864d0b;
+  /* High-saturation fills reserved for compact pills and status badges. */
   --color-alert-fill: #f6c945;
   --color-alert-fill-ink: #16140c;
-  --color-missing: #d08a2a;
+  --color-missing: #cf8726;
   --color-missing-ink: #ffffff;
   --color-error: #c62828;
   --color-error-ink: #ffffff;
   --color-success: #1b7f45;
   --color-success-ink: #f3fff7;
+  /* Tonal semantic containers for multi-line banners, warnings, and questions. */
+  --color-warn-surface: #fbf3dc;
+  --color-warn-border: #dfb85c;
+  --color-warn-ink: #462b05;
+  --color-warn-muted: #6b4510;
+  --color-error-surface: #fbeaea;
+  --color-error-border: #e09898;
+  --color-error-ink: #6b1313;
+  --color-success-surface: #e7f4ec;
+  --color-success-border: #8ec6a4;
+  --color-success-ink: #104927;
   --color-focus: #20785d;
-  --shadow-panel: 0 12px 32px -22px #24403455;
+  --shadow-panel: 0 14px 34px -20px #1d302b45;
+  --shadow-overlay: 0 24px 56px -18px #1d302b66;
+  --shadow-float: 0 12px 28px -10px #1d302b4d;
   /* A soft ring around the selected date. */
   --color-selected-ring: #1d5c4933;
   --space-1: 4px;
@@ -39,18 +56,20 @@
   --radius-control: 8px;
 }
 
-/* Dark mode keeps the same roles: deep evergreen paper, pale ink, a lighter
-   action green with dark text on it, and the same yellow alert fill.
+/* Dark mode keeps the same roles on deep evergreen surfaces.
    theme.js sets data-theme from the Theme setting and, for System, from
    Windows. */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-paper: #141b18;
-  --color-sheet: #19211e;
-  --color-inset: #232d29;
+  --color-rail: #111715;
+  --color-paper: #151d1a;
+  --color-sheet: #1c2622;
+  --color-inset: #25312c;
+  --color-inset-hover: #2f3e38;
   --color-ink: #e4ebe7;
   --color-muted: #9fb0a8;
-  --color-rule: #34423c;
+  --color-rule: #33423c;
+  --color-rule-subtle: #283530;
   --color-action: #5bb592;
   --color-action-hover: #71c4a3;
   --color-action-ink: #0c1712;
@@ -63,7 +82,19 @@
   --color-error-ink: #ffffff;
   --color-success: #2e9a5d;
   --color-success-ink: #f3fff7;
+  --color-warn-surface: #282213;
+  --color-warn-border: #785d1e;
+  --color-warn-ink: #f6dda4;
+  --color-warn-muted: #dec07c;
+  --color-error-surface: #2b1719;
+  --color-error-border: #7d3337;
+  --color-error-ink: #fad0d0;
+  --color-success-surface: #15291f;
+  --color-success-border: #2c6847;
+  --color-success-ink: #c1edd3;
   --color-focus: #6fd0a8;
-  --shadow-panel: 0 12px 32px -22px #000000aa;
+  --shadow-panel: 0 14px 34px -20px #000000aa;
+  --shadow-overlay: 0 26px 60px -18px #000000cc;
+  --shadow-float: 0 14px 32px -10px #000000b8;
   --color-selected-ring: #5bb59244;
 }

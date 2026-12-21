@@ -26,29 +26,34 @@
   let dialogEl = $state(null);
 
   $effect(() => {
-    if (open && dialogEl) {
-      dialogEl.focus();
+    if (!dialogEl) return;
+    if (open && !dialogEl.open) {
+      dialogEl.showModal();
+    } else if (!open && dialogEl.open) {
+      dialogEl.close();
     }
   });
+
+  function handleDialogClose() {
+    if (open) onClose();
+  }
+
+  function handleBackdropClick(event) {
+    if (event.target === dialogEl) {
+      onClose();
+    }
+  }
 </script>
 
 {#if open}
-  <div class="modal-backdrop">
-    <button
-      class="modal-backdrop-hit"
-      type="button"
-      tabindex="-1"
-      aria-label="Close settings"
-      onclick={onClose}
-    ></button>
-    <div
-      class="modal"
-      bind:this={dialogEl}
-      tabindex="-1"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-title"
-    >
+  <dialog
+    class="modal-dialog"
+    bind:this={dialogEl}
+    aria-labelledby="settings-title"
+    onclose={handleDialogClose}
+    onclick={handleBackdropClick}
+  >
+    <div class="modal">
       <div class="modal-header">
         <div>
           <h2 id="settings-title">Settings</h2>
@@ -75,7 +80,8 @@
       <div class="modal-body">
         {#if busy}
           <p class="modal-busy-note" role="status">
-            A run is in progress. Stop the run to change settings.
+            A run is in progress. Theme and alert tests remain available; stop the run to edit
+            scrape parameters.
           </p>
         {/if}
 
@@ -91,10 +97,10 @@
           </div>
         </section>
 
-        <fieldset disabled={busy}>
-          <section class="settings-section">
-            <h3>While a run is active</h3>
+        <section class="settings-section">
+          <h3>Run behavior & alerts</h3>
 
+          <fieldset disabled={busy}>
             <div class="field-group">
               <div class="label-row">
                 <label class="field-label" for="settings-pace">Pace</label>
@@ -127,31 +133,33 @@
                 Slow it down if a slow device misses taps or photos.
               </p>
             </div>
+          </fieldset>
 
-            <div class="field-group">
-              <label class="field-label" for="settings-alert">Alert method</label>
-              <div class="output-row">
-                <select id="settings-alert" bind:value={alertMode}>
-                  <option value="toast">Windows toast</option>
-                  <option value="sound">Sound</option>
-                  <option value="popup">Popup</option>
-                  <option value="terminal">Log only</option>
-                  <option value="off">Off</option>
-                </select>
-                <button
-                  class="button secondary"
-                  type="button"
-                  onclick={onTestAlert}
-                  disabled={testingAlert || alertMode === 'off'}
-                >
-                  {testingAlert ? 'Sending…' : 'Test'}
-                </button>
-              </div>
-              {#if testAlertNote}
-                <p class="help" role="status">{testAlertNote}</p>
-              {/if}
+          <div class="field-group">
+            <label class="field-label" for="settings-alert">Alert method</label>
+            <div class="output-row">
+              <select id="settings-alert" bind:value={alertMode} disabled={busy}>
+                <option value="toast">Windows toast</option>
+                <option value="sound">Sound</option>
+                <option value="popup">Popup</option>
+                <option value="terminal">Log only</option>
+                <option value="off">Off</option>
+              </select>
+              <button
+                class="button secondary"
+                type="button"
+                onclick={onTestAlert}
+                disabled={testingAlert || alertMode === 'off'}
+              >
+                {testingAlert ? 'Sending…' : 'Test'}
+              </button>
             </div>
+            {#if testAlertNote}
+              <p class="help" role="status">{testAlertNote}</p>
+            {/if}
+          </div>
 
+          <fieldset disabled={busy}>
             <div class="field-group">
               <div class="switch-row">
                 <label class="switch" for="settings-stall-enabled">
@@ -185,8 +193,10 @@
                   : 'No alert if the run stops making progress.'}
               </p>
             </div>
-          </section>
+          </fieldset>
+        </section>
 
+        <fieldset disabled={busy}>
           <section class="settings-section">
             <h3>Attendance defaults</h3>
 
@@ -332,10 +342,10 @@
         <span class="shortcut-hint">
           <kbd>Ctrl</kbd>+<kbd>,</kbd> settings · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> start ·
           <kbd>Ctrl</kbd>+<kbd>.</kbd> stop · <kbd>Ctrl</kbd>+<kbd>1</kbd>/<kbd>2</kbd> mode ·
-          <kbd>F5</kbd> devices · arrows move in the calendar
+          <kbd>F5</kbd> devices · arrows scrub dates
         </span>
         <button class="button primary" type="button" onclick={onClose}>Done</button>
       </div>
     </div>
-  </div>
+  </dialog>
 {/if}
