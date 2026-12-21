@@ -33,4 +33,14 @@ Keep disposable build/test files in a fixed ignored directory inside this reposi
 - Preserve explicit device selection, bounded retries, resume checks, staged downloads, and verification before device-side cleanup.
 - Add focused tests for isolated behavior; mock ADB where possible. Automated checks do not establish live emulator navigation compatibility.
 - Do not commit downloaded photos, personal UI XML, generated bindings, or build artifacts.
-- Use short, imperative commit subjects. Report validation and device assumptions accurately.
+- Report validation and device assumptions accurately.
+
+## Commit and pull request guidelines
+
+Use unscoped Conventional Commit prefixes such as `feat:`, `fix:`, `refactor:`, `ci:` and `chore:`. Keep subjects imperative and scoped to one change, and do not add a parenthesized scope: use `feat: ...`, not `feat(cli): ...`. Pull request titles follow the same format.
+
+Give each commit a short body that says what changed and why, in prose or full-sentence bullets.
+
+Pull requests open with the problem or context in a few sentences, then list the changes, link the issue when there is one, and give the commands run. Say plainly what was verified and what was not, including whether anything was tried against a live emulator or device, and note known rough edges.
+
+Do not add agent attribution to commit messages or pull request descriptions: no Claude Code session links, `Claude-Session:` trailers, `Co-Authored-By:` agent trailers, or "Generated with Claude Code" lines. The checked-in `.claude/settings.json` turns off Claude Code's own attribution.
