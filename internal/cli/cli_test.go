@@ -91,6 +91,12 @@ func TestParseScrapeArgs(t *testing.T) {
 	if err != nil || attendance.SkipWeekends {
 		t.Fatalf("--skip-weekends=false was ignored: %+v, %v", attendance, err)
 	}
+	if attendance.Continue {
+		t.Fatal("continue must be off by default")
+	}
+	if continued, _, err := ParseScrapeArgs([]string{"attendance", "--continue"}); err != nil || !continued.Continue {
+		t.Fatalf("--continue was ignored: %+v, %v", continued, err)
+	}
 	if attendance.MonthFolders {
 		t.Fatal("month folders must be off by default")
 	}

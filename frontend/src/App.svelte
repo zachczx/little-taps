@@ -30,6 +30,7 @@
   let alertMode = $state('toast');
   let skipWeekends = $state(true);
   let skipHolidays = $state(true);
+  let continueRun = $state(false);
   let monthFolders = $state(false);
   // The year the save folder is named for, such as 2026, or ''.
   let outputYear = $derived(
@@ -146,6 +147,7 @@
         alertMode = settings.alert || 'toast';
         skipWeekends = !settings.includeWeekends;
         skipHolidays = !settings.includeHolidays;
+        continueRun = Boolean(settings.continue);
         monthFolders = Boolean(settings.monthFolders);
         output = mode === 'activity' ? activityOutput : attendanceOutput;
         maxItems = mode === 'activity' ? activityMax : attendanceMax;
@@ -184,6 +186,7 @@
       alert: alertMode,
       includeWeekends: !skipWeekends,
       includeHolidays: !skipHolidays,
+      continue: continueRun,
       monthFolders
     };
   }
@@ -218,6 +221,7 @@
       alertMode,
       skipWeekends,
       skipHolidays,
+      continueRun,
       monthFolders
     ];
     scheduleSaveSettings();
@@ -358,6 +362,7 @@
         alert: alertMode,
         includeWeekends: !skipWeekends,
         includeHolidays: !skipHolidays,
+        continue: continueRun,
         monthFolders
       });
       if (status === 'starting') status = 'running';
@@ -576,6 +581,18 @@
                   Stop at date <span class="optional">optional</span>
                 </span><input id="until" type="date" bind:value={until} />
               </label>
+            </div>
+            <div class="field-group">
+              <label class="switch" for="continue-run">
+                <input id="continue-run" type="checkbox" role="switch" bind:checked={continueRun} />
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="field-label">Continue from the earliest saved date</span>
+              </label>
+              <p class="help">
+                {continueRun
+                  ? 'Goes straight back to the oldest date in the save folder, without reading the dates after it, and carries on from there.'
+                  : 'Starts from the date the app shows, usually today.'}
+              </p>
             </div>
             <div class="field-group">
               <label class="switch" for="skip-weekends">

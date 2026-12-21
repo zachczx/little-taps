@@ -1,7 +1,9 @@
 package scraper
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -134,6 +136,20 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 	}
 	sort.Slice(result.Activity, func(i, j int) bool { return result.Activity[i].Date < result.Activity[j].Date })
 	return result, nil
+}
+
+// earliestSaved is the earliest attendance date with a photo or note in
+// folder or its month folders. A missing folder has none.
+func earliestSaved(folder string) (time.Time, bool, error) {
+	stock, err := TakeStock(folder, AttendanceMode)
+	if errors.Is(err, fs.ErrNotExist) {
+		return time.Time{}, false, nil
+	}
+	if err != nil || len(stock.Attendance) == 0 {
+		return time.Time{}, false, err
+	}
+	date, err := parseAttendanceDate(stock.Attendance[0].Date)
+	return date, err == nil, err
 }
 
 // stockFiles lists the files in folder and in its month folders, 01 to 12,

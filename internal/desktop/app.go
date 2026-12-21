@@ -42,6 +42,7 @@ type scrapeRequest struct {
 	IncludeWeekends bool `json:"includeWeekends"`
 	IncludeHolidays bool `json:"includeHolidays"`
 	MonthFolders    bool `json:"monthFolders"`
+	Continue        bool `json:"continue"`
 }
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
@@ -67,6 +68,7 @@ func (r scrapeRequest) prepare() (scraper.Plan, error) {
 		SkipWeekends: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeWeekends,
 		SkipHolidays: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeHolidays,
 		MonthFolders: r.MonthFolders,
+		Continue:     scraper.Mode(r.Mode) == scraper.AttendanceMode && r.Continue,
 	})
 }
 
@@ -93,6 +95,7 @@ type appSettings struct {
 	IncludeWeekends  bool    `json:"includeWeekends"`
 	IncludeHolidays  bool    `json:"includeHolidays"`
 	MonthFolders     bool    `json:"monthFolders"`
+	Continue         bool    `json:"continue"`
 }
 
 type deviceInfo struct {
@@ -226,6 +229,7 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result.IncludeWeekends = loaded.IncludeWeekends
 	result.IncludeHolidays = loaded.IncludeHolidays
 	result.MonthFolders = loaded.MonthFolders
+	result.Continue = loaded.Continue
 	return result
 }
 
