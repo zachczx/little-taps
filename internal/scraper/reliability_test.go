@@ -407,3 +407,95 @@ func TestEnsureGridDoesNotPressBackWhenReadsFail(t *testing.T) {
 		t.Fatalf("expected the read error, got %v", err)
 	}
 }
+
+// noPhotoDevice fakes a time whose photo was never uploaded: the viewer
+// opens but no picture arrives. Back returns to the grid when backWorks.
+func noPhotoDevice(t *testing.T, backWorks bool, steps *[]string) *adbClient {
+	t.Helper()
+	onGrid := true
+	return &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
+			return nil, nil
+		case strings.HasPrefix(cmd, "shell input tap "):
+			*steps = append(*steps, "tap")
+			onGrid = false
+		case cmd == "shell input keyevent 4":
+			*steps = append(*steps, "back")
+			onGrid = backWorks
+		case cmd == "shell "+uiDumpCommand():
+			*steps = append(*steps, "dump")
+			if onGrid {
+				return []byte(gridScreen), nil
+			}
+			return []byte(`<hierarchy><node resource-id="viewer"/></hierarchy>`), nil
+		default:
+			t.Fatalf("unexpected ADB command: %s", cmd)
+		}
+		return nil, nil
+	}}
+}
+
+func TestMissingAttendancePhotoWritesNoteAndContinues(t *testing.T) {
+	profile, err := attendanceProfile("emulator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps, warnings []string
+	adb := noPhotoDevice(t, true, &steps)
+	adb.report = func(event Event) {
+		if event.Kind == "warning" {
+			warnings = append(warnings, event.Message)
+		}
+	}
+	output := t.TempDir()
+	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
+	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2026-12-01", signInSide, profile.signIn, stamp, 1); err != nil {
+		t.Fatalf("a missing photo must not stop the run: %v", err)
+	}
+	if want := "tap,tap,dump,back,dump"; strings.Join(steps, ",") != want {
+		t.Fatalf("steps = %v, want %s", steps, want)
+	}
+	note := filepath.Join(output, "2026-12-01_0831_sign-in.no-photo.txt")
+	data, err := os.ReadFile(note)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := string(data); !strings.Contains(text, "No sign-in photo was downloaded for 2026-12-01.") || !strings.Contains(text, "Sign-in time: 08:31") {
+		t.Fatalf("note text = %q", text)
+	}
+	if info, err := os.Stat(note); err != nil || !info.ModTime().Equal(stamp) {
+		t.Fatalf("note time = %v, want %v (%v)", info.ModTime(), stamp, err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "No sign-in photo for 2026-12-01") {
+		t.Fatalf("warnings = %v", warnings)
+	}
+
+	// A later run treats the note like a saved photo and touches nothing.
+	adb.runFn = func(_ context.Context, args ...string) ([]byte, error) {
+		t.Fatalf("a noted photo must be skipped, got ADB command %v", args)
+		return nil, nil
+	}
+	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2026-12-01", signInSide, profile.signIn, stamp, 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMissingAttendancePhotoStopsWhenGridDoesNotReturn(t *testing.T) {
+	profile, err := attendanceProfile("emulator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	adb := noPhotoDevice(t, false, &steps)
+	output := t.TempDir()
+	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
+	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2026-12-01", signInSide, profile.signIn, stamp, 1)
+	if !errors.Is(err, errNoDevicePhoto) || !strings.Contains(err.Error(), "could not return to attendance grid") {
+		t.Fatalf("expected the run to stop off the grid, got %v", err)
+	}
+	if entries, _ := os.ReadDir(output); len(entries) != 0 {
+		t.Fatalf("no note should be written off the grid: %v", entries)
+	}
+}

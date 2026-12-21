@@ -2,6 +2,7 @@ package scraper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -223,6 +224,9 @@ func (a *adbClient) waitNewPicture(ctx context.Context, before []string, wait ti
 	}
 }
 
+// errNoDevicePhoto means every download tap passed without a new picture.
+var errNoDevicePhoto = errors.New("no new device photo")
+
 // downloadPicture keeps the original directory snapshot across attempts so a
 // late file from an earlier tap is still recognized before another swipe.
 func (a *adbClient) downloadPicture(ctx context.Context, button coordinate, attempts int, wait time.Duration) (string, error) {
@@ -255,7 +259,7 @@ func (a *adbClient) downloadPicture(ctx context.Context, button coordinate, atte
 			}
 		}
 	}
-	return "", fmt.Errorf("no new device photo after %d download attempts", attempts)
+	return "", fmt.Errorf("%w after %d download attempts", errNoDevicePhoto, attempts)
 }
 
 // checkPictureName rejects a device filename that could name another folder.
