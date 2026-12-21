@@ -762,3 +762,29 @@ func TestEarliestSaved(t *testing.T) {
 		t.Fatalf("earliest = %v, %v, %v", date, found, err)
 	}
 }
+
+func TestRunPreflightFailuresMatchErrPreflight(t *testing.T) {
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch {
+		case strings.Contains(cmd, "wm size"):
+			return []byte("Physical size: 1080x1920\n"), nil
+		default:
+			return nil, fmt.Errorf("unexpected ADB command: %s", cmd)
+		}
+	}}
+	err := runPreflight(context.Background(), adb, ActivityMode, attendanceCoordinates{})
+	if !errors.Is(err, ErrPreflight) {
+		t.Fatalf("expected a preflight error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "1080x1920") || strings.Contains(err.Error(), ErrPreflight.Error()) {
+		t.Fatalf("preflight error should keep its own message, got %q", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelled := &adbClient{runFn: func(ctx context.Context, _ ...string) ([]byte, error) { return nil, ctx.Err() }}
+	if err := runPreflight(ctx, cancelled, ActivityMode, attendanceCoordinates{}); errors.Is(err, ErrPreflight) {
+		t.Fatalf("a cancelled run is not a preflight failure, got %v", err)
+	}
+}

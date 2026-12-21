@@ -95,6 +95,12 @@ const (
 	minWindowHeight     = 560
 	maxWindowWidth      = 3840
 	maxWindowHeight     = 2160
+	defaultSetupWidth   = 368
+	minSetupWidth       = 280
+	maxSetupWidth       = 560
+	defaultSideWidth    = 400
+	minSideWidth        = 300
+	maxSideWidth        = 680
 	maxPreviewBytes     = 20 << 20
 )
 
@@ -119,6 +125,8 @@ type appSettings struct {
 	Continue         bool    `json:"continue"`
 	// Theme is system, light or dark.
 	Theme           string `json:"theme"`
+	SetupWidth      int    `json:"setupWidth,omitempty"`
+	SideWidth       int    `json:"sideWidth,omitempty"`
 	WindowWidth     int    `json:"windowWidth,omitempty"`
 	WindowHeight    int    `json:"windowHeight,omitempty"`
 	WindowX         int    `json:"windowX,omitempty"`
@@ -174,6 +182,7 @@ type App struct {
 	thumbs        *thumbCache
 	shuttingDown  bool
 	emitEvent     func(scraper.Event)
+	emitDrop      func(string)
 	captureScreen func(context.Context, string, string) ([]byte, error)
 	taskbarUpdate func(taskbarState, uint64, uint64)
 	flashWindow   func()
@@ -182,9 +191,49 @@ type App struct {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.emitEvent = func(event scraper.Event) { wailsruntime.EventsEmit(ctx, "scrape:event", event) }
+	a.emitDrop = func(folder string) { wailsruntime.EventsEmit(ctx, "desktop:folder-dropped", folder) }
 	a.captureScreen = scraper.CaptureScreen
 	a.taskbarUpdate = setTaskbarProgress
 	a.flashWindow = flashTaskbarAttention
+	wailsruntime.OnFileDrop(ctx, func(_, _ int, paths []string) {
+		a.handleFileDrop(paths)
+	})
+}
+
+// ResolveDroppedFolder resolves the first dropped Explorer path to a directory
+// (or a dropped file's parent directory).
+func ResolveDroppedFolder(paths []string) (string, error) {
+	for _, raw := range paths {
+		clean := strings.TrimSpace(raw)
+		if clean == "" {
+			continue
+		}
+		clean = filepath.Clean(clean)
+		info, err := os.Stat(clean)
+		if err != nil {
+			return "", err
+		}
+		if info.IsDir() {
+			return clean, nil
+		}
+		if info.Mode().IsRegular() {
+			return filepath.Dir(clean), nil
+		}
+	}
+	return "", errors.New("no folder found in dropped items")
+}
+
+func (a *App) handleFileDrop(paths []string) {
+	if a.hasActiveRun() {
+		return
+	}
+	folder, err := ResolveDroppedFolder(paths)
+	if err != nil || folder == "" {
+		return
+	}
+	if a.emitDrop != nil {
+		a.emitDrop(folder)
+	}
 }
 
 // domReady moves the window to where it was last closed, then shows it. The
@@ -326,6 +375,8 @@ func (a *App) defaultSettings() appSettings {
 		PhotoSource:      string(scraper.OriginalPhotos),
 		Alert:            "toast",
 		Theme:            themeSystem,
+		SetupWidth:       defaultSetupWidth,
+		SideWidth:        defaultSideWidth,
 	}
 }
 
@@ -341,12 +392,12 @@ func usesDark(theme string) bool {
 }
 
 // windowBackground is the colour the window shows before the page paints,
-// the page's paper colour in light or dark.
+// matching the command bar rail colour in light or dark.
 func windowBackground(dark bool) (r, g, b uint8) {
 	if dark {
-		return 20, 27, 24
+		return 17, 23, 21
 	}
-	return 247, 246, 242
+	return 241, 240, 234
 }
 
 // SetTheme applies a theme setting, system, light or dark, to the title bar
@@ -429,6 +480,12 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	case themeLight, themeDark:
 		result.Theme = loaded.Theme
 	}
+	if loaded.SetupWidth > 0 {
+		result.SetupWidth = min(maxSetupWidth, max(minSetupWidth, loaded.SetupWidth))
+	}
+	if loaded.SideWidth > 0 {
+		result.SideWidth = min(maxSideWidth, max(minSideWidth, loaded.SideWidth))
+	}
 	if loaded.WindowWidth >= minWindowWidth && loaded.WindowWidth <= maxWindowWidth {
 		result.WindowWidth = loaded.WindowWidth
 	}
@@ -478,15 +535,29 @@ func (a *App) SaveSettings(settings appSettings) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	// Preserve saved window geometry when form saves omit window fields.
+	// Preserve saved window geometry and pane widths when form saves omit them.
+	var existing *appSettings
+	loadExisting := func() appSettings {
+		if existing == nil {
+			loaded := a.LoadSettings()
+			existing = &loaded
+		}
+		return *existing
+	}
 	if settings.WindowWidth == 0 && settings.WindowHeight == 0 && !settings.WindowHasPos && !settings.WindowMaximized {
-		existing := a.LoadSettings()
-		settings.WindowWidth = existing.WindowWidth
-		settings.WindowHeight = existing.WindowHeight
-		settings.WindowX = existing.WindowX
-		settings.WindowY = existing.WindowY
-		settings.WindowHasPos = existing.WindowHasPos
-		settings.WindowMaximized = existing.WindowMaximized
+		prev := loadExisting()
+		settings.WindowWidth = prev.WindowWidth
+		settings.WindowHeight = prev.WindowHeight
+		settings.WindowX = prev.WindowX
+		settings.WindowY = prev.WindowY
+		settings.WindowHasPos = prev.WindowHasPos
+		settings.WindowMaximized = prev.WindowMaximized
+	}
+	if settings.SetupWidth == 0 {
+		settings.SetupWidth = loadExisting().SetupWidth
+	}
+	if settings.SideWidth == 0 {
+		settings.SideWidth = loadExisting().SideWidth
 	}
 	clean := sanitizeSettings(settings, a.defaultSettings())
 	data, err := json.MarshalIndent(clean, "", "  ")
@@ -652,6 +723,7 @@ func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 		a.setTaskbar(taskbarNone, 0, 0)
 	case err != nil:
 		event.Kind, event.Message = "error", err.Error()
+		event.Preflight = errors.Is(err, scraper.ErrPreflight)
 		a.setTaskbar(taskbarError, 1, 1)
 		a.flashAttention()
 	default:

@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { callGo, onScrapeEvent } from './bridge.js';
+  import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
   import DayInspector from './DayInspector.svelte';
@@ -57,6 +57,12 @@
   let monthFolders = $state(false);
   let settingsOpen = $state(false);
   let theme = $state(storedTheme());
+  let setupWidth = $state(368);
+  let sideWidth = $state(400);
+  let setupCollapsed = $state(false);
+  let autoCollapsedSetup = false;
+  let draggingSplitter = $state('');
+  let sideTab = $state('monitor');
   let lightboxSrc = $state('');
   let lightboxEl = $state(null);
   // The open context menu { x, y, items } and photo viewer { photos, index }.
@@ -119,7 +125,6 @@
   let failureShot = $state('');
   // Where an activity run for the chosen date would continue.
   let activityForecast = $state(null); // { saved, problem }
-  let checkingStart = $state(false);
   let tipDismissed = $state(localStorage.getItem('notificationTipDismissed') === '1');
   // Attendance dates read in this run, and how far it has to go when a stop
   // date or year folder says where it ends; daysTotal is 0 otherwise.
@@ -238,7 +243,65 @@
   let inspectedHoliday = $derived(
     (stock?.holidays ?? []).find((day) => day.date === selectedDate)?.name ?? ''
   );
-  let showInspector = $derived(!!selectedDate && !(question && busy));
+
+  function selectDate(next) {
+    selectedDate = next;
+    sideTab = next ? 'day' : 'monitor';
+  }
+
+  function toggleSetup() {
+    setupCollapsed = !setupCollapsed;
+    autoCollapsedSetup = false;
+  }
+
+  function resetSplitter(which) {
+    if (which === 'setup') setupWidth = 368;
+    else sideWidth = 400;
+  }
+
+  function handleSplitterKey(which, event) {
+    const step = event.shiftKey ? 32 : 16;
+    if (event.key === 'Home') {
+      event.preventDefault();
+      resetSplitter(which);
+      return;
+    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const dir = event.key === 'ArrowRight' ? 1 : -1;
+    if (which === 'setup') {
+      setupWidth = Math.min(560, Math.max(280, setupWidth + dir * step));
+    } else {
+      sideWidth = Math.min(680, Math.max(300, sideWidth - dir * step));
+    }
+  }
+
+  function startSplitterDrag(which, event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const el = event.currentTarget;
+    el.setPointerCapture(event.pointerId);
+    draggingSplitter = which;
+    const startX = event.clientX;
+    const startWidth = which === 'setup' ? setupWidth : sideWidth;
+    const onMove = (moveEvent) => {
+      const delta = moveEvent.clientX - startX;
+      if (which === 'setup') {
+        setupWidth = Math.round(Math.min(560, Math.max(280, startWidth + delta)));
+      } else {
+        sideWidth = Math.round(Math.min(680, Math.max(300, startWidth - delta)));
+      }
+    };
+    const onEnd = () => {
+      draggingSplitter = '';
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onEnd);
+      el.removeEventListener('pointercancel', onEnd);
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onEnd);
+    el.addEventListener('pointercancel', onEnd);
+  }
 
   // The next step after a run stopped or failed. Continue jumps to the
   // earliest saved date, which is where an interrupted run stopped only when
@@ -444,6 +507,12 @@
 
   onMount(() => {
     const unsubscribe = onScrapeEvent(handleEvent);
+    const unsubscribeDrop = onFolderDrop((droppedFolder) => {
+      if (busy || !droppedFolder) return;
+      output = droppedFolder;
+      saveSettingsNow();
+      flashToast(`Save folder set to ${droppedFolder}`);
+    });
     callGo('LoadSettings')
       .then((settings) => {
         mode = settings.mode || 'activity';
@@ -467,6 +536,12 @@
         continueRun = Boolean(settings.continue);
         monthFolders = Boolean(settings.monthFolders);
         theme = settings.theme || 'system';
+        if (settings.setupWidth >= 280 && settings.setupWidth <= 560) {
+          setupWidth = settings.setupWidth;
+        }
+        if (settings.sideWidth >= 300 && settings.sideWidth <= 680) {
+          sideWidth = settings.sideWidth;
+        }
         output = mode === 'activity' ? activityOutput : attendanceOutput;
         settingsLoaded = true;
         refreshDevices();
@@ -480,6 +555,7 @@
       if (toastNoteTimer) clearTimeout(toastNoteTimer);
       if (cliCopiedTimer) clearTimeout(cliCopiedTimer);
       if (lastPhotoTimer) clearTimeout(lastPhotoTimer);
+      unsubscribeDrop();
       unsubscribe();
     };
   });
@@ -506,7 +582,9 @@
       includeHolidays: !skipHolidays,
       continue: continueRun,
       monthFolders,
-      theme
+      theme,
+      setupWidth,
+      sideWidth
     };
   }
 
@@ -543,7 +621,9 @@
       skipHolidays,
       continueRun,
       monthFolders,
-      theme
+      theme,
+      setupWidth,
+      sideWidth
     ];
     scheduleSaveSettings();
   });
@@ -713,8 +793,17 @@
     if (['finished', 'stopped', 'error'].includes(event.kind)) {
       question = null;
       lightboxSrc = '';
-      // Show the outcome, not a date inspected during the run.
-      selectedDate = '';
+      if (autoCollapsedSetup) {
+        setupCollapsed = false;
+        autoCollapsedSetup = false;
+      }
+      if (event.kind === 'error') {
+        sideTab = 'monitor';
+      }
+      if (event.kind === 'error' && event.preflight) {
+        setupCollapsed = false;
+        queueMicrotask(runDoctor);
+      }
     }
     if (event.kind === 'finished' || event.kind === 'stopped') {
       status = event.kind;
@@ -780,29 +869,23 @@
     localStorage.setItem('notificationTipDismissed', '1');
   }
 
-  // Runs the preflight check before a run and stops on the first failing
-  // item, so the problem is named before the run starts.
+  // Starts the run straight away: the run checks the screen once itself. When
+  // that check fails, the itemised preflight check runs to say what to fix.
   async function start() {
-    if (busy || !ready || checkingStart) return;
-    checkingStart = true;
-    message = '';
-    try {
-      await runDoctor();
-    } finally {
-      checkingStart = false;
-    }
-    const failed = doctorReport?.items?.find((item) => item.status === 'fail');
-    if (failed) {
-      status = 'idle';
-      message = `Preflight check failed: ${failed.label}: ${failed.detail}. Fix it, then start again.`;
-      return;
-    }
+    if (busy || !ready) return;
     await startRun();
   }
 
   async function startRun() {
     if (busy || !ready) return;
     saveSettingsNow();
+    if (!setupCollapsed) {
+      setupCollapsed = true;
+      autoCollapsedSetup = true;
+    } else {
+      autoCollapsedSetup = false;
+    }
+    sideTab = 'monitor';
     message = '';
     current = '';
     saved = 0;
@@ -814,7 +897,6 @@
     daysDone = 0;
     daysTotal = 0;
     runMode = mode;
-    selectedDate = '';
     if (lastPhotoTimer) {
       clearTimeout(lastPhotoTimer);
       lastPhotoTimer = null;
@@ -917,7 +999,7 @@
     if (event.current) {
       items.push({
         label: `Show ${event.current} in the stocktake`,
-        action: () => (selectedDate = event.current)
+        action: () => selectDate(event.current)
       });
     }
     menu = { x: menuEvent.clientX, y: menuEvent.clientY, items };
@@ -1019,9 +1101,30 @@
         settingsOpen = false;
         return;
       }
-      if (selectedDate && !isEditableTarget(event.target)) {
+      if (!isEditableTarget(event.target)) {
+        if (sideTab === 'day') {
+          event.preventDefault();
+          sideTab = 'monitor';
+          return;
+        }
+        if (selectedDate) {
+          event.preventDefault();
+          selectedDate = '';
+        }
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
+      if (!settingsOpen) {
         event.preventDefault();
-        selectedDate = '';
+        toggleSetup();
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key === '3') {
+      if (!settingsOpen) {
+        event.preventDefault();
+        sideTab = sideTab === 'monitor' ? 'day' : 'monitor';
       }
       return;
     }
@@ -1107,7 +1210,84 @@
 <div class="app-shell" inert={overlayOpen}>
   <header class="topbar">
     <h1 class="visually-hidden">Small Wonder Scraper</h1>
-    <div class="topbar-right">
+    <div class="topbar-left">
+      <button
+        class={['rail-toggle', { active: !setupCollapsed }]}
+        type="button"
+        aria-expanded={!setupCollapsed}
+        aria-controls="setup-pane"
+        onclick={toggleSetup}
+        title="Toggle setup pane (Ctrl+B)"
+      >
+        <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+          <rect
+            x="2.5"
+            y="3.5"
+            width="15"
+            height="13"
+            rx="2.2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          />
+          <path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+        <span>Setup</span>
+      </button>
+      <div
+        class={[
+          'run-state',
+          {
+            active: busy && !question,
+            waiting: busy && !!question,
+            success: status === 'finished',
+            error: status === 'error'
+          }
+        ]}
+        role="status"
+      >
+        <span class="state-dot"></span>{headerText}
+      </div>
+    </div>
+
+    {#if busy || setupCollapsed}
+      <div class="topbar-center" aria-label={busy ? 'Active run summary' : 'Current setup summary'}>
+        <strong>{(busy ? runMode : mode) === 'activity' ? 'Activity' : 'Attendance'}</strong>
+        <span class="topbar-meta">{runSummary}</span>
+        {#if output.trim()}
+          <span class="path-text topbar-path" title={output}>{output}</span>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="topbar-actions">
+      {#if busy}
+        <button
+          class="button stop compact topbar-cta"
+          type="button"
+          onclick={stop}
+          disabled={status === 'stopping'}
+          title="Stop the run (Ctrl+.)"
+        >
+          <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+            <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
+          </svg>
+          <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
+        </button>
+      {:else if setupCollapsed}
+        <button
+          class="button primary compact topbar-cta"
+          type="button"
+          onclick={start}
+          disabled={!ready}
+          title="Start run (Ctrl+Enter)"
+        >
+          <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+            <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
+          </svg>
+          <span>Start run</span>
+        </button>
+      {/if}
       <button
         class={['settings-trigger', { copied: cliCopied }]}
         type="button"
@@ -1159,48 +1339,24 @@
           <span class="settings-dot" aria-label="Custom settings active"></span>
         {/if}
       </button>
-      <div
-        class={[
-          'run-state',
-          {
-            active: busy && !question,
-            waiting: busy && !!question,
-            success: status === 'finished',
-            error: status === 'error'
-          }
-        ]}
-        role="status"
-      >
-        <span class="state-dot"></span>{headerText}
-      </div>
     </div>
   </header>
 
-  <main class={['workspace', busy ? 'phase-run' : 'phase-idle']}>
-    {#if busy}
-      <section class="run-bar" aria-label="Current run">
-        <div class="run-bar-text">
-          <strong>{mode === 'activity' ? 'Activity' : 'Attendance'} run</strong>
-          <span>{runSummary}</span>
-          <span class="path-text" title={output}>{output}</span>
-        </div>
-        <button
-          class="button stop run-bar-stop"
-          type="button"
-          onclick={stop}
-          disabled={status === 'stopping'}
-          title="Stop the run (Ctrl+.)"
-        >
-          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-            <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
-          </svg>
-          <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
-        </button>
-      </section>
-    {:else}
-      <section class="setup" aria-labelledby="setup-heading">
-        <div class="section-heading">
-          <h2 id="setup-heading">Set up a run</h2>
+  <main
+    class={[
+      'workspace',
+      { 'setup-collapsed': setupCollapsed, 'is-resizing': Boolean(draggingSplitter) }
+    ]}
+    style:--setup-w={`${setupWidth}px`}
+    style:--side-w={`${sideWidth}px`}
+  >
+    {#if !setupCollapsed}
+      <section id="setup-pane" class="setup" aria-labelledby="setup-heading">
+        <div class="section-heading setup-heading-row">
+          <h2 id="setup-heading">{busy ? 'Active run setup' : 'Set up a run'}</h2>
+          {#if busy}
+            <span class="setup-readonly-pill">Read-only</span>
+          {/if}
         </div>
 
         <form
@@ -1345,7 +1501,10 @@
             {/if}
 
             <div class="field-group">
-              <label class="field-label" for="output">Save photos to</label>
+              <div class="label-row">
+                <label class="field-label" for="output">Save photos to</label>
+                <span class="optional">or drop a folder</span>
+              </div>
               <div class="output-row">
                 <input
                   class="path-input"
@@ -1444,30 +1603,55 @@
           </fieldset>
 
           <div class="actions">
-            <button
-              class="button primary primary-cta"
-              type="submit"
-              disabled={!ready || checkingStart}
-              aria-describedby={!ready ? 'start-hint' : undefined}
-            >
-              <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
-              </svg>
-              <span>
-                {checkingStart
-                  ? 'Checking the screen…'
-                  : `Start ${mode === 'activity' ? 'activity' : 'attendance'} run`}
-              </span>
-              {#if ready && !checkingStart}
-                <kbd class="cta-kbd">Ctrl+Enter</kbd>
+            {#if busy}
+              <button
+                class="button stop primary-cta"
+                type="button"
+                onclick={stop}
+                disabled={status === 'stopping'}
+              >
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                  <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
+                </svg>
+                <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
+                <kbd class="cta-kbd">Ctrl+.</kbd>
+              </button>
+            {:else}
+              <button
+                class="button primary primary-cta"
+                type="submit"
+                disabled={!ready}
+                aria-describedby={!ready ? 'start-hint' : undefined}
+              >
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                  <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
+                </svg>
+                <span>
+                  Start {mode === 'activity' ? 'activity' : 'attendance'} run
+                </span>
+                {#if ready}
+                  <kbd class="cta-kbd">Ctrl+Enter</kbd>
+                {/if}
+              </button>
+              {#if !ready}
+                <span class="start-hint" id="start-hint">Connect a ready device to start.</span>
               {/if}
-            </button>
-            {#if !ready}
-              <span class="start-hint" id="start-hint">Connect a ready device to start.</span>
             {/if}
           </div>
         </form>
       </section>
+
+      <button
+        class={['pane-splitter', 'split-left', { dragging: draggingSplitter === 'setup' }]}
+        type="button"
+        aria-label="Resize setup pane (Left and Right arrows resize, double-click resets)"
+        title="Drag to resize · Double-click to reset"
+        onpointerdown={(event) => startSplitterDrag('setup', event)}
+        ondblclick={() => resetSplitter('setup')}
+        onkeydown={(event) => handleSplitterKey('setup', event)}
+      >
+        <span class="splitter-line" aria-hidden="true"></span>
+      </button>
     {/if}
 
     <section
@@ -1561,7 +1745,7 @@
           {skipWeekends}
           {skipHolidays}
           {selectedDate}
-          onSelect={(next) => (selectedDate = next)}
+          onSelect={selectDate}
           onLoaded={(next) => (stock = next)}
           onFillGaps={fillGaps}
           onUseDate={pickDateFromStocktake}
@@ -1570,30 +1754,74 @@
       </div>
     </section>
 
-    {#if showInspector}
-      <section class="side-pane inspector-pane" aria-label="Date details">
-        <DayInspector
-          {mode}
-          folder={output}
-          date={selectedDate}
-          record={inspectedRecord}
-          holiday={inspectedHoliday}
-          {busy}
-          onPickDate={pickDateFromStocktake}
-          onOpenPath={openPath}
-          onView={(photos, index) => (viewer = { photos, index })}
-          onCopy={(text) => copyText(text)}
-          onChanged={() => (stockRefresh += 1)}
-          onClose={() => (selectedDate = '')}
-        />
-        {#if busy || events.length}
-          <button class="link-button back-to-run" type="button" onclick={() => (selectedDate = '')}>
-            {busy ? 'Back to the live run' : 'Back to the last run'}
-          </button>
+    <button
+      class={['pane-splitter', 'split-right', { dragging: draggingSplitter === 'side' }]}
+      type="button"
+      aria-label="Resize side pane (Left and Right arrows resize, double-click resets)"
+      title="Drag to resize · Double-click to reset"
+      onpointerdown={(event) => startSplitterDrag('side', event)}
+      ondblclick={() => resetSplitter('side')}
+      onkeydown={(event) => handleSplitterKey('side', event)}
+    >
+      <span class="splitter-line" aria-hidden="true"></span>
+    </button>
+
+    <section class="side-pane" aria-label="Run monitor and day details">
+      <div class="side-tabs" role="group" aria-label="Side pane view">
+        <button
+          class="side-tab"
+          type="button"
+          aria-pressed={sideTab === 'monitor'}
+          onclick={() => (sideTab = 'monitor')}
+          title="Run monitor (Ctrl+3)"
+        >
+          <span>Run monitor</span>
+          {#if busy}
+            <span class="side-tab-badge live"><span class="tiny-dot"></span>{saved}</span>
+          {/if}
+        </button>
+        <button
+          class="side-tab"
+          type="button"
+          aria-pressed={sideTab === 'day'}
+          onclick={() => (sideTab = 'day')}
+          title="Day details (Ctrl+3)"
+        >
+          <span>Day details</span>
+          {#if selectedDate}
+            <span class="side-tab-badge">{selectedDate.slice(5)}</span>
+          {/if}
+        </button>
+      </div>
+
+      <div class="side-body inspector-pane" hidden={sideTab !== 'day'}>
+        {#if selectedDate}
+          <DayInspector
+            {mode}
+            folder={output}
+            date={selectedDate}
+            record={inspectedRecord}
+            holiday={inspectedHoliday}
+            {busy}
+            onPickDate={pickDateFromStocktake}
+            onOpenPath={openPath}
+            onView={(photos, index) => (viewer = { photos, index })}
+            onCopy={(text) => copyText(text)}
+            onChanged={() => (stockRefresh += 1)}
+            onClose={() => {
+              selectedDate = '';
+              sideTab = 'monitor';
+            }}
+          />
+        {:else}
+          <div class="empty-events">
+            <strong>No date selected</strong>
+            <p>Click any date in Stocktake to inspect its saved photos and no-photo notes.</p>
+          </div>
         {/if}
-      </section>
-    {:else}
-      <section class="side-pane monitor" aria-labelledby="monitor-heading">
+      </div>
+
+      <div class="side-body monitor" hidden={sideTab !== 'monitor'}>
         <div class="pane-heading monitor-heading">
           <h2 id="monitor-heading">Run monitor</h2>
           {#if busy}<span class="live-label"><span></span>Live</span>{/if}
@@ -1879,8 +2107,8 @@
             </p>
           </div>
         {/if}
-      </section>
-    {/if}
+      </div>
+    </section>
   </main>
 </div>
 

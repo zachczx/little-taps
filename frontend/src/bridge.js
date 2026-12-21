@@ -13,6 +13,13 @@ export function onScrapeEvent(callback) {
   return () => runtime.EventsOff('scrape:event');
 }
 
+export function onFolderDrop(callback) {
+  const runtime = window.runtime;
+  if (!runtime?.EventsOnMultiple) return () => {};
+  runtime.EventsOnMultiple('desktop:folder-dropped', callback, -1);
+  return () => runtime.EventsOff('desktop:folder-dropped');
+}
+
 // A saved photo served by the desktop app's asset handler: kind 'thumb' is a
 // small cached JPEG at most width pixels wide, 'photo' is the original file.
 export function photoURL(kind, folder, path, width) {
