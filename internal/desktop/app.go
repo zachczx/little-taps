@@ -1,0 +1,381 @@
+//go:build desktop || bindings
+
+// Package desktop binds the scraper to the Wails desktop window.
+package desktop
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"small-app-scraper/internal/alert"
+	"small-app-scraper/internal/scraper"
+
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+type scrapeRequest struct {
+	Mode             string `json:"mode"`
+	Serial           string `json:"serial"`
+	ADBPath          string `json:"adbPath"`
+	Output           string `json:"output"`
+	Date             string `json:"date"`
+	StartTime        string `json:"startTime"`
+	Until            string `json:"until"`
+	Profile          string `json:"profile"`
+	MaxItems         int    `json:"maxItems"`
+	DownloadAttempts int    `json:"downloadAttempts"`
+	StallMinutes     int    `json:"stallMinutes"`
+	Alert            string `json:"alert"`
+}
+
+// prepare converts UI units and delegates all scraper validation to the shared runner.
+func (r scrapeRequest) prepare() (scraper.Plan, error) {
+	if r.StallMinutes < 0 || r.StallMinutes > scraper.MaxStallMinutes {
+		return scraper.Plan{}, fmt.Errorf("stall alert must be between 0 and %d minutes", scraper.MaxStallMinutes)
+	}
+	return scraper.Prepare(scraper.Options{
+		Mode: scraper.Mode(r.Mode), Serial: r.Serial, ADBPath: r.ADBPath, Output: r.Output,
+		Date: r.Date, StartTime: r.StartTime, Until: r.Until, Profile: r.Profile,
+		MaxItems: r.MaxItems, DownloadAttempts: r.DownloadAttempts,
+		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Alert: r.Alert,
+	})
+}
+
+type uiDefaults struct {
+	ActivityOutput   string `json:"activityOutput"`
+	AttendanceOutput string `json:"attendanceOutput"`
+}
+
+type appSettings struct {
+	Mode             string `json:"mode"`
+	Serial           string `json:"serial"`
+	ADBPath          string `json:"adbPath"`
+	ActivityOutput   string `json:"activityOutput"`
+	AttendanceOutput string `json:"attendanceOutput"`
+	StartTime        string `json:"startTime"`
+	Profile          string `json:"profile"`
+	ActivityMax      int    `json:"activityMax"`
+	AttendanceMax    int    `json:"attendanceMax"`
+	DownloadAttempts int    `json:"downloadAttempts"`
+	StallMinutes     int    `json:"stallMinutes"`
+	Alert            string `json:"alert"`
+}
+
+type deviceInfo struct {
+	Serial string `json:"serial"`
+	State  string `json:"state"`
+}
+
+type activeRun struct {
+	id     int
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+type App struct {
+	ctx          context.Context
+	mu           sync.Mutex
+	active       *activeRun
+	runID        int
+	shuttingDown bool
+	emitEvent    func(scraper.Event)
+}
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.emitEvent = func(event scraper.Event) { wailsruntime.EventsEmit(ctx, "scrape:event", event) }
+}
+
+func (a *App) shutdown(context.Context) {
+	a.mu.Lock()
+	a.shuttingDown = true
+	run := a.active
+	if run != nil {
+		run.cancel()
+	}
+	a.mu.Unlock()
+	if run != nil {
+		select {
+		case <-run.done:
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+func (a *App) GetDefaults() uiDefaults {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	base := filepath.Join(home, "Pictures", "Small Wonder Scraper")
+	return uiDefaults{
+		ActivityOutput:   filepath.Join(base, "Activity"),
+		AttendanceOutput: filepath.Join(base, "Attendance"),
+	}
+}
+
+func (a *App) defaultSettings() appSettings {
+	defaults := a.GetDefaults()
+	return appSettings{
+		Mode:             string(scraper.ActivityMode),
+		Serial:           "emulator-5554",
+		ADBPath:          "",
+		ActivityOutput:   defaults.ActivityOutput,
+		AttendanceOutput: defaults.AttendanceOutput,
+		StartTime:        "11:00:00",
+		Profile:          "emulator",
+		ActivityMax:      500,
+		AttendanceMax:    100,
+		DownloadAttempts: 3,
+		StallMinutes:     1,
+		Alert:            "toast",
+	}
+}
+
+func sanitizeSettings(loaded, fallback appSettings) appSettings {
+	result := fallback
+	if loaded.Mode == string(scraper.ActivityMode) || loaded.Mode == string(scraper.AttendanceMode) {
+		result.Mode = loaded.Mode
+	}
+	if s := strings.TrimSpace(loaded.Serial); s != "" {
+		result.Serial = s
+	}
+	result.ADBPath = strings.TrimSpace(loaded.ADBPath)
+	if s := strings.TrimSpace(loaded.ActivityOutput); s != "" {
+		result.ActivityOutput = s
+	}
+	if s := strings.TrimSpace(loaded.AttendanceOutput); s != "" {
+		result.AttendanceOutput = s
+	}
+	if s := strings.TrimSpace(loaded.StartTime); s != "" {
+		if _, err := scraper.ParseActivityStart("2025-01-01", s); err == nil {
+			result.StartTime = s
+		}
+	}
+	switch loaded.Profile {
+	case "emulator", "pixel8pro":
+		result.Profile = loaded.Profile
+	case "pixel8":
+		result.Profile = "pixel8pro"
+	}
+	if loaded.ActivityMax >= 1 && loaded.ActivityMax <= scraper.MaxItems {
+		result.ActivityMax = loaded.ActivityMax
+	}
+	if loaded.AttendanceMax >= 1 && loaded.AttendanceMax <= scraper.MaxItems {
+		result.AttendanceMax = loaded.AttendanceMax
+	}
+	if loaded.DownloadAttempts >= 1 && loaded.DownloadAttempts <= scraper.MaxDownloadAttempts {
+		result.DownloadAttempts = loaded.DownloadAttempts
+	}
+	if loaded.StallMinutes >= 0 && loaded.StallMinutes <= scraper.MaxStallMinutes {
+		result.StallMinutes = loaded.StallMinutes
+	}
+	if err := alert.ValidateMode(loaded.Alert); err == nil {
+		result.Alert = loaded.Alert
+	}
+	return result
+}
+
+func settingsFilePath() (string, error) {
+	root, err := scraper.AppDataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "settings.json"), nil
+}
+
+func (a *App) LoadSettings() appSettings {
+	fallback := a.defaultSettings()
+	path, err := settingsFilePath()
+	if err != nil {
+		return fallback
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fallback
+	}
+	var loaded appSettings
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		return fallback
+	}
+	return sanitizeSettings(loaded, fallback)
+}
+
+func (a *App) SaveSettings(settings appSettings) error {
+	path, err := settingsFilePath()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	clean := sanitizeSettings(settings, a.defaultSettings())
+	data, err := json.MarshalIndent(clean, "", "  ")
+	if err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, ".settings-*.tmp")
+	if err != nil {
+		return err
+	}
+	tempName := temp.Name()
+	if _, err := temp.Write(append(data, '\n')); err != nil {
+		_ = temp.Close()
+		_ = os.Remove(tempName)
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	if err := os.Rename(tempName, path); err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	return nil
+}
+
+func (a *App) OpenPath(target string) error {
+	clean := strings.TrimSpace(target)
+	if clean == "" {
+		return errors.New("no folder or file path is set")
+	}
+	if _, err := os.Stat(clean); err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("folder or file does not exist yet: %s", clean)
+		}
+		return err
+	}
+	return openPathInOS(clean)
+}
+
+func (a *App) ListDevices(adbPath string) ([]deviceInfo, error) {
+	executable, err := scraper.ResolveADB(strings.TrimSpace(adbPath))
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, executable, "devices").CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("adb devices: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return parseDevices(string(output)), nil
+}
+
+func parseDevices(output string) []deviceInfo {
+	devices := []deviceInfo{}
+	for _, line := range strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] != "List" && fields[0] != "*" {
+			devices = append(devices, deviceInfo{Serial: fields[0], State: fields[1]})
+		}
+	}
+	return devices
+}
+
+func (a *App) Start(request scrapeRequest) (int, error) {
+	plan, err := request.prepare()
+	if err != nil {
+		return 0, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.shuttingDown {
+		return 0, errors.New("the app is shutting down")
+	}
+	if a.active != nil {
+		return 0, errors.New("a scrape is already running")
+	}
+	if a.ctx == nil {
+		return 0, errors.New("the app has not started")
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.runID++
+	run := &activeRun{id: a.runID, cancel: cancel, done: make(chan struct{})}
+	a.active = run
+	go a.run(ctx, plan, run)
+	return run.id, nil
+}
+
+func (a *App) Stop() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.active == nil {
+		return false
+	}
+	a.active.cancel()
+	return true
+}
+
+func (a *App) TestAlert(mode string) error {
+	notify, err := alert.New(mode)
+	if err != nil {
+		return err
+	}
+	notify.SetReport(func(message string) { a.emit(scraper.Event{Kind: "alert", Message: message}) })
+	notify.Alert("This is a test alert from Small Wonder Scraper.")
+	return nil
+}
+
+func (a *App) ChooseOutputFolder(current string) (string, error) {
+	directory := strings.TrimSpace(current)
+	for directory != "" {
+		if info, err := os.Stat(directory); err == nil && info.IsDir() {
+			break
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			directory = ""
+			break
+		}
+		directory = parent
+	}
+	return wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		DefaultDirectory: directory,
+		Title:            "Choose a photo folder",
+	})
+}
+
+func (a *App) emit(event scraper.Event) {
+	if a.emitEvent != nil {
+		a.emitEvent(event)
+	}
+}
+
+func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
+	report := func(event scraper.Event) {
+		event.RunID = run.id
+		a.emit(event)
+	}
+	err := scraper.Execute(ctx, plan, scraper.Interaction{Report: report})
+	event := scraper.Event{RunID: run.id, Kind: "finished", Message: "Run completed"}
+	switch {
+	case ctx.Err() != nil:
+		event.Kind, event.Message = "stopped", "Stopped by you"
+	case err != nil:
+		event.Kind, event.Message = "error", err.Error()
+	}
+	a.finishRun(run, event)
+}
+
+// finishRun releases ownership before observers can request another run.
+func (a *App) finishRun(run *activeRun, event scraper.Event) {
+	defer close(run.done)
+	run.cancel()
+	a.mu.Lock()
+	if a.active == run {
+		a.active = nil
+	}
+	a.mu.Unlock()
+	a.emit(event)
+}

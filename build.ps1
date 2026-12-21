@@ -59,7 +59,7 @@ try {
         Invoke-Checked -Command 'go' -Arguments @('vet', './...')
     }
     if ($Target -in @('cli', 'all')) {
-        Invoke-Checked -Command 'go' -Arguments @('build', '-o', 'build/bin/small-app-scraper.exe', '.')
+        Invoke-Checked -Command 'go' -Arguments @('build', '-o', 'build/bin/small-app-scraper.exe', './cmd/small-app-scraper')
     }
     if ($Target -in @('app', 'all')) {
         Invoke-Checked -Command 'pnpm' -Arguments @('--dir', 'frontend', 'install', '--frozen-lockfile')
