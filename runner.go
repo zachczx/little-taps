@@ -106,9 +106,9 @@ func prepareScrape(options scrapeOptions) (scrapePlan, error) {
 		}
 		plan.profile = profile
 		if options.Until != "" {
-			until, err := time.Parse("2006-01-02", options.Until)
+			until, err := parseAttendanceUntil(options.Until)
 			if err != nil {
-				return scrapePlan{}, fmt.Errorf("end date must be YYYY-MM-DD: %w", err)
+				return scrapePlan{}, err
 			}
 			plan.until = until
 		}

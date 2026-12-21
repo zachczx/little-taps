@@ -302,3 +302,75 @@ func TestProgressMonitorAlertsOncePerStall(t *testing.T) {
 		t.Fatal("stop should not repeat an active stall alert")
 	}
 }
+
+func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
+	toolDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(toolDir, "exiftool.cmd"), []byte("@exit /b 0\r\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(toolDir, "exiftool"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", toolDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	options := defaultScrapeOptions(attendanceMode)
+	options.Until = "2025-12-19"
+	options.MaxItems = 5
+	options.Alert = "off"
+	options.StallAfter = 0
+	plan, err := prepareScrape(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	output := t.TempDir()
+	gridXML := `<hierarchy>` +
+		`<node resource-id="` + gridDateID + `" text="19 Dec 2025"/>` +
+		`<node resource-id="` + dropOffID + `" text="08:45"/>` +
+		`<node resource-id="` + pickUpID + `" text="00:00"/>` +
+		`</hierarchy>`
+
+	listed := 0
+	var taps []string
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		cmd := strings.Join(args, " ")
+		switch {
+		case cmd == "shell rm -f '"+uiDumpPath+"'", cmd == "shell uiautomator dump '"+uiDumpPath+"'":
+			return nil, nil
+		case cmd == "exec-out cat "+uiDumpPath:
+			return []byte(gridXML), nil
+		case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
+			listed++
+			if listed >= 2 {
+				return []byte("attendance_photo.jpg\n"), nil
+			}
+			return nil, nil
+		case strings.HasPrefix(cmd, "shell wc -c < "):
+			return []byte("5\n"), nil
+		case args[0] == "pull":
+			if err := os.WriteFile(args[2], []byte("photo"), 0o600); err != nil {
+				return nil, err
+			}
+			return nil, nil
+		case strings.HasPrefix(cmd, "shell input tap "):
+			taps = append(taps, cmd)
+			return nil, nil
+		default:
+			t.Fatalf("unexpected ADB command: %s", cmd)
+			return nil, nil
+		}
+	}}
+	notify, _ := newNotifier("off")
+	if err := runAttendance(context.Background(), adb, plan.profile, output, plan.options.MaxItems, 2, plan.until, notify, 0); err != nil {
+		t.Fatalf("attendance run failed: %v", err)
+	}
+	savedFile := filepath.Join(output, "2025-12-19_0845_left.jpg")
+	if _, err := os.Stat(savedFile); err != nil {
+		t.Fatalf("expected photo saved on inclusive --until date (%s): %v", savedFile, err)
+	}
+	for _, tapCmd := range taps {
+		if tapCmd == "shell input tap 103 526" {
+			t.Fatalf("should stop after inclusive --until date without tapping Previous: %v", taps)
+		}
+	}
+}
