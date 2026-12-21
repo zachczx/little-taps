@@ -4,6 +4,8 @@ package desktop
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
@@ -91,11 +93,20 @@ func TestCLIAndAppPrepareSameScrape(t *testing.T) {
 		},
 		{
 			name: "attendance with weekends",
-			args: []string{"attendance", "--output", "photos", "--skip-weekends=false"},
+			args: []string{"attendance", "--output", "photos", "--skip-weekends=false", "--skip-holidays=false"},
 			request: scrapeRequest{
 				Mode: "attendance", Serial: "emulator-5554", Output: "photos", StartTime: "11:00:00",
 				Profile: "emulator", MaxItems: 100, DownloadAttempts: 3, StallMinutes: 1, Alert: "toast",
-				IncludeWeekends: true,
+				IncludeWeekends: true, IncludeHolidays: true,
+			},
+		},
+		{
+			name: "attendance in month folders",
+			args: []string{"attendance", "--output", "2026", "--month-folders"},
+			request: scrapeRequest{
+				Mode: "attendance", Serial: "emulator-5554", Output: "2026", StartTime: "11:00:00",
+				Profile: "emulator", MaxItems: 100, DownloadAttempts: 3, StallMinutes: 1, Alert: "toast",
+				MonthFolders: true,
 			},
 		},
 	} {
@@ -242,6 +253,8 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.Pace = 1.5
 	custom.PhotoSource = "recompressed"
 	custom.IncludeWeekends = true
+	custom.MonthFolders = true
+	custom.IncludeHolidays = true
 	if err := app.SaveSettings(custom); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +262,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
 		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 ||
-		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends {
+		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
 	}
 }
@@ -339,5 +352,23 @@ func TestAppStocktake(t *testing.T) {
 	stock, err := app.Stocktake("activity", " "+t.TempDir()+" ")
 	if err != nil || stock.Mode != scraper.ActivityMode || len(stock.Activity) != 0 {
 		t.Fatalf("stock = %+v, %v", stock, err)
+	}
+}
+
+func TestAppMoveIntoMonthFolders(t *testing.T) {
+	app := &App{}
+	if _, err := app.MoveIntoMonthFolders(" "); err == nil {
+		t.Fatal("an empty folder must be rejected")
+	}
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "2026-01-05_0830_sign-in.jpg"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := app.MoveIntoMonthFolders(" " + folder + " ")
+	if err != nil || result.Moved != 1 {
+		t.Fatalf("result = %+v, %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "01", "2026-01-05_0830_sign-in.jpg")); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -275,7 +275,7 @@ func TestActivityConfirmationUsesResumeAndStopsBeforeDownload(t *testing.T) {
 	}}
 	notify, _ := alert.New("off")
 	confirmed := false
-	err = runActivity(context.Background(), adb, nil, output, start, 10, 3, notify, 0, func(_ context.Context, photo int) error {
+	err = runActivity(context.Background(), adb, nil, saveLayout{root: output}, start, 10, 3, notify, 0, func(_ context.Context, photo int) error {
 		confirmed = true
 		if photo != 2 {
 			t.Fatalf("expected first unsaved photo 2, got %d", photo)

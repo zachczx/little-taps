@@ -40,6 +40,8 @@ type scrapeRequest struct {
 	// IncludeWeekends is the negative of SkipWeekends, so a request or saved
 	// setting without it keeps the default of skipping weekends.
 	IncludeWeekends bool `json:"includeWeekends"`
+	IncludeHolidays bool `json:"includeHolidays"`
+	MonthFolders    bool `json:"monthFolders"`
 }
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
@@ -63,6 +65,8 @@ func (r scrapeRequest) prepare() (scraper.Plan, error) {
 		MaxItems: r.MaxItems, DownloadAttempts: r.DownloadAttempts,
 		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Pace: pace, PhotoSource: source, Alert: r.Alert,
 		SkipWeekends: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeWeekends,
+		SkipHolidays: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeHolidays,
+		MonthFolders: r.MonthFolders,
 	})
 }
 
@@ -87,6 +91,8 @@ type appSettings struct {
 	PhotoSource      string  `json:"photoSource"`
 	Alert            string  `json:"alert"`
 	IncludeWeekends  bool    `json:"includeWeekends"`
+	IncludeHolidays  bool    `json:"includeHolidays"`
+	MonthFolders     bool    `json:"monthFolders"`
 }
 
 type deviceInfo struct {
@@ -218,6 +224,8 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 		result.Alert = loaded.Alert
 	}
 	result.IncludeWeekends = loaded.IncludeWeekends
+	result.IncludeHolidays = loaded.IncludeHolidays
+	result.MonthFolders = loaded.MonthFolders
 	return result
 }
 
@@ -441,6 +449,16 @@ func (a *App) Stocktake(mode, folder string) (scraper.Stocktake, error) {
 		return scraper.Stocktake{}, errors.New("choose a save folder first")
 	}
 	return scraper.TakeStock(folder, scraper.Mode(mode))
+}
+
+// MoveIntoMonthFolders moves the scraper's files in folder into its month
+// folders, 01 to 12. A run using the folder makes it fail.
+func (a *App) MoveIntoMonthFolders(folder string) (scraper.Organized, error) {
+	folder = strings.TrimSpace(folder)
+	if folder == "" {
+		return scraper.Organized{}, errors.New("choose a save folder first")
+	}
+	return scraper.MoveIntoMonthFolders(folder)
 }
 
 // askMissingPhoto shows a question in the window and waits for

@@ -10,12 +10,17 @@
   --color-action: #1d5c49;
   --color-action-hover: #164736;
   --color-action-ink: #f8fff9;
+  /* Text on the page that needs attention, such as a hint. */
   --color-alert: #8d520e;
-  --color-alert-bg: #fff1d9;
+  /* Filled states: an alert is yellow with black text, an error red with
+     white text, and success a brighter green than the action color. */
+  --color-alert-fill: #f6c945;
+  --color-alert-fill-ink: #16140c;
   --color-missing: #d08a2a;
-  --color-error: #9e3630;
-  --color-error-bg: #fff0ed;
-  --color-success: #286447;
+  --color-error: #c62828;
+  --color-error-ink: #ffffff;
+  --color-success: #1b7f45;
+  --color-success-ink: #f3fff7;
   --color-focus: #20785d;
   --shadow-panel: 0 12px 32px -22px #24403455;
   --space-1: 4px;

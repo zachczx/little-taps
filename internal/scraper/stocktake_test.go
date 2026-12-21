@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +77,46 @@ func TestTakeStockRejectsMissingFolderAndMode(t *testing.T) {
 	}
 	if _, err := TakeStock(t.TempDir(), Mode("other")); err == nil {
 		t.Fatal("an unknown mode must be an error")
+	}
+}
+
+func TestTakeStockReadsMonthFolders(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "2026")
+	for _, name := range []string{
+		"2026-01-05_0830_sign-in.jpg",    // saved before month folders
+		"03/2026-03-09_0831_sign-in.jpg", // in its month folder
+		"03/2026-03-09_1802_sign-out.no-photo.txt",
+		"03/2026-04-01_0900_sign-in.jpg",      // wrong month folder
+		"12/2025-12-31_0900_sign-in.jpg",      // wrong year folder
+		"Holiday/2026-02-02_0900_sign-in.jpg", // not a month folder: not read
+	} {
+		path := filepath.Join(folder, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stock, err := TakeStock(folder, AttendanceMode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stock.Year != 2026 || strings.Join(stock.Months, ",") != "03,12" {
+		t.Fatalf("year %d, months %v", stock.Year, stock.Months)
+	}
+	dates := []string{}
+	for _, day := range stock.Attendance {
+		dates = append(dates, day.Date)
+	}
+	if got := strings.Join(dates, ","); got != "2025-12-31,2026-01-05,2026-03-09,2026-04-01" {
+		t.Fatalf("dates = %s", got)
+	}
+	march := stock.Attendance[2]
+	if march.SignIn == nil || march.SignIn.File != "03/2026-03-09_0831_sign-in.jpg" || march.SignOut == nil || march.SignOut.Status != "missing" {
+		t.Fatalf("march = %+v", march)
+	}
+	if got := strings.Join(stock.Misplaced, ","); got != "03/2026-04-01_0900_sign-in.jpg,12/2025-12-31_0900_sign-in.jpg" {
+		t.Fatalf("misplaced = %s", got)
 	}
 }

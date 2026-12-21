@@ -72,7 +72,7 @@ func isAttendanceSide(text string) bool {
 }
 
 // Retime sets the capture dates and file times of a photo, or of each photo
-// in a directory, from its filename. JPEGs are written directly; other
+// in a directory and its month folders, 01 to 12, from its filename. JPEGs are written directly; other
 // formats need ExifTool on PATH.
 func Retime(ctx context.Context, target string) error {
 	info, err := os.Stat(target)
@@ -81,14 +81,12 @@ func Retime(ctx context.Context, target string) error {
 	}
 	var files []string
 	if info.IsDir() {
-		entries, err := os.ReadDir(target)
+		found, _, err := stockFiles(target)
 		if err != nil {
 			return err
 		}
-		for _, entry := range entries {
-			if entry.Type().IsRegular() {
-				files = append(files, filepath.Join(target, entry.Name()))
-			}
+		for _, file := range found {
+			files = append(files, filepath.Join(target, filepath.FromSlash(file.path)))
 		}
 	} else {
 		files = []string{target}

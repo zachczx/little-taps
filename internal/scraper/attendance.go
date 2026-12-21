@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -236,6 +237,8 @@ const (
 type attendanceHooks struct {
 	// skipWeekends taps Previous from Monday straight to Friday.
 	skipWeekends bool
+	// skipHolidays taps Previous past Singapore public holidays.
+	skipHolidays bool
 	// confirmMissing asks the user about a photo that did not download; nil
 	// notes it after the configured attempts without asking.
 	confirmMissing func(context.Context, MissingPhoto) (MissingPhotoAnswer, error)
@@ -243,7 +246,7 @@ type attendanceHooks struct {
 	notify *alert.Notifier
 }
 
-func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, output string, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration, hooks attendanceHooks) (runErr error) {
+func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, layout saveLayout, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration, hooks attendanceHooks) (runErr error) {
 	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
 	defer monitor.Close()
 	defer func() {
@@ -251,7 +254,7 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 			monitor.StopAlert("Attendance stopped: " + runErr.Error())
 		}
 	}()
-	if err := os.MkdirAll(output, 0o700); err != nil {
+	if err := os.MkdirAll(layout.root, 0o700); err != nil {
 		return err
 	}
 	if err := runPreflight(ctx, adb, AttendanceMode, coords); err != nil {
@@ -262,6 +265,7 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 	}
 	var previousDate string
 	var next *gridDetails
+	warnedYears := map[int]bool{}
 	for page := 0; page < maxPages; page++ {
 		var details gridDetails
 		if next != nil {
@@ -289,6 +293,12 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 			monitor.StopAlert("Attendance reached the requested end date.")
 			return nil
 		}
+		// A run walks back in time, so a date outside a year folder ends it.
+		if yearErr := layout.outsideYear(date); yearErr != nil {
+			adb.emit(Event{Kind: "progress", Message: "Reached " + yearErr.Error(), Current: dateKey})
+			monitor.StopAlert("Attendance reached the start of the year folder.")
+			return nil
+		}
 		signInPoint := coords.signIn
 		if details.hasSignInPhoto {
 			signInPoint = details.signInPhoto
@@ -314,7 +324,7 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 			if !present {
 				continue
 			}
-			if err := downloadAttendancePhoto(ctx, adb, undated, coords, output, dateKey, photo.side, photo.point, stamp, downloadAttempts, hooks); err != nil {
+			if err := downloadAttendancePhoto(ctx, adb, undated, coords, layout, date, photo.side, photo.point, stamp, downloadAttempts, hooks); err != nil {
 				return err
 			}
 			monitor.Progress()
@@ -332,12 +342,16 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		previousDate = dateKey
 		// The grid was confirmed by this page's read, and again after each
 		// downloaded photo, so Previous can be tapped without another dump.
-		// From a Monday, weekends are skipped by tapping Previous three times
-		// without reading Saturday and Sunday. The date read afterwards is
+		// Weekends and public holidays are skipped by tapping Previous once
+		// for each, without reading them. The date read afterwards is
 		// processed whatever it is, so a tap the app missed loses no day.
-		taps := 1
-		if hooks.skipWeekends && date.Weekday() == time.Monday {
-			taps = 3
+		skipped := skippedDays(date, hooks.skipWeekends, hooks.skipHolidays)
+		taps := 1 + len(skipped)
+		if hooks.skipHolidays && len(skipped) > 0 {
+			if year := skipped[len(skipped)-1].Year(); !holidaysKnown(year) && !warnedYears[year] {
+				warnedYears[year] = true
+				adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("No Singapore public holiday list for %d; its holidays are read like other days", year), Current: dateKey})
+			}
 		}
 		for tap := 0; tap < taps; tap++ {
 			if tap > 0 {
@@ -353,10 +367,9 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		if err != nil {
 			return err
 		}
-		if taps == 3 {
-			if friday, err := parseAttendanceDate(nextDetails.date); err == nil && friday.Equal(date.AddDate(0, 0, -3)) {
-				saturday, sunday := date.AddDate(0, 0, -2).Format("2006-01-02"), date.AddDate(0, 0, -1).Format("2006-01-02")
-				adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Skipped the weekend of %s and %s", saturday, sunday), Current: dateKey})
+		if len(skipped) > 0 {
+			if landed, err := parseAttendanceDate(nextDetails.date); err == nil && landed.Equal(date.AddDate(0, 0, -taps)) {
+				adb.emit(Event{Kind: "progress", Message: "Skipped " + describeSkipped(skipped), Current: dateKey})
 			}
 		}
 		next = &nextDetails
@@ -389,6 +402,9 @@ func waitForNextDate(ctx context.Context, adb *adbClient, previous string) (grid
 // characters such as '[' that a glob pattern would misread.
 func attendancePhotoSaved(output, base string) (bool, error) {
 	entries, err := os.ReadDir(output)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -396,6 +412,17 @@ func attendancePhotoSaved(output, base string) (bool, error) {
 		name := entry.Name()
 		if !entry.IsDir() && strings.HasPrefix(name, base+".") && !strings.HasPrefix(name, ".download-") {
 			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// attendancePhotoSavedIn reports whether a photo named base is in any of
+// folders.
+func attendancePhotoSavedIn(folders []string, base string) (bool, error) {
+	for _, folder := range folders {
+		if saved, err := attendancePhotoSaved(folder, base); err != nil || saved {
+			return saved, err
 		}
 	}
 	return false, nil
@@ -412,11 +439,13 @@ var (
 	signOutSide = attendanceSide{name: "sign-out", legacy: "right"}
 )
 
-func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, output, dateKey string, side attendanceSide, point coordinate, stamp time.Time, downloadAttempts int, hooks attendanceHooks) error {
+func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, layout saveLayout, date time.Time, side attendanceSide, point coordinate, stamp time.Time, downloadAttempts int, hooks attendanceHooks) error {
+	dateKey := date.Format("2006-01-02")
+	output, dest := layout.root, layout.dir(date)
 	prefix := dateKey + "_" + stamp.Format("1504") + "_"
 	base := prefix + side.name
 	for _, existing := range []string{base, prefix + side.legacy} {
-		saved, err := attendancePhotoSaved(output, existing)
+		saved, err := attendancePhotoSavedIn(layout.lookIn(date), existing)
 		if err != nil {
 			return err
 		}
@@ -471,7 +500,10 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 		if err := validatePhoto(staged); err != nil {
 			return err
 		}
-		final := filepath.Join(output, base+photo.ext)
+		if err := os.MkdirAll(dest, 0o700); err != nil {
+			return err
+		}
+		final := filepath.Join(dest, base+photo.ext)
 		if err := finalizePhoto(adb, undated, staged, final, stamp); err != nil {
 			return err
 		}
@@ -482,7 +514,7 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 	// A time with no photo uploaded opens the viewer but never downloads.
 	// Once back on the grid, record the time in a note and carry on.
 	if errors.Is(workErr, errNoDevicePhoto) && leaveErr == nil {
-		return writeNoPhotoNote(adb, output, base, dateKey, side, stamp, confirmed)
+		return writeNoPhotoNote(adb, dest, base, dateKey, side, stamp, confirmed)
 	}
 	return errors.Join(workErr, leaveErr)
 }
