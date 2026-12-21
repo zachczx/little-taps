@@ -77,7 +77,7 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, ou
 		if err != nil {
 			return err
 		}
-		staged, pulledSize, err := stagePhoto(ctx, adb, output, name)
+		staged, photo, err := stagePhoto(ctx, adb, output, name)
 		if err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, ou
 		}
 		if duplicate {
 			os.Remove(staged)
-			if err := adb.removePicture(ctx, name, pulledSize); err != nil {
+			if err := adb.removeDownload(ctx, photo); err != nil {
 				adb.emit(Event{Kind: "warning", Message: "Could not remove duplicate device download: " + err.Error()})
 			}
 			duplicates++
@@ -118,14 +118,13 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, ou
 			continue
 		}
 		stamp := start.Add(time.Duration(saved) * time.Second)
-		ext := strings.ToLower(filepath.Ext(name))
-		filename := fmt.Sprintf("%s_%s_%03d%s", start.Format("2006-01-02"), stamp.Format("150405"), saved, ext)
+		filename := fmt.Sprintf("%s_%s_%03d%s", start.Format("2006-01-02"), stamp.Format("150405"), saved, photo.ext)
 		final := filepath.Join(output, filename)
 		if err := finalizePhoto(adb, undated, staged, final, stamp); err != nil {
 			os.Remove(staged)
 			return err
 		}
-		if err := adb.removePicture(ctx, name, pulledSize); err != nil {
+		if err := adb.removeDownload(ctx, photo); err != nil {
 			adb.emit(Event{Kind: "warning", Message: "Saved photo, but could not remove device download: " + err.Error(), File: final})
 		}
 		last = &activityPhoto{digest: digest, hasDigest: true, img: img}

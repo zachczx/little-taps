@@ -229,14 +229,14 @@ func TestStagePhotoRejectsChangedDeviceFile(t *testing.T) {
 	}
 }
 
-func TestRemovePictureRejectsChangedDeviceFile(t *testing.T) {
+func TestRemoveRemoteRejectsChangedDeviceFile(t *testing.T) {
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
 		if args[0] != "shell" || !strings.HasPrefix(args[1], "s=$(wc -c < ") || !strings.Contains(args[1], `[ "$s" -eq 4 ]`) {
 			t.Fatalf("cleanup attempted unexpected command: %v", args)
 		}
 		return []byte("size:5\n"), nil
 	}}
-	if err := adb.removePicture(context.Background(), "photo.jpg", 4); err == nil || !strings.Contains(err.Error(), "changed before cleanup") {
+	if err := adb.removeRemote(context.Background(), picturesDir+"/photo.jpg", 4); err == nil || !strings.Contains(err.Error(), "changed before cleanup") {
 		t.Fatalf("expected cleanup guard, got %v", err)
 	}
 }
@@ -483,7 +483,7 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 				return []byte("attendance_photo.jpg\n"), nil
 			}
 			return nil, nil
-		case strings.HasPrefix(cmd, "shell wc -c < "):
+		case strings.HasPrefix(cmd, "shell if [ -f "):
 			return []byte(fmt.Sprintf("%d\n", len(photoBytes))), nil
 		case args[0] == "pull":
 			if err := os.WriteFile(args[2], photoBytes, 0o600); err != nil {
