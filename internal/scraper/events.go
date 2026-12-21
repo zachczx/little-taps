@@ -10,4 +10,6 @@ type Event struct {
 	File           string `json:"file,omitempty"`
 	LogFile        string `json:"logFile,omitempty"`
 	DiagnosticsDir string `json:"diagnosticsDir,omitempty"`
+	// Photo names the attendance photo a question is about.
+	Photo *MissingPhoto `json:"photo,omitempty"`
 }

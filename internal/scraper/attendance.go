@@ -212,7 +212,38 @@ func ensureGrid(ctx context.Context, adb *adbClient) error {
 	return errors.New("could not return to attendance grid; check the app screen")
 }
 
-func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, output string, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
+// MissingPhoto is an attendance photo whose time the app shows but which did
+// not download.
+type MissingPhoto struct {
+	Date string `json:"date"` // YYYY-MM-DD
+	Side string `json:"side"` // sign-in or sign-out
+	Time string `json:"time"` // HH:MM, as the app shows it
+}
+
+// MissingPhotoAnswer is the user's reply about a MissingPhoto.
+type MissingPhotoAnswer string
+
+const (
+	// PhotoMissingInApp means the app has no photo either: note it and continue.
+	PhotoMissingInApp MissingPhotoAnswer = "missing"
+	// RetryMissingPhoto tries the download once more.
+	RetryMissingPhoto MissingPhotoAnswer = "retry"
+	// StopOnMissingPhoto ends the run, for a photo the app shows that would not download.
+	StopOnMissingPhoto MissingPhotoAnswer = "stop"
+)
+
+// attendanceHooks carries the optional parts of an attendance run.
+type attendanceHooks struct {
+	// skipWeekends taps Previous from Monday straight to Friday.
+	skipWeekends bool
+	// confirmMissing asks the user about a photo that did not download; nil
+	// notes it after the configured attempts without asking.
+	confirmMissing func(context.Context, MissingPhoto) (MissingPhotoAnswer, error)
+	// notify gets the user's attention before confirmMissing waits.
+	notify *alert.Notifier
+}
+
+func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, output string, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration, hooks attendanceHooks) (runErr error) {
 	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
 	defer monitor.Close()
 	defer func() {
@@ -283,7 +314,7 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 			if !present {
 				continue
 			}
-			if err := downloadAttendancePhoto(ctx, adb, undated, coords, output, dateKey, photo.side, photo.point, stamp, downloadAttempts); err != nil {
+			if err := downloadAttendancePhoto(ctx, adb, undated, coords, output, dateKey, photo.side, photo.point, stamp, downloadAttempts, hooks); err != nil {
 				return err
 			}
 			monitor.Progress()
@@ -301,12 +332,32 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		previousDate = dateKey
 		// The grid was confirmed by this page's read, and again after each
 		// downloaded photo, so Previous can be tapped without another dump.
-		if err := adb.tap(ctx, previousPoint); err != nil {
-			return err
+		// From a Monday, weekends are skipped by tapping Previous three times
+		// without reading Saturday and Sunday. The date read afterwards is
+		// processed whatever it is, so a tap the app missed loses no day.
+		taps := 1
+		if hooks.skipWeekends && date.Weekday() == time.Monday {
+			taps = 3
+		}
+		for tap := 0; tap < taps; tap++ {
+			if tap > 0 {
+				if err := adb.settle(ctx, time.Second); err != nil {
+					return err
+				}
+			}
+			if err := adb.tap(ctx, previousPoint); err != nil {
+				return err
+			}
 		}
 		nextDetails, err := waitForNextDate(ctx, adb, previousDate)
 		if err != nil {
 			return err
+		}
+		if taps == 3 {
+			if friday, err := parseAttendanceDate(nextDetails.date); err == nil && friday.Equal(date.AddDate(0, 0, -3)) {
+				saturday, sunday := date.AddDate(0, 0, -2).Format("2006-01-02"), date.AddDate(0, 0, -1).Format("2006-01-02")
+				adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Skipped the weekend of %s and %s", saturday, sunday), Current: dateKey})
+			}
 		}
 		next = &nextDetails
 	}
@@ -361,7 +412,7 @@ var (
 	signOutSide = attendanceSide{name: "sign-out", legacy: "right"}
 )
 
-func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, output, dateKey string, side attendanceSide, point coordinate, stamp time.Time, downloadAttempts int) error {
+func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, output, dateKey string, side attendanceSide, point coordinate, stamp time.Time, downloadAttempts int, hooks attendanceHooks) error {
 	prefix := dateKey + "_" + stamp.Format("1504") + "_"
 	base := prefix + side.name
 	for _, existing := range []string{base, prefix + side.legacy} {
@@ -380,10 +431,37 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 	if err := adb.settle(ctx, 1500*time.Millisecond); err != nil {
 		return err
 	}
+	confirmed := false
 	workErr := func() error {
-		name, err := adb.downloadPicture(ctx, coords.download, downloadAttempts, adb.paced(8*time.Second))
-		if err != nil {
-			return err
+		attempts := downloadAttempts
+		if hooks.confirmMissing != nil {
+			// A time with no uploaded photo never downloads, so ask after one
+			// round instead of retrying blind; the user can choose to retry.
+			attempts = 1
+		}
+		var name string
+		for {
+			var err error
+			name, err = adb.downloadPicture(ctx, coords.download, attempts, adb.paced(8*time.Second))
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, errNoDevicePhoto) || hooks.confirmMissing == nil {
+				return err
+			}
+			answer, askErr := askMissingPhoto(ctx, hooks, MissingPhoto{Date: dateKey, Side: side.name, Time: stamp.Format("15:04")})
+			if askErr != nil {
+				return askErr
+			}
+			switch answer {
+			case RetryMissingPhoto:
+				continue
+			case PhotoMissingInApp:
+				confirmed = true
+				return err
+			default:
+				return fmt.Errorf("stopped at the %s photo for %s: the app shows it, but it did not download", side.name, dateKey)
+			}
 		}
 		staged, photo, err := stagePhoto(ctx, adb, output, name)
 		if err != nil {
@@ -404,20 +482,40 @@ func downloadAttendancePhoto(ctx context.Context, adb *adbClient, undated *undat
 	// A time with no photo uploaded opens the viewer but never downloads.
 	// Once back on the grid, record the time in a note and carry on.
 	if errors.Is(workErr, errNoDevicePhoto) && leaveErr == nil {
-		return writeNoPhotoNote(adb, output, base, dateKey, side, stamp, downloadAttempts)
+		return writeNoPhotoNote(adb, output, base, dateKey, side, stamp, confirmed)
 	}
 	return errors.Join(workErr, leaveErr)
+}
+
+// askMissingPhoto alerts the user, then waits for their answer about a photo
+// that did not download.
+func askMissingPhoto(ctx context.Context, hooks attendanceHooks, photo MissingPhoto) (MissingPhotoAnswer, error) {
+	if hooks.notify != nil {
+		hooks.notify.Alert(fmt.Sprintf("The %s photo for %s (%s) did not download. Is it missing in the app?", photo.Side, photo.Date, photo.Time))
+	}
+	answer, err := hooks.confirmMissing(ctx, photo)
+	if err != nil {
+		return "", err
+	}
+	switch answer {
+	case PhotoMissingInApp, RetryMissingPhoto, StopOnMissingPhoto:
+		return answer, nil
+	}
+	return "", fmt.Errorf("unknown answer %q about the missing photo", answer)
 }
 
 // writeNoPhotoNote records a check-in or check-out time whose photo could not
 // be downloaded. Its name starts like the photo's, so a later run skips it;
 // deleting the note makes the next run try the photo again.
-func writeNoPhotoNote(adb *adbClient, output, base, dateKey string, side attendanceSide, stamp time.Time, attempts int) error {
+func writeNoPhotoNote(adb *adbClient, output, base, dateKey string, side attendanceSide, stamp time.Time, confirmed bool) error {
 	note := filepath.Join(output, base+".no-photo.txt")
-	text := fmt.Sprintf("No %s photo was downloaded for %s.\r\n%s time: %s\r\n\r\n"+
-		"The app showed the time, but no photo arrived after %d download attempts, so the photo was probably never uploaded.\r\n"+
+	reason := "The app showed the time, but no photo downloaded, so the photo was probably never uploaded."
+	if confirmed {
+		reason = "The app showed the time, but no photo downloaded, and you confirmed the photo is missing in the app."
+	}
+	text := fmt.Sprintf("No %s photo was downloaded for %s.\r\n%s time: %s\r\n\r\n%s\r\n"+
 		"Delete this file to try the photo again on the next run.\r\n",
-		side.name, dateKey, strings.ToUpper(side.name[:1])+side.name[1:], stamp.Format("15:04"), attempts)
+		side.name, dateKey, strings.ToUpper(side.name[:1])+side.name[1:], stamp.Format("15:04"), reason)
 	file, err := os.OpenFile(note, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return fmt.Errorf("write no-photo note: %w", err)

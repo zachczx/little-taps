@@ -502,7 +502,7 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 		}
 	}}
 	notify, _ := alert.New("off")
-	if err := runAttendance(context.Background(), adb, nil, plan.profile, output, plan.options.MaxItems, 2, plan.until, notify, 0); err != nil {
+	if err := runAttendance(context.Background(), adb, nil, plan.profile, output, plan.options.MaxItems, 2, plan.until, notify, 0, attendanceHooks{}); err != nil {
 		t.Fatalf("attendance run failed: %v", err)
 	}
 	savedFile := filepath.Join(output, "2025-12-19_0845_sign-in.jpg")

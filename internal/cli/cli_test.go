@@ -83,6 +83,14 @@ func TestParseScrapeArgs(t *testing.T) {
 		options.PhotoSource != scraper.RecompressedPhotos {
 		t.Fatalf("lost CLI options: %+v, %v, %v", options, yes, err)
 	}
+	attendance, _, err := ParseScrapeArgs([]string{"attendance"})
+	if err != nil || !attendance.SkipWeekends {
+		t.Fatalf("attendance must skip weekends by default: %+v, %v", attendance, err)
+	}
+	attendance, _, err = ParseScrapeArgs([]string{"attendance", "--skip-weekends=false"})
+	if err != nil || attendance.SkipWeekends {
+		t.Fatalf("--skip-weekends=false was ignored: %+v, %v", attendance, err)
+	}
 	for _, args := range [][]string{{}, {"other"}, {"activity"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
 		if _, _, err := ParseScrapeArgs(args); err == nil {
 			t.Fatalf("accepted invalid command: %v", args)
