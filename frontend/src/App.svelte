@@ -39,6 +39,9 @@
   let output = $state('');
   let date = $state(todayLocalISO());
   let startTime = $state('11:00:00');
+  // A feed run (beta) walks the Activities feed and saves a whole month.
+  let feed = $state(false);
+  let feedMonth = $state(todayLocalISO().slice(0, 7));
   let until = $state('');
   let profile = $state('emulator');
   let activityMax = $state(500);
@@ -316,7 +319,8 @@
   // saved dates and skips their photos.
   let resume = $derived.by(() => {
     if (busy || !['error', 'stopped'].includes(status) || runMode !== mode) return null;
-    if (mode === 'activity') return { label: `Resume ${date}`, continueRun: false };
+    if (mode === 'activity')
+      return { label: `Resume ${feed ? feedMonth : date}`, continueRun: false };
     const earliest = stock?.attendance?.[0]?.date;
     if (earliest && current && earliest >= current) {
       return { label: `Resume from ${earliest}`, continueRun: true };
@@ -326,7 +330,8 @@
 
   let runSummary = $derived.by(() => {
     const parts = [serial.trim()];
-    if (mode === 'activity') parts.push(`${date} from ${startTime}`);
+    if (mode === 'activity' && feed) parts.push(`every post of ${feedMonth} (beta)`);
+    else if (mode === 'activity') parts.push(`${date} from ${startTime}`);
     else {
       parts.push(continueRun ? 'from the earliest saved date' : "from the app's date");
       parts.push(until ? `back to ${until}` : 'no stop date');
@@ -456,7 +461,7 @@
   // Forecast where an activity run would continue, before Start.
   $effect(() => {
     void stockRefresh;
-    if (mode !== 'activity' || busy || !output.trim() || !date || !startTime) {
+    if (mode !== 'activity' || feed || busy || !output.trim() || !date || !startTime) {
       activityForecast = null;
       return;
     }
@@ -537,6 +542,7 @@
         activityOutput = settings.activityOutput || '';
         attendanceOutput = settings.attendanceOutput || '';
         startTime = settings.startTime || '11:00:00';
+        feed = Boolean(settings.activityFeed);
         profile = settings.profile || 'emulator';
         activityMax = settings.activityMax || 500;
         attendanceMax = settings.attendanceMax || 100;
@@ -587,6 +593,7 @@
       activityOutput: nextActivityOutput,
       attendanceOutput: nextAttendanceOutput,
       startTime,
+      activityFeed: feed,
       profile,
       activityMax: Number(activityMax),
       attendanceMax: Number(attendanceMax),
@@ -626,6 +633,7 @@
       adbPath,
       output,
       startTime,
+      feed,
       profile,
       activityMax,
       attendanceMax,
@@ -1025,7 +1033,9 @@
       includeWeekends: !skipWeekends,
       includeHolidays: !skipHolidays,
       continue: continueRun,
-      monthFolders
+      monthFolders,
+      feed: mode === 'activity' && feed,
+      month: feedMonth
     };
   }
 
@@ -1153,7 +1163,9 @@
 
   function pickDateFromStocktake(chosenDate) {
     if (busy) return;
-    if (mode === 'activity') {
+    if (mode === 'activity' && feed) {
+      feedMonth = chosenDate.slice(0, 7);
+    } else if (mode === 'activity') {
       date = chosenDate;
     } else {
       until = chosenDate;
@@ -1710,6 +1722,25 @@
             </div>
 
             {#if mode === 'activity'}
+              <div class="field-group">
+                <label class="switch" for="activity-feed">
+                  <input id="activity-feed" type="checkbox" role="switch" bind:checked={feed} />
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="field-label">Walk the feed <span class="optional">beta</span></span>
+                </label>
+                <p class="help">
+                  {feed
+                    ? 'Opens each post of the month in the Activities feed and saves all its photos, named by the post date and time.'
+                    : 'Saves from the photo open in the app, swiping until the photos repeat.'}
+                </p>
+              </div>
+            {/if}
+            {#if mode === 'activity' && feed}
+              <label class="field-group" for="feed-month">
+                <span class="field-label">Month</span>
+                <input id="feed-month" type="month" bind:value={feedMonth} required />
+              </label>
+            {:else if mode === 'activity'}
               <div class="paired-fields">
                 <label class="field-group" for="activity-date">
                   <span class="field-label">Photo date</span>
@@ -1800,9 +1831,11 @@
                 <div>
                   <strong>Preflight check</strong>
                   <p>
-                    {mode === 'activity'
-                      ? 'Open the first unsaved activity photo in the Android app.'
-                      : 'Open the attendance grid in the Android app.'}
+                    {mode === 'activity' && feed
+                      ? 'Open Activities in the Android app. The run finds the month in the feed.'
+                      : mode === 'activity'
+                        ? 'Open the first unsaved activity photo in the Android app.'
+                        : 'Open the attendance grid in the Android app.'}
                   </p>
                 </div>
                 <button

@@ -63,6 +63,18 @@ func TestValidateScrapeRequest(t *testing.T) {
 	if _, err := invalid.prepare(); err == nil {
 		t.Fatal("activity without a date must fail")
 	}
+	feed := valid
+	feed.Date, feed.StartTime, feed.Feed, feed.Month = "", "", true, "2026-11"
+	if options, err := feed.options(); err != nil || !options.Feed || options.Month != "2026-11" {
+		t.Fatalf("feed request = %+v, %v", options, err)
+	}
+	if _, err := feed.prepare(); err != nil {
+		t.Fatalf("valid feed request: %v", err)
+	}
+	feed.Month = "November"
+	if _, err := feed.prepare(); err == nil {
+		t.Fatal("a feed request without a YYYY-MM month must fail")
+	}
 	attendance := valid
 	attendance.Mode = "attendance"
 	attendance.Profile = "emulator"
@@ -265,6 +277,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.MonthFolders = true
 	custom.IncludeHolidays = true
 	custom.Continue = true
+	custom.ActivityFeed = true
 	if err := app.SaveSettings(custom); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +285,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
 		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 ||
-		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue {
+		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue || !loaded.ActivityFeed {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
 	}
 }

@@ -197,7 +197,8 @@ func TestExifToolWrite(t *testing.T) {
 
 func TestStagePhotoRejectsChangedDeviceFile(t *testing.T) {
 	dir := t.TempDir()
-	sizes := []string{"4\n", "4\n", "5\n"}
+	// The size settles, the app has no copy of its own, then the size changes.
+	sizes := []string{"4\n", "4\n", "missing\n", "5\n"}
 	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
 		switch args[0] {
 		case "shell":

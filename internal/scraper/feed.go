@@ -1,0 +1,895 @@
+package scraper
+
+import (
+	"bytes"
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"image"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"small-app-scraper/internal/alert"
+)
+
+// A feed run (beta) walks the Activities feed instead of starting from an
+// open photo. For each post dated in the chosen month it opens the post's
+// first photo, saves as many photos as the post has, and closes the viewer.
+//
+// The feed lists posts newest first. Above the first post of each day the app
+// draws the date onto the screen, so the UI dump shows that band only as a
+// gap between posts; the date itself is read from a screenshot. Posts of the
+// same day follow each other without a gap.
+
+const (
+	feedPrefix        = "com.taidii.diibear.busybees:id/"
+	feedListID        = feedPrefix + "rv_moment"
+	feedHeaderID      = feedPrefix + "text_activity_list_item_date"
+	feedTitleID       = feedPrefix + "text_activity_list_item_food"
+	feedBodyID        = feedPrefix + "text_activity_list_item_food_option"
+	feedTotalID       = feedPrefix + "tv_pic_num"
+	feedFirstPhotoID  = feedPrefix + "photo_one"
+	feedCommentsID    = feedPrefix + "rl_comments"
+	viewerGalleryID   = feedPrefix + "gvp_gallery"
+	viewerSaveID      = feedPrefix + "iv_save"
+	viewerCloseID     = feedPrefix + "iv_close"
+	feedPhotoIDPrefix = feedPrefix + "photo_"
+	savedNoticeText   = "saved to phone"
+)
+
+const (
+	// feedBandHeight is the smallest gap between posts read as a whole date
+	// band; the band is 103 pixels high on a 1344x2992 screen. A smaller gap
+	// is a band cut off at the top of the list.
+	feedBandHeight = 90
+	// feedHeaderRoom is how far below the top of the list a scroll leaves the
+	// header of the post it brings up, so a scroll that goes a little too far
+	// does not cut the header off.
+	feedHeaderRoom = 60
+	// feedMaxScroll is the longest single scroll, short enough that the post
+	// the run follows stays on the screen.
+	feedMaxScroll = 1600
+	// feedMinTap is the least height of a first photo the run taps.
+	feedMinTap = 60
+)
+
+// feedPost is one post in the feed as the UI dump shows it. Bounds are cut
+// to the visible part of the list.
+type feedPost struct {
+	bounds image.Rectangle
+	// band is the gap above the post, where the app draws the date of a new
+	// day; bandFull says it is high enough to read.
+	band     image.Rectangle
+	bandFull bool
+	// The header, "14:46 | Teacher Taj", with the title and body under it.
+	hasHeader                  bool
+	header                     image.Rectangle
+	clock, author, title, body string
+	// photos is how many photos the post has: the "Total N" label, or the
+	// number of thumbnails when there are nine or fewer.
+	photos     int
+	first      image.Rectangle
+	hasFirst   bool
+	totalLabel string
+	// complete says the whole post is on screen, so photos can be trusted.
+	complete bool
+}
+
+// key names a post apart from its date: posts are told apart by their time,
+// author and text.
+func (p feedPost) key() string {
+	return strings.Join([]string{p.clock, p.author, p.title, p.body}, "\x1f")
+}
+
+// label is a short description of a post for messages.
+func (p feedPost) label() string {
+	title := strings.TrimSpace(p.title)
+	if title == "" {
+		title = "untitled post"
+	}
+	if runes := []rune(title); len(runes) > 40 {
+		title = string(runes[:40]) + "…"
+	}
+	return fmt.Sprintf("%s %q", p.clock, title)
+}
+
+// feedScreen is the part of a UI dump a feed run needs: the feed's posts, or
+// the photo viewer's buttons.
+type feedScreen struct {
+	feed  bool
+	list  image.Rectangle
+	posts []feedPost
+
+	viewer bool
+	// notice is the app's "saved to phone" box, which swallows a swipe
+	// while it shows.
+	notice      bool
+	save, close coordinate
+	hasSave     bool
+	hasClose    bool
+	anrVisible  bool
+	anrWait     coordinate
+	hasANRWait  bool
+}
+
+// signature changes whenever a scroll moved the feed.
+func (s feedScreen) signature() string {
+	var b strings.Builder
+	for _, post := range s.posts {
+		fmt.Fprintf(&b, "%v|%s;", post.bounds, post.key())
+	}
+	return b.String()
+}
+
+func parseBounds(bounds string) (image.Rectangle, bool) {
+	var x1, y1, x2, y2 int
+	if _, err := fmt.Sscanf(strings.TrimSpace(bounds), "[%d,%d][%d,%d]", &x1, &y1, &x2, &y2); err != nil {
+		return image.Rectangle{}, false
+	}
+	if x2 <= x1 || y2 <= y1 {
+		return image.Rectangle{}, false
+	}
+	return image.Rect(x1, y1, x2, y2), true
+}
+
+func center(r image.Rectangle) coordinate {
+	return coordinate{x: (r.Min.X + r.Max.X) / 2, y: (r.Min.Y + r.Max.Y) / 2}
+}
+
+func parseFeedScreen(data []byte) (feedScreen, error) {
+	var root uiHierarchy
+	if err := xml.Unmarshal(data, &root); err != nil {
+		return feedScreen{}, fmt.Errorf("parse Android UI XML: %w", err)
+	}
+	var screen feedScreen
+	var visit func(uiNode) error
+	visit = func(node uiNode) error {
+		if node.Text == savedNoticeText {
+			screen.notice = true
+		}
+		switch node.ResourceID {
+		case feedListID:
+			list, ok := parseBounds(node.Bounds)
+			if !ok {
+				return fmt.Errorf("the feed list has no bounds: %q", node.Bounds)
+			}
+			screen.feed, screen.list = true, list
+			above := list.Min.Y
+			for _, child := range node.Children {
+				post, err := parseFeedPost(child, list, above)
+				if err != nil {
+					return err
+				}
+				if post.bounds.Empty() {
+					continue
+				}
+				screen.posts = append(screen.posts, post)
+				above = post.bounds.Max.Y
+			}
+			return nil
+		case viewerGalleryID:
+			screen.viewer = true
+		case viewerSaveID:
+			if r, ok := parseBounds(node.Bounds); ok {
+				screen.save, screen.hasSave = center(r), true
+			}
+		case viewerCloseID:
+			if r, ok := parseBounds(node.Bounds); ok {
+				screen.close, screen.hasClose = center(r), true
+			}
+		case anrWaitID:
+			screen.anrVisible = true
+			if r, ok := parseBounds(node.Bounds); ok {
+				screen.anrWait, screen.hasANRWait = center(r), true
+			}
+		case anrCloseID:
+			screen.anrVisible = true
+		}
+		for _, child := range node.Children {
+			if err := visit(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, node := range root.Nodes {
+		if err := visit(node); err != nil {
+			return feedScreen{}, err
+		}
+	}
+	return screen, nil
+}
+
+// parseFeedPost reads one child of the feed list; above is where the
+// previous post, or the list, ends.
+func parseFeedPost(node uiNode, list image.Rectangle, above int) (feedPost, error) {
+	var post feedPost
+	bounds, ok := parseBounds(node.Bounds)
+	if !ok {
+		return post, nil
+	}
+	post.bounds = bounds
+	if gap := bounds.Min.Y - above; gap > 0 {
+		post.band = image.Rect(list.Min.X, above, list.Max.X, bounds.Min.Y)
+		post.bandFull = gap >= feedBandHeight
+	}
+	thumbnails := 0
+	var visit func(uiNode) error
+	visit = func(n uiNode) error {
+		switch {
+		case n.ResourceID == feedHeaderID:
+			clock, author, found := strings.Cut(n.Text, "|")
+			clock = strings.TrimSpace(clock)
+			if _, err := time.Parse("15:04", clock); err != nil || len(clock) != 5 {
+				return fmt.Errorf("a feed post's header reads %q, not a time and author", n.Text)
+			}
+			post.hasHeader, post.clock = true, clock
+			post.header, _ = parseBounds(n.Bounds)
+			if found {
+				post.author = strings.TrimSpace(author)
+			}
+		case n.ResourceID == feedTitleID:
+			post.title = n.Text
+		case n.ResourceID == feedBodyID:
+			post.body = n.Text
+		case n.ResourceID == feedTotalID:
+			post.totalLabel = strings.TrimSpace(n.Text)
+		case n.ResourceID == feedCommentsID:
+			post.complete = true
+		case strings.HasPrefix(n.ResourceID, feedPhotoIDPrefix):
+			thumbnails++
+			if n.ResourceID == feedFirstPhotoID {
+				if r, ok := parseBounds(n.Bounds); ok && r.Dy() >= feedMinTap {
+					post.first, post.hasFirst = r, true
+				}
+			}
+		}
+		for _, child := range n.Children {
+			if err := visit(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, child := range node.Children {
+		if err := visit(child); err != nil {
+			return feedPost{}, err
+		}
+	}
+	// Bounds are cut to the screen, so a post that ends above the bottom of
+	// the list is all there even without the comment row.
+	if bounds.Max.Y < list.Max.Y {
+		post.complete = true
+	}
+	if !post.complete {
+		return post, nil
+	}
+	if post.totalLabel != "" {
+		total, found := strings.CutPrefix(post.totalLabel, "Total")
+		count, err := strconv.Atoi(strings.TrimSpace(total))
+		if !found || err != nil || count < 1 {
+			return feedPost{}, fmt.Errorf("a feed post's photo count reads %q, not Total N", post.totalLabel)
+		}
+		post.photos = count
+	} else {
+		post.photos = thumbnails
+	}
+	return post, nil
+}
+
+// feedMonth parses a month, YYYY-MM, into its first and last days in
+// Singapore time.
+func feedMonth(month string) (time.Time, time.Time, error) {
+	location, err := singapore()
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	first, err := time.ParseInLocation("2006-01", month, location)
+	if err != nil || first.Format("2006-01") != month {
+		return time.Time{}, time.Time{}, fmt.Errorf("feed month must be YYYY-MM: %q", month)
+	}
+	return first, first.AddDate(0, 1, -1), nil
+}
+
+// errFeedRepeated means the feed showed a newer date below an older one: the
+// app went back to posts it had already listed instead of loading older ones.
+var errFeedRepeated = errors.New("the feed repeated newer posts")
+
+type feedRun struct {
+	adb        *adbClient
+	undated    *undatedPhotos
+	layout     saveLayout
+	first      time.Time
+	last       time.Time
+	maxPhotos  int
+	attempts   int
+	monitor    *progressMonitor
+	saved      int
+	posts      int
+	screenshot image.Image
+	// minuteUse counts the posts seen at each date and minute, so a second
+	// post at the same minute gets its own file names; ordinals remembers
+	// which ordinal each post got.
+	minuteUse map[string]int
+	ordinals  map[string]int
+}
+
+// feedAnchor is the post the run follows across scrolls: the last post it
+// dealt with, or the next one it will open.
+type feedAnchor struct {
+	key     string
+	date    time.Time
+	handled bool
+}
+
+func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month string, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
+	first, last, err := feedMonth(month)
+	if err != nil {
+		return err
+	}
+	if err := runPreflight(ctx, adb, ActivityMode, attendanceCoordinates{}); err != nil {
+		return err
+	}
+	run := &feedRun{
+		adb: adb, undated: undated, layout: layout, first: first, last: last,
+		maxPhotos: maxPhotos, attempts: attempts,
+		minuteUse: map[string]int{}, ordinals: map[string]int{},
+	}
+	run.monitor = newProgressMonitor(ctx, stallAfter, notify.Alert)
+	defer run.monitor.Close()
+	defer func() {
+		if runErr != nil && ctx.Err() == nil {
+			run.monitor.StopAlert("Activity feed stopped: " + runErr.Error())
+		}
+	}()
+	adb.emit(Event{Kind: "progress", Message: "Finding the start of " + first.Format("January 2006") + " in the feed"})
+	anchor, err := run.seek(ctx)
+	if err != nil {
+		return err
+	}
+	message, err := run.walk(ctx, anchor)
+	if err != nil {
+		return err
+	}
+	adb.emit(Event{Kind: "progress", Message: message, Saved: run.saved})
+	run.monitor.StopAlert(fmt.Sprintf("Activity feed finished %s: %d photos saved. %s", first.Format("January 2006"), run.saved, message))
+	return nil
+}
+
+// read dumps the screen, tapping Wait on an "isn't responding" dialog.
+func (r *feedRun) read(ctx context.Context) (feedScreen, error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		data, err := r.adb.dumpUI(ctx)
+		if err != nil {
+			return feedScreen{}, err
+		}
+		screen, err := parseFeedScreen(data)
+		if err != nil {
+			return feedScreen{}, err
+		}
+		if !screen.anrVisible {
+			r.screenshot = nil
+			return screen, nil
+		}
+		if !screen.hasANRWait {
+			return feedScreen{}, fmt.Errorf("%w is blocking the screen without a Wait button, so Small Wonder may have crashed; reopen the Activities feed and start again", errANRDialog)
+		}
+		r.adb.emit(Event{Kind: "warning", Message: "Android showed 'isn't responding' dialog; tapping Wait"})
+		if err := r.adb.tap(ctx, screen.anrWait); err != nil {
+			return feedScreen{}, err
+		}
+		if err := r.adb.settle(ctx, 1500*time.Millisecond); err != nil {
+			return feedScreen{}, err
+		}
+	}
+	return feedScreen{}, fmt.Errorf("%w persisted after tapping Wait; check the emulator", errANRDialog)
+}
+
+// readFeed reads the screen and requires the feed on it.
+func (r *feedRun) readFeed(ctx context.Context) (feedScreen, error) {
+	screen, err := r.read(ctx)
+	if err != nil {
+		return feedScreen{}, err
+	}
+	if !screen.feed {
+		return feedScreen{}, errors.New("the Activities feed is not on screen; open Activities in Small Wonder and start again")
+	}
+	return screen, nil
+}
+
+// bandDate reads the date drawn in a post's band, taking one screenshot per
+// screen read.
+func (r *feedRun) bandDate(ctx context.Context, post feedPost) (time.Time, error) {
+	if r.screenshot == nil {
+		data, err := r.adb.screencap(ctx)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("take a screenshot to read the feed's dates: %w", err)
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return time.Time{}, fmt.Errorf("read the feed screenshot: %w", err)
+		}
+		r.screenshot = img
+	}
+	date, err := readBandDate(r.screenshot, post.band)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read the date above %s: %w", post.label(), err)
+	}
+	return date, nil
+}
+
+// scroll moves the feed up by distance pixels, so later posts come into view;
+// a negative distance moves it back. The swipe is slow, so the list stops
+// close to where the finger lifts.
+func (r *feedRun) scroll(ctx context.Context, screen feedScreen, distance int) error {
+	x := screen.list.Min.X + 90
+	from := screen.list.Max.Y - 100
+	if distance < 0 {
+		from = screen.list.Min.Y + 100
+	}
+	if err := r.adb.swipe(ctx, coordinate{x, from}, coordinate{x, from - distance}, r.adb.paced(1500*time.Millisecond)); err != nil {
+		return err
+	}
+	r.monitor.Progress()
+	return r.adb.settle(ctx, 1200*time.Millisecond)
+}
+
+// seek finds a dated post to start from. Posts above the first date band on
+// screen are of later days, so they can be passed over only when that band's
+// date is already past the month, or at the top of the feed, where nothing is
+// above the first band. Otherwise the feed is scrolled back until one holds.
+func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
+	for attempt := 0; attempt < 60; attempt++ {
+		screen, err := r.readFeed(ctx)
+		if err != nil {
+			return feedAnchor{}, err
+		}
+		var start *feedAnchor
+		for _, post := range screen.posts {
+			if !post.bandFull || !post.hasHeader {
+				continue
+			}
+			date, err := r.bandDate(ctx, post)
+			if err != nil {
+				return feedAnchor{}, err
+			}
+			start = &feedAnchor{key: post.key(), date: date}
+			if !date.Before(r.last) {
+				return *start, nil
+			}
+			break
+		}
+		if err := r.scroll(ctx, screen, -feedMaxScroll); err != nil {
+			return feedAnchor{}, err
+		}
+		after, err := r.readFeed(ctx)
+		if err != nil {
+			return feedAnchor{}, err
+		}
+		if after.signature() == screen.signature() {
+			// The feed did not move back, so it is at its top.
+			if start == nil {
+				return feedAnchor{}, errors.New("could not read a date at the top of the feed; check the Activities feed is open")
+			}
+			return *start, nil
+		}
+	}
+	return feedAnchor{}, errors.New("could not find where the month starts in the feed; scroll the Activities feed near the month and start again")
+}
+
+// errFeedLimit stops a feed run at its photo limit.
+var errFeedLimit = errors.New("photo limit reached")
+
+// walk goes down the feed from anchor, saving each post of the month, and
+// returns why it stopped.
+func (r *feedRun) walk(ctx context.Context, anchor feedAnchor) (string, error) {
+	// lost counts the times the run lost the anchor; reach shortens scrolls
+	// after that, for a device whose scrolls carry on past the finger.
+	lost, lostAt, reach := 0, "", 1.0
+	previous := ""
+	passing := time.Time{}
+walking:
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		screen, err := r.readFeed(ctx)
+		if err != nil {
+			return "", err
+		}
+		if previous != "" && screen.signature() == previous {
+			return "Reached the end of the feed", nil
+		}
+		previous = ""
+		at := screen.find(anchor.key)
+		if at < 0 {
+			// A scroll went further than asked: move back a little, and
+			// scroll less from now on.
+			if lostAt != anchor.key {
+				lost, lostAt = 0, anchor.key
+			}
+			reach = max(0.25, reach/2)
+			if lost++; lost > 3 {
+				return "", fmt.Errorf("lost the place in the feed after a post on %s; scroll the feed back to it and start again", anchor.date.Format("2006-01-02"))
+			}
+			if err := r.scroll(ctx, screen, -600); err != nil {
+				return "", err
+			}
+			continue
+		}
+		date := anchor.date
+		for i := at; i < len(screen.posts); i++ {
+			post := screen.posts[i]
+			if i > at {
+				if !post.hasHeader || (!post.band.Empty() && !post.bandFull) {
+					break
+				}
+				if post.bandFull {
+					day, err := r.bandDate(ctx, post)
+					if err != nil {
+						return "", err
+					}
+					if day.After(date) {
+						return "", fmt.Errorf("%w: %s came after %s, so the app may not load posts older than %s", errFeedRepeated,
+							day.Format("2006-01-02"), date.Format("2006-01-02"), date.Format("2006-01-02"))
+					}
+					date = day
+				}
+			} else if anchor.handled {
+				continue
+			}
+			switch {
+			case date.After(r.last):
+				if !date.Equal(passing) {
+					passing = date
+					r.adb.emit(Event{Kind: "progress", Message: "Passing posts from " + date.Format("2006-01-02"), Current: date.Format("2006-01-02"), Saved: r.saved})
+				}
+				anchor = feedAnchor{key: post.key(), date: date, handled: true}
+				continue
+			case date.Before(r.first):
+				return fmt.Sprintf("Reached posts from %s, before %s; saved %d photos from %d posts", date.Format("2006-01-02"), r.first.Format("January 2006"), r.saved, r.posts), nil
+			case !post.complete || (post.photos > 0 && !post.hasFirst):
+				// Bring the post up the screen to see all of it.
+				anchor = feedAnchor{key: post.key(), date: date}
+			default:
+				if err := r.savePost(ctx, post, date); errors.Is(err, errFeedLimit) {
+					return fmt.Sprintf("Stopped at the %d-photo limit", r.maxPhotos), nil
+				} else if err != nil {
+					return "", err
+				}
+				anchor = feedAnchor{key: post.key(), date: date, handled: true}
+				continue walking
+			}
+			break
+		}
+		post := screen.posts[screen.find(anchor.key)]
+		distance := post.header.Min.Y - screen.list.Min.Y - feedHeaderRoom
+		if distance < 100 {
+			return "", fmt.Errorf("the post %s on %s is too tall to read on one screen", post.label(), anchor.date.Format("2006-01-02"))
+		}
+		previous = screen.signature()
+		if err := r.scroll(ctx, screen, int(float64(min(distance, feedMaxScroll))*reach)); err != nil {
+			return "", err
+		}
+	}
+}
+
+// find is the index of the post with key whose header is on screen, or -1.
+func (s feedScreen) find(key string) int {
+	for i, post := range s.posts {
+		if post.hasHeader && post.key() == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// ordinal numbers the posts at one date and minute in feed order, from 0, so
+// each gets its own file names.
+func (r *feedRun) ordinal(date time.Time, post feedPost) int {
+	day := date.Format("2006-01-02")
+	full := day + "\x1f" + post.key()
+	if n, ok := r.ordinals[full]; ok {
+		return n
+	}
+	minute := day + " " + post.clock
+	n := r.minuteUse[minute]
+	r.minuteUse[minute] = n + 1
+	r.ordinals[full] = n
+	return n
+}
+
+// feedPhotoName names a post's photo index i the way activity photos are
+// named, YYYY-MM-DD_HHMMSS_NNN: the time is the post's plus i seconds, so
+// photos sort in order, and a second post at the same minute numbers its
+// photos from 1000.
+func feedPhotoName(stamp time.Time, ordinal, i int) string {
+	return fmt.Sprintf("%s_%s_%03d", stamp.Format("2006-01-02"), stamp.Add(time.Duration(i)*time.Second).Format("150405"), ordinal*1000+i)
+}
+
+// savedPhotos counts the photos of a post already saved, from its first, in
+// any folder the layout keeps the date's photos in, and returns the last.
+func (r *feedRun) savedPhotos(stamp time.Time, ordinal, photos int) (int, string) {
+	last := ""
+	for i := 0; i < photos; i++ {
+		found := ""
+		for _, dir := range r.layout.lookIn(stamp) {
+			for _, ext := range []string{".jpg", ".png", ".gif", ".jpeg"} {
+				file := filepath.Join(dir, feedPhotoName(stamp, ordinal, i)+ext)
+				if _, err := os.Stat(file); err == nil {
+					found = file
+					break
+				}
+			}
+			if found != "" {
+				break
+			}
+		}
+		if found == "" {
+			return i, last
+		}
+		last = found
+	}
+	return photos, last
+}
+
+// postTime is the date and time a post was made.
+func postTime(date time.Time, clock string) (time.Time, error) {
+	parsed, err := time.Parse("15:04", clock)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.Date(date.Year(), date.Month(), date.Day(), parsed.Hour(), parsed.Minute(), 0, 0, date.Location()), nil
+}
+
+// savePost opens a post's first photo, saves the photos not yet saved, and
+// closes the viewer.
+func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) error {
+	r.posts++
+	day := date.Format("2006-01-02")
+	if post.photos == 0 {
+		r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("%s on %s has no photos", post.label(), day), Current: day, Saved: r.saved})
+		return nil
+	}
+	stamp, err := postTime(date, post.clock)
+	if err != nil {
+		return err
+	}
+	ordinal := r.ordinal(date, post)
+	have, lastFile := r.savedPhotos(stamp, ordinal, post.photos)
+	if have >= post.photos {
+		r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Already saved %s on %s (%d photos)", post.label(), day, post.photos), Current: day, Saved: r.saved})
+		return nil
+	}
+	if r.saved >= r.maxPhotos {
+		return errFeedLimit
+	}
+	dest := r.layout.dir(date)
+	if err := os.MkdirAll(dest, 0o700); err != nil {
+		return err
+	}
+	var last *activityPhoto
+	if lastFile != "" {
+		img, err := decodeImage(lastFile)
+		if err != nil {
+			return err
+		}
+		last = &activityPhoto{img: img}
+	}
+	message := fmt.Sprintf("Opening %s on %s: %d photos", post.label(), day, post.photos)
+	if have > 0 {
+		message = fmt.Sprintf("Opening %s on %s: %d photos, %d already saved", post.label(), day, post.photos, have)
+	}
+	r.adb.emit(Event{Kind: "progress", Message: message, Current: day, Saved: r.saved})
+	if err := r.adb.tap(ctx, center(post.first)); err != nil {
+		return err
+	}
+	viewer, err := r.waitViewer(ctx, post, day)
+	if err != nil {
+		return err
+	}
+	for i := 0; i < have; i++ {
+		if err := r.nextPhoto(ctx); err != nil {
+			return err
+		}
+	}
+	for i := have; i < post.photos; i++ {
+		if r.saved >= r.maxPhotos {
+			if err := r.closeViewer(ctx, viewer); err != nil {
+				return err
+			}
+			return errFeedLimit
+		}
+		final, next, err := r.savePhoto(ctx, viewer, dest, stamp, ordinal, i, last)
+		if err != nil {
+			return err
+		}
+		if last != nil && next.duplicate {
+			r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Photo %d of %s on %s looks the same as the one before it; the swipe may not have moved", i+1, post.label(), day), File: final})
+		}
+		last = &next.photo
+		r.saved++
+		r.monitor.Progress()
+		r.adb.emit(Event{Kind: "saved", Message: fmt.Sprintf("Saved photo %d of %d from %s", i+1, post.photos, post.label()), Current: day, Saved: r.saved, File: final})
+		if i < post.photos-1 {
+			if err := r.nextPhoto(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	return r.closeViewer(ctx, viewer)
+}
+
+type feedSaved struct {
+	photo     activityPhoto
+	duplicate bool
+}
+
+// savePhoto downloads the photo on screen in the viewer and saves it as the
+// post's photo index i.
+func (r *feedRun) savePhoto(ctx context.Context, viewer feedScreen, dest string, stamp time.Time, ordinal, i int, last *activityPhoto) (string, feedSaved, error) {
+	name, err := r.adb.downloadPicture(ctx, viewer.save, r.attempts, r.adb.paced(8*time.Second))
+	if err != nil {
+		return "", feedSaved{}, err
+	}
+	staged, photo, err := stagePhoto(ctx, r.adb, r.layout.root, name)
+	if err != nil {
+		return "", feedSaved{}, err
+	}
+	digest, err := fileDigest(staged)
+	if err != nil {
+		os.Remove(staged)
+		return "", feedSaved{}, err
+	}
+	img, err := decodeImage(staged)
+	if err != nil {
+		os.Remove(staged)
+		return "", feedSaved{}, err
+	}
+	duplicate := last != nil && ((last.hasDigest && last.digest == digest) || equalImages(last.img, img))
+	final := filepath.Join(dest, feedPhotoName(stamp, ordinal, i)+photo.ext)
+	if err := finalizePhoto(r.adb, r.undated, staged, final, stamp.Add(time.Duration(i)*time.Second)); err != nil {
+		os.Remove(staged)
+		return "", feedSaved{}, err
+	}
+	if err := r.adb.removeDownload(ctx, photo); err != nil {
+		r.adb.emit(Event{Kind: "warning", Message: "Saved photo, but could not remove device download: " + err.Error(), File: final})
+	}
+	return final, feedSaved{photo: activityPhoto{digest: digest, hasDigest: true, img: img}, duplicate: duplicate}, nil
+}
+
+// viewerShot takes a screenshot of the photo viewer.
+func (r *feedRun) viewerShot(ctx context.Context) (image.Image, error) {
+	data, err := r.adb.screencap(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("take a screenshot of the photo viewer: %w", err)
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("read the photo viewer screenshot: %w", err)
+	}
+	return img, nil
+}
+
+// sameView reports whether two viewer screenshots show the same photo,
+// comparing a grid of pixels below the status bar and above the buttons.
+func sameView(a, b image.Image) bool {
+	if a.Bounds() != b.Bounds() {
+		return false
+	}
+	bounds := a.Bounds()
+	top, bottom := bounds.Min.Y+bounds.Dy()/10, bounds.Max.Y-bounds.Dy()/5
+	for y := top; y < bottom; y += 8 {
+		for x := bounds.Min.X; x < bounds.Max.X; x += 8 {
+			r1, g1, b1, _ := a.At(x, y).RGBA()
+			r2, g2, b2, _ := b.At(x, y).RGBA()
+			if r1 != r2 || g1 != g2 || b1 != b2 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// nextPhoto swipes the viewer to the next photo. A swipe can be lost, as
+// while the app's "saved to phone" box shows, so the run checks on a
+// screenshot that the photo changed and swipes again if it did not.
+func (r *feedRun) nextPhoto(ctx context.Context) error {
+	if err := r.waitNoticeGone(ctx); err != nil {
+		return err
+	}
+	before, err := r.viewerShot(ctx)
+	if err != nil {
+		return err
+	}
+	for attempt := 1; attempt <= 3; attempt++ {
+		if err := swipeActivity(ctx, r.adb); err != nil {
+			return err
+		}
+		// The app can be busy for a while and act on a swipe late, so it is
+		// watched before swiping again: a second swipe would then skip a
+		// photo.
+		for look := 0; look < 8; look++ {
+			after, err := r.viewerShot(ctx)
+			if err != nil {
+				return err
+			}
+			if !sameView(before, after) {
+				return nil
+			}
+			if err := r.adb.settle(ctx, 2*time.Second); err != nil {
+				return err
+			}
+		}
+		r.adb.emit(Event{Kind: "retry", Message: fmt.Sprintf("The photo viewer did not move (swipe %d/3); swiping again", attempt)})
+		if err := r.waitNoticeGone(ctx); err != nil {
+			return err
+		}
+	}
+	return errors.New("the photo viewer did not move to the next photo after 3 swipes")
+}
+
+// waitNoticeGone waits for the app's "saved to phone" box to go, since a
+// swipe made while it shows does not move the viewer.
+func (r *feedRun) waitNoticeGone(ctx context.Context) error {
+	for attempt := 0; attempt < 10; attempt++ {
+		screen, err := r.read(ctx)
+		if err != nil {
+			return err
+		}
+		if !screen.notice {
+			return nil
+		}
+		if err := r.adb.settle(ctx, 500*time.Millisecond); err != nil {
+			return err
+		}
+	}
+	return errors.New("the app's 'saved to phone' box did not go away")
+}
+
+// waitViewer waits for the photo viewer after tapping a post's first photo.
+func (r *feedRun) waitViewer(ctx context.Context, post feedPost, day string) (feedScreen, error) {
+	for attempt := 0; attempt < 6; attempt++ {
+		if err := r.adb.settle(ctx, time.Second); err != nil {
+			return feedScreen{}, err
+		}
+		screen, err := r.read(ctx)
+		if err != nil {
+			return feedScreen{}, err
+		}
+		if screen.viewer && screen.hasSave && screen.hasClose {
+			return screen, nil
+		}
+	}
+	return feedScreen{}, fmt.Errorf("the photos of %s on %s did not open", post.label(), day)
+}
+
+// closeViewer closes the photo viewer and waits for the feed, pressing Back
+// if the close button did not work.
+func (r *feedRun) closeViewer(ctx context.Context, viewer feedScreen) error {
+	if err := r.adb.tap(ctx, viewer.close); err != nil {
+		return err
+	}
+	for attempt := 0; attempt < 4; attempt++ {
+		if err := r.adb.settle(ctx, time.Second); err != nil {
+			return err
+		}
+		screen, err := r.read(ctx)
+		if err != nil {
+			return err
+		}
+		if screen.feed && !screen.viewer {
+			return nil
+		}
+		if attempt == 1 {
+			if err := r.adb.back(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	return errors.New("the photo viewer did not close back to the feed")
+}

@@ -49,7 +49,7 @@ func fakeDeviceFiles(t *testing.T, files map[string][]byte, pulled *[]string, re
 func TestAppCopyName(t *testing.T) {
 	for name, want := range map[string]string{
 		"1797832095107.png.jpg": "1797832095107.png",
-		"photo.jpg":             "",
+		"photo.jpg":             "photo.jpg",
 		"a.b.c.jpg":             "a.b.c",
 	} {
 		if got := appCopyName(name); got != want {

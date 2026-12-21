@@ -1,0 +1,590 @@
+package scraper
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"math"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"small-app-scraper/internal/alert"
+)
+
+// drawBandText draws text with the glyph templates, as the app draws a date
+// band, with its top-left corner at (x, y).
+func drawBandText(img draw.Image, text string, x, y int) {
+	const height = 39
+	for i := 0; i < len(text); i++ {
+		var template glyphTemplate
+		for _, candidate := range glyphTemplates {
+			if candidate.char == text[i] {
+				template = candidate
+			}
+		}
+		h, top := height, y
+		if text[i] == '-' {
+			h, top = 4, y+20
+		}
+		w := int(math.Round(template.aspect * float64(h)))
+		for py := 0; py < h; py++ {
+			for px := 0; px < w; px++ {
+				if template.cells[py*glyphRows/h][px*glyphCols/w] {
+					img.Set(x+px, top+py, color.Black)
+				}
+			}
+		}
+		x += w + 4
+	}
+}
+
+func bandImage(text string) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, 700, 103))
+	draw.Draw(img, img.Bounds(), &image.Uniform{color.Gray{0xF2}}, image.Point{}, draw.Src)
+	drawBandText(img, text, 15, 32)
+	return img
+}
+
+func TestReadBandDate(t *testing.T) {
+	for _, text := range []string{"2026-12-18", "2026-10-29", "2025-03-04", "2027-05-16"} {
+		img := bandImage(text)
+		date, err := readBandDate(img, img.Bounds())
+		if err != nil || date.Format("2006-01-02") != text {
+			t.Errorf("read %q as %v, %v", text, date, err)
+		}
+	}
+	blank := bandImage("")
+	if _, err := readBandDate(blank, blank.Bounds()); err == nil {
+		t.Error("a band without text must not read as a date")
+	}
+	// A blot is not a digit.
+	blot := bandImage("2026-12-1")
+	draw.Draw(blot, image.Rect(400, 30, 440, 70), &image.Uniform{color.Black}, image.Point{}, draw.Src)
+	if _, err := readBandDate(blot, blot.Bounds()); err == nil {
+		t.Error("a blot must not read as a digit")
+	}
+}
+
+func TestGlyphTemplatesAreDistinct(t *testing.T) {
+	for i, a := range glyphTemplates {
+		for _, b := range glyphTemplates[i+1:] {
+			if b.aspect < a.aspect*0.7 || b.aspect > a.aspect*1.4 {
+				continue
+			}
+			differ := 0
+			for row := range a.cells {
+				for col := range a.cells[row] {
+					if a.cells[row][col] != b.cells[row][col] {
+						differ++
+					}
+				}
+			}
+			if float64(differ) <= 2*glyphMismatch*glyphRows*glyphCols/3 {
+				t.Errorf("%q and %q differ in only %d cells", a.char, b.char, differ)
+			}
+		}
+	}
+}
+
+func TestFeedMonth(t *testing.T) {
+	first, last, err := feedMonth("2026-02")
+	if err != nil || first.Format("2006-01-02") != "2026-02-01" || last.Format("2006-01-02") != "2026-02-28" {
+		t.Fatalf("2026-02 = %v to %v, %v", first, last, err)
+	}
+	for _, bad := range []string{"", "2026-13", "2026-2", "2026-02-01"} {
+		if _, _, err := feedMonth(bad); err == nil {
+			t.Errorf("feed month %q must fail", bad)
+		}
+	}
+	options := DefaultOptions(ActivityMode)
+	options.Feed, options.Month = true, "2026-11"
+	if _, err := Prepare(options); err != nil {
+		t.Fatalf("feed run without a date: %v", err)
+	}
+	options.Output, options.MonthFolders = filepath.Join(t.TempDir(), "2025"), true
+	if _, err := Prepare(options); err == nil {
+		t.Fatal("a month outside the year folder must fail")
+	}
+}
+
+func TestFeedPhotoName(t *testing.T) {
+	location, _ := singapore()
+	stamp := time.Date(2026, 12, 18, 14, 46, 0, 0, location)
+	if got := feedPhotoName(stamp, 0, 0); got != "2026-12-18_144600_000" {
+		t.Errorf("first photo = %q", got)
+	}
+	if got := feedPhotoName(stamp, 0, 61); got != "2026-12-18_144701_061" {
+		t.Errorf("photo 62 = %q", got)
+	}
+	if got := feedPhotoName(stamp, 1, 2); got != "2026-12-18_144602_1002" {
+		t.Errorf("second post at the minute = %q", got)
+	}
+	for _, name := range []string{feedPhotoName(stamp, 0, 3) + ".jpg", feedPhotoName(stamp, 1, 3) + ".jpg"} {
+		if date, ok := parseActivityName(name); !ok || date != "2026-12-18" {
+			t.Errorf("stocktake does not read %q", name)
+		}
+		if when, ok, err := retimeTarget(name); !ok || err != nil || when.Format("15:04:05") != "14:46:03" {
+			t.Errorf("retime reads %q as %v %v %v", name, when, ok, err)
+		}
+	}
+}
+
+// fakePost is a post in fakeFeed, newest first.
+type fakePost struct {
+	date, clock, title string
+	photos             int
+}
+
+// fakeFeed is an ADB stand-in for the Activities feed: it lays the posts out
+// as the app does, renders UI dumps and screenshots of the visible part,
+// scrolls, and opens a viewer whose save button downloads a photo.
+type fakeFeed struct {
+	t      *testing.T
+	posts  []fakePost
+	offset int
+	// overshoot is how much further than the finger a scroll down goes, in
+	// percent of the swipe, as a fling carries on faster after a longer swipe.
+	overshoot int
+	// tops are post tops in the list's content, after any date band.
+	tops, heights []int
+	length        int
+
+	viewer bool
+	// notice counts the screen reads the "saved to phone" box still shows
+	// for; a swipe while it shows does nothing, as in the app.
+	notice int
+	// loseEvery drops every nth viewer swipe, as the app sometimes does.
+	loseEvery, viewerSwipes int
+	// lagEvery makes every nth viewer swipe take effect only after two more
+	// screenshots, as when the app is busy; late counts them down.
+	lagEvery, late int
+	post, photo    int
+	pictures       map[string][]byte
+	order          []string
+	downloads      int
+	saveTaps       int
+	removed        []string
+	photoColours   map[string]color.RGBA
+}
+
+const (
+	fakeListTop, fakeListBottom = 456, 2746
+	fakeBand                    = 103
+)
+
+func newFakeFeed(t *testing.T, posts []fakePost) *fakeFeed {
+	f := &fakeFeed{t: t, posts: posts, pictures: map[string][]byte{}, photoColours: map[string]color.RGBA{}}
+	y := 0
+	for i, post := range posts {
+		if i == 0 || posts[i-1].date != post.date {
+			y += fakeBand
+		}
+		rows := (min(post.photos, 9) + 2) / 3
+		height := 326 + rows*378 + 120
+		f.tops = append(f.tops, y)
+		f.heights = append(f.heights, height)
+		y += height
+	}
+	f.length = y
+	return f
+}
+
+func (f *fakeFeed) maxOffset() int {
+	return max(0, f.length-(fakeListBottom-fakeListTop))
+}
+
+// screenY places content y on the screen.
+func (f *fakeFeed) screenY(y int) int { return fakeListTop + y - f.offset }
+
+func clipRect(r image.Rectangle) (image.Rectangle, bool) {
+	r = r.Intersect(image.Rect(0, fakeListTop, 1344, fakeListBottom))
+	return r, !r.Empty()
+}
+
+func node(id, text string, r image.Rectangle, children string) string {
+	return fmt.Sprintf(`<node resource-id="%s" text="%s" bounds="[%d,%d][%d,%d]">%s</node>`,
+		feedPrefix+id, text, r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, children)
+}
+
+func (f *fakeFeed) dump() string {
+	if f.viewer {
+		box := ""
+		if f.notice > 0 {
+			f.notice--
+			box = `<node resource-id="" text="saved to phone" bounds="[529,1636][814,1693]" />`
+		}
+		return `<hierarchy>` + box + node("gvp_gallery", "", image.Rect(0, 0, 1344, 2920), "") +
+			node("iv_close", "", image.Rect(45, 45, 165, 165), "") + node("iv_save", "", image.Rect(1194, 2740, 1314, 2860), "") + `</hierarchy>`
+	}
+	names := []string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
+	var posts strings.Builder
+	for i, post := range f.posts {
+		top := f.screenY(f.tops[i])
+		card, ok := clipRect(image.Rect(0, top, 1344, top+f.heights[i]))
+		if !ok {
+			continue
+		}
+		var inner strings.Builder
+		add := func(id, text string, r image.Rectangle) {
+			if r, ok := clipRect(r); ok {
+				inner.WriteString(node(id, text, r, ""))
+			}
+		}
+		add("text_activity_list_item_date", post.clock+" | Teacher Taj", image.Rect(180, top+118, 482, top+167))
+		add("text_activity_list_item_food", post.title, image.Rect(180, top+167, 796, top+224))
+		for p := 0; p < min(post.photos, 9); p++ {
+			x, y := 180+(p%3)*378, top+326+(p/3)*378
+			add("photo_"+names[p], "", image.Rect(x, y, x+348, y+348))
+		}
+		if post.photos > 9 {
+			add("tv_pic_num", fmt.Sprintf("Total %d", post.photos), image.Rect(1044, top+326+2*378+150, 1175, top+326+2*378+199))
+		}
+		rows := (min(post.photos, 9) + 2) / 3
+		add("rl_comments", "", image.Rect(1150, top+326+rows*378+15, 1242, top+326+rows*378+93))
+		posts.WriteString(fmt.Sprintf(`<node resource-id="" text="" bounds="[%d,%d][%d,%d]">%s</node>`,
+			card.Min.X, card.Min.Y, card.Max.X, card.Max.Y, inner.String()))
+	}
+	return `<hierarchy>` + node("rv_moment", "", image.Rect(0, fakeListTop, 1344, fakeListBottom), posts.String()) + `</hierarchy>`
+}
+
+func (f *fakeFeed) screenshot() []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 1344, 2992))
+	if f.viewer {
+		if f.late > 0 {
+			if f.late--; f.late == 0 {
+				f.photo = min(f.photo+1, f.posts[f.post].photos-1)
+			}
+		}
+		draw.Draw(img, img.Bounds(), &image.Uniform{color.RGBA{R: uint8(f.post * 20), G: uint8(f.photo * 5), B: 90, A: 255}}, image.Point{}, draw.Src)
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			f.t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	draw.Draw(img, img.Bounds(), &image.Uniform{color.White}, image.Point{}, draw.Src)
+	for i, post := range f.posts {
+		if i > 0 && f.posts[i-1].date == post.date {
+			continue
+		}
+		band := f.screenY(f.tops[i] - fakeBand)
+		draw.Draw(img, image.Rect(0, band, 1344, band+fakeBand), &image.Uniform{color.Gray{0xF2}}, image.Point{}, draw.Src)
+		drawBandText(img, post.date, 15, band+32)
+	}
+	// The app bar and tab bar cover what scrolls out of the list.
+	draw.Draw(img, image.Rect(0, 0, 1344, fakeListTop), &image.Uniform{color.White}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(0, fakeListBottom, 1344, 2992), &image.Uniform{color.White}, image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		f.t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func (f *fakeFeed) tap(x, y int) {
+	if f.viewer {
+		switch {
+		case x >= 1194 && x <= 1314 && y >= 2740 && y <= 2860:
+			f.saveTaps++
+			f.notice = 2
+			f.downloads++
+			name := fmt.Sprintf("%d.jpg", 1000+f.downloads)
+			fill := color.RGBA{R: uint8(f.post * 20), G: uint8(f.photo * 5), B: 90, A: 255}
+			f.pictures[path.Join(picturesDir, name)] = encodeJPEG(f.t, fill)
+			f.photoColours[name] = fill
+			f.order = append([]string{name}, f.order...)
+		case x >= 45 && x <= 165 && y >= 45 && y <= 165:
+			f.viewer = false
+		}
+		return
+	}
+	for i := range f.posts {
+		top := f.screenY(f.tops[i])
+		if image.Pt(x, y).In(image.Rect(180, top+326, 528, top+674)) {
+			f.viewer, f.post, f.photo = true, i, 0
+			return
+		}
+	}
+	f.t.Fatalf("tap at %d,%d hit nothing", x, y)
+}
+
+func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
+	cmd := strings.Join(args, " ")
+	switch {
+	case cmd == "shell wm size":
+		return []byte("Physical size: 1344x2992\n"), nil
+	case cmd == "shell dumpsys window":
+		return []byte("mCurrentFocus=Window{1 u0 " + appPackageName + "/.MainActivity}\n"), nil
+	case strings.Contains(cmd, "uiautomator dump"):
+		return []byte(f.dump()), nil
+	case cmd == "exec-out screencap -p":
+		return f.screenshot(), nil
+	case strings.HasPrefix(cmd, "shell input tap "):
+		var x, y int
+		fmt.Sscanf(cmd, "shell input tap %d %d", &x, &y)
+		f.tap(x, y)
+		return nil, nil
+	case strings.HasPrefix(cmd, "shell input swipe "):
+		var x1, y1, x2, y2, ms int
+		fmt.Sscanf(cmd, "shell input swipe %d %d %d %d %d", &x1, &y1, &x2, &y2, &ms)
+		if f.viewer {
+			f.viewerSwipes++
+		}
+		if f.viewer && f.notice == 0 && f.lagEvery > 0 && f.viewerSwipes%f.lagEvery == 0 {
+			f.late = 3
+		} else if f.viewer && f.notice == 0 && (f.loseEvery == 0 || f.viewerSwipes%f.loseEvery != 0) {
+			f.photo = min(f.photo+1, f.posts[f.post].photos-1)
+		} else if f.viewer {
+		} else {
+			moved := y1 - y2
+			if moved > 0 {
+				moved += moved * f.overshoot / 100
+			}
+			f.offset = min(f.maxOffset(), max(0, f.offset+moved))
+		}
+		return nil, nil
+	case cmd == "shell input keyevent 4":
+		f.viewer = false
+		return nil, nil
+	case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
+		return []byte(strings.Join(f.order, "\n") + "\n"), nil
+	case args[0] == "pull":
+		data, ok := f.pictures[args[1]]
+		if !ok {
+			return nil, fmt.Errorf("no such device file %s", args[1])
+		}
+		return nil, os.WriteFile(args[2], data, 0o600)
+	case strings.HasPrefix(cmd, "shell if [ -f "):
+		for remote, data := range f.pictures {
+			if strings.HasPrefix(args[1], "if [ -f "+shellQuote(remote)+" ]") {
+				return fmt.Appendf(nil, "%d\n", len(data)), nil
+			}
+		}
+		return []byte("missing\n"), nil
+	case strings.HasPrefix(cmd, "shell s=$(wc -c < "):
+		for remote := range f.pictures {
+			if strings.Contains(args[1], "rm -- "+shellQuote(remote)) {
+				delete(f.pictures, remote)
+				f.order = slices.DeleteFunc(f.order, func(name string) bool { return path.Join(picturesDir, name) == remote })
+				f.removed = append(f.removed, remote)
+				return []byte("removed\n"), nil
+			}
+		}
+	}
+	f.t.Fatalf("unexpected ADB command: %v", args)
+	return nil, nil
+}
+
+func runFakeFeed(t *testing.T, feed *fakeFeed, output, month string, maxPhotos int) ([]Event, error) {
+	t.Helper()
+	var events []Event
+	adb := &adbClient{pace: 0.01, runFn: feed.run, photoSource: RecompressedPhotos, report: func(e Event) { events = append(events, e) }}
+	notify, err := alert.New("off")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, maxPhotos, 1, notify, 0)
+	return events, err
+}
+
+func savedNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if !entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			names = append(names, entry.Name())
+		}
+	}
+	return names
+}
+
+func sampleFeed() []fakePost {
+	return []fakePost{
+		{date: "2026-12-18", clock: "14:46", title: "Christmas", photos: 2},
+		{date: "2026-12-02", clock: "13:23", title: "Friends", photos: 1},
+		{date: "2026-11-17", clock: "18:05", title: "Origami", photos: 10},
+		{date: "2026-11-17", clock: "14:52", title: "Words", photos: 1},
+		{date: "2026-11-17", clock: "14:52", title: "Same minute", photos: 2},
+		{date: "2026-11-16", clock: "12:59", title: "Fun facts", photos: 0},
+		{date: "2026-11-03", clock: "13:09", title: "Project", photos: 4},
+		{date: "2026-10-30", clock: "13:28", title: "Older", photos: 3},
+	}
+}
+
+func TestActivityFeedSavesTheMonth(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t, sampleFeed())
+	feed.loseEvery = 4
+	output := t.TempDir()
+	events, err := runFakeFeed(t, feed, output, "2026-11", 100)
+	if err != nil {
+		t.Fatalf("feed run: %v\n%v", err, events)
+	}
+	want := []string{
+		"2026-11-03_130900_000.jpg", "2026-11-03_130901_001.jpg", "2026-11-03_130902_002.jpg", "2026-11-03_130903_003.jpg",
+		"2026-11-17_145200_000.jpg",
+		"2026-11-17_145200_1000.jpg", "2026-11-17_145201_1001.jpg",
+	}
+	for i := 0; i < 10; i++ {
+		want = append(want, fmt.Sprintf("2026-11-17_1805%02d_%03d.jpg", i, i))
+	}
+	slices.Sort(want)
+	if got := savedNames(t, output); !slices.Equal(got, want) {
+		t.Fatalf("saved\n%v\nwant\n%v", got, want)
+	}
+	for _, event := range events {
+		if event.Kind == "warning" {
+			t.Errorf("warning: %s", event.Message)
+		}
+	}
+	if feed.downloads != 17 || len(feed.pictures) != 0 {
+		t.Fatalf("%d downloads, %d left on the device", feed.downloads, len(feed.pictures))
+	}
+	if last := events[len(events)-1]; !strings.Contains(last.Message, "Reached posts from 2026-10-30") || last.Saved != 17 {
+		t.Fatalf("last event = %+v", last)
+	}
+	if feed.viewer {
+		t.Fatal("the viewer was left open")
+	}
+
+	// A second run saves nothing again and opens no post.
+	feed.offset = 0
+	taps := feed.saveTaps
+	events, err = runFakeFeed(t, feed, output, "2026-11", 100)
+	if err != nil || feed.saveTaps != taps {
+		t.Fatalf("rerun: %v, %d more downloads\n%v", err, feed.saveTaps-taps, events)
+	}
+}
+
+func TestActivityFeedResumesInsideAPost(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t, sampleFeed())
+	output := t.TempDir()
+	// The first three photos of the 10-photo post were saved by an earlier run.
+	for i := 0; i < 3; i++ {
+		name := fmt.Sprintf("2026-11-17_1805%02d_%03d.jpg", i, i)
+		if err := os.WriteFile(filepath.Join(output, name), encodeJPEG(t, color.RGBA{R: 40, G: uint8(i * 5), B: 90, A: 255}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := runFakeFeed(t, feed, output, "2026-11", 100)
+	if err != nil {
+		t.Fatalf("feed run: %v\n%v", err, events)
+	}
+	if feed.downloads != 14 {
+		t.Fatalf("%d downloads, want 14", feed.downloads)
+	}
+	for _, event := range events {
+		if event.Kind == "warning" {
+			t.Errorf("warning: %s", event.Message)
+		}
+	}
+	name := filepath.Join(output, "2026-11-17_180503_003.jpg")
+	saved, err := decodeImage(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, _, _ := saved.At(0, 0).RGBA(); r>>8 < 35 || r>>8 > 45 || g>>8 < 10 || g>>8 > 20 {
+		t.Fatalf("photo 4 of the post has colour %d,%d; the swipes past saved photos went wrong", r>>8, g>>8)
+	}
+}
+
+func TestActivityFeedStopsAtTheLimit(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t, sampleFeed())
+	output := t.TempDir()
+	events, err := runFakeFeed(t, feed, output, "2026-11", 5)
+	if err != nil {
+		t.Fatalf("feed run: %v", err)
+	}
+	if feed.downloads != 5 || feed.viewer {
+		t.Fatalf("%d downloads, viewer open %v", feed.downloads, feed.viewer)
+	}
+	if last := events[len(events)-1]; !strings.Contains(last.Message, "5-photo limit") {
+		t.Fatalf("last event = %+v", last)
+	}
+}
+
+func TestActivityFeedStopsWhenTheFeedRepeats(t *testing.T) {
+	t.Parallel()
+	posts := sampleFeed()
+	// After October the app lists November again.
+	posts = append(posts, fakePost{date: "2026-11-17", clock: "18:05", title: "Origami", photos: 1})
+	feed := newFakeFeed(t, posts)
+	_, err := runFakeFeed(t, feed, t.TempDir(), "2026-10", 100)
+	if !errors.Is(err, errFeedRepeated) {
+		t.Fatalf("err = %v, want the feed repeating", err)
+	}
+}
+
+func TestActivityFeedEndsAtTheBottom(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t, sampleFeed())
+	events, err := runFakeFeed(t, feed, t.TempDir(), "2026-10", 100)
+	if err != nil {
+		t.Fatalf("feed run: %v", err)
+	}
+	if last := events[len(events)-1]; !strings.Contains(last.Message, "end of the feed") || feed.downloads != 3 {
+		t.Fatalf("last event = %+v after %d downloads", last, feed.downloads)
+	}
+}
+
+func TestActivityFeedStartsFromTheMonthsNewestDay(t *testing.T) {
+	t.Parallel()
+	// A run started further down the feed scrolls back up to see the whole
+	// month.
+	feed := newFakeFeed(t, sampleFeed())
+	feed.offset = feed.tops[4] - 300
+	output := t.TempDir()
+	if _, err := runFakeFeed(t, feed, output, "2026-11", 100); err != nil {
+		t.Fatalf("feed run: %v", err)
+	}
+	if feed.downloads != 17 {
+		t.Fatalf("%d downloads, want 17", feed.downloads)
+	}
+}
+
+func TestActivityFeedToleratesScrollsThatGoTooFar(t *testing.T) {
+	t.Parallel()
+	for _, overshoot := range []int{5, 20} {
+		feed := newFakeFeed(t, sampleFeed())
+		feed.overshoot = overshoot
+		events, err := runFakeFeed(t, feed, t.TempDir(), "2026-11", 100)
+		if err != nil || feed.downloads != 17 {
+			t.Fatalf("overshoot %d: %v after %d downloads\n%v", overshoot, err, feed.downloads, events)
+		}
+	}
+}
+
+func TestSavedFeedPhotosAreInOrder(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t, sampleFeed())
+	feed.loseEvery, feed.lagEvery = 3, 4
+	output := t.TempDir()
+	if _, err := runFakeFeed(t, feed, output, "2026-11", 100); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		img, err := decodeImage(filepath.Join(output, fmt.Sprintf("2026-11-17_1805%02d_%03d.jpg", i, i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, g, _, _ := img.At(8, 8).RGBA(); int(g>>8) < i*5-3 || int(g>>8) > i*5+3 {
+			t.Fatalf("photo %d holds photo %d", i+1, int(g>>8)/5+1)
+		}
+	}
+}

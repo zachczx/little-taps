@@ -104,7 +104,11 @@ func TestParseScrapeArgs(t *testing.T) {
 	if err != nil || !activity.MonthFolders {
 		t.Fatalf("--month-folders was ignored: %+v, %v", activity, err)
 	}
-	for _, args := range [][]string{{}, {"other"}, {"activity"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
+	feed, _, err := ParseScrapeArgs([]string{"activity", "--feed", "--max-photos", "2000", "2026-11"})
+	if err != nil || !feed.Feed || feed.Month != "2026-11" || feed.Date != "" || feed.MaxItems != 2000 {
+		t.Fatalf("--feed was not read: %+v, %v", feed, err)
+	}
+	for _, args := range [][]string{{}, {"other"}, {"activity"}, {"activity", "--feed"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
 		if _, _, err := ParseScrapeArgs(args); err == nil {
 			t.Fatalf("accepted invalid command: %v", args)
 		}
