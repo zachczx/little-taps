@@ -1,0 +1,206 @@
+// Package scraper drives the Small Wonder app over ADB and saves photos.
+// The CLI and desktop app both prepare and execute runs through it.
+package scraper
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"small-app-scraper/internal/alert"
+)
+
+// Mode names a scrape: activity photos or attendance photos.
+type Mode string
+
+const (
+	ActivityMode        Mode = "activity"
+	AttendanceMode      Mode = "attendance"
+	MaxItems                 = 10000
+	MaxDownloadAttempts      = 10
+	MaxStallAfter            = 24 * time.Hour
+	MaxStallMinutes          = int(MaxStallAfter / time.Minute)
+)
+
+// Options is the interface-independent input to the Go scraper.
+// The CLI parses flags into it; the desktop bridge translates its form into it.
+type Options struct {
+	Mode             Mode
+	Serial           string
+	ADBPath          string
+	Output           string
+	Date             string
+	StartTime        string
+	Until            string
+	Profile          string
+	MaxItems         int
+	DownloadAttempts int
+	StallAfter       time.Duration
+	Alert            string
+}
+
+// Plan is a validated run returned by Prepare.
+type Plan struct {
+	options Options
+	start   time.Time
+	until   time.Time
+	profile attendanceCoordinates
+}
+
+// Interaction is how a run reports events and asks the user to confirm.
+type Interaction struct {
+	// Report may be called concurrently by the scraper and its stall monitor.
+	Report          func(Event)
+	ConfirmActivity func(context.Context, int) error
+	WaitForAlerts   bool
+}
+
+// DefaultOptions returns the defaults shared by the CLI and desktop app.
+func DefaultOptions(mode Mode) Options {
+	options := Options{
+		Mode: mode, Serial: "emulator-5554", StartTime: "11:00:00", Profile: "emulator",
+		DownloadAttempts: 3, StallAfter: time.Minute, Alert: "toast",
+	}
+	switch mode {
+	case ActivityMode:
+		options.Output, options.MaxItems = "downloaded_messages", 500
+	case AttendanceMode:
+		options.Output, options.MaxItems = "downloaded_photos", 100
+	}
+	return options
+}
+
+// Prepare owns validation for both interfaces, before any tool or device access.
+func Prepare(options Options) (Plan, error) {
+	options.Serial = strings.TrimSpace(options.Serial)
+	options.ADBPath = strings.TrimSpace(options.ADBPath)
+	options.Output = strings.TrimSpace(options.Output)
+	plan := Plan{options: options}
+	switch options.Mode {
+	case ActivityMode, AttendanceMode:
+	default:
+		return Plan{}, errors.New("choose Activity or Attendance")
+	}
+	if options.Serial == "" {
+		return Plan{}, errors.New("choose an ADB device")
+	}
+	if options.Output == "" {
+		return Plan{}, errors.New("choose an output folder")
+	}
+	if options.MaxItems < 1 || options.MaxItems > MaxItems {
+		return Plan{}, fmt.Errorf("limit must be between 1 and %d", MaxItems)
+	}
+	if options.DownloadAttempts < 1 || options.DownloadAttempts > MaxDownloadAttempts {
+		return Plan{}, fmt.Errorf("download attempts must be between 1 and %d", MaxDownloadAttempts)
+	}
+	if options.StallAfter < 0 || options.StallAfter > MaxStallAfter {
+		return Plan{}, fmt.Errorf("stall alert must be between 0 and %s", MaxStallAfter)
+	}
+	if err := alert.ValidateMode(options.Alert); err != nil {
+		return Plan{}, err
+	}
+	switch options.Mode {
+	case ActivityMode:
+		start, err := ParseActivityStart(options.Date, options.StartTime)
+		if err != nil {
+			return Plan{}, err
+		}
+		plan.start = start
+	case AttendanceMode:
+		profile, err := attendanceProfile(options.Profile)
+		if err != nil {
+			return Plan{}, err
+		}
+		plan.profile = profile
+		if options.Until != "" {
+			until, err := parseAttendanceUntil(options.Until)
+			if err != nil {
+				return Plan{}, err
+			}
+			plan.until = until
+		}
+	}
+	return plan, nil
+}
+
+// Execute consumes a plan returned by Prepare and owns per-run resources.
+func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	notify, err := alert.New(plan.options.Alert)
+	if err != nil {
+		return err
+	}
+	if interaction.WaitForAlerts {
+		defer notify.Wait()
+	}
+	recorder, recorderErr := newRunRecorder(plan.options.Mode)
+	defer recorder.Close()
+
+	report := func(event Event) {
+		recorder.Record(event)
+		if interaction.Report != nil {
+			interaction.Report(event)
+		}
+	}
+
+	var adb *adbClient
+	defer func() {
+		if runErr != nil && ctx.Err() == nil {
+			recorder.RecordError(runErr)
+			if diagDir, diagErr := recorder.SaveDiagnostics(adb, plan.options.Mode, runErr); diagErr == nil && diagDir != "" {
+				report(Event{
+					Kind:           "warning",
+					Message:        "Saved failure diagnostics",
+					File:           diagDir,
+					DiagnosticsDir: diagDir,
+				})
+			}
+		}
+	}()
+
+	report(Event{Kind: "progress", Message: "Checking ADB and ExifTool", LogFile: recorder.LogPath()})
+	if recorderErr != nil {
+		report(Event{Kind: "warning", Message: "Could not create a run log file: " + recorderErr.Error()})
+	}
+	notify.SetReport(func(message string) {
+		report(Event{Kind: "alert", Message: message})
+	})
+	release, err := acquireRunLocks(plan.options.Output, plan.options.Serial)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if removed, err := removeStagedDownloads(plan.options.Output); err != nil {
+		report(Event{Kind: "warning", Message: "Could not remove partial downloads from an earlier run: " + err.Error()})
+	} else if removed > 0 {
+		report(Event{Kind: "warning", Message: fmt.Sprintf("Removed %d partial download(s) from an earlier run", removed)})
+	}
+	executable, err := ResolveADB(plan.options.ADBPath)
+	if err != nil {
+		return err
+	}
+	if err := RequireTools("exiftool"); err != nil {
+		return err
+	}
+	meta := newExifTool()
+	defer meta.Close()
+	adb = newADB(plan.options.Serial, executable)
+	adb.report = report
+	if err := adb.checkDevice(ctx); err != nil {
+		return err
+	}
+	switch plan.options.Mode {
+	case ActivityMode:
+		return runActivity(ctx, adb, meta, plan.options.Output, plan.start, plan.options.MaxItems,
+			plan.options.DownloadAttempts, notify, plan.options.StallAfter, interaction.ConfirmActivity)
+	case AttendanceMode:
+		return runAttendance(ctx, adb, meta, plan.profile, plan.options.Output, plan.options.MaxItems,
+			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter)
+	default:
+		return fmt.Errorf("unsupported scrape mode %q", plan.options.Mode)
+	}
+}

@@ -2,9 +2,9 @@
 
 A Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and ExifTool to write image and file timestamps. It does not need Python.
 
-The `main` branch contains the Go CLI and desktop app at the repository root. The original Python implementation is archived on `legacy-python-v1`.
+The `main` branch contains the Go CLI and desktop app. The original Python implementation is archived on `legacy-python-v1`.
 
-Run the PowerShell commands below from the repository root, the directory containing `go.mod` and `build.ps1`.
+Run the commands below from the repository root, the directory containing `go.mod` and `justfile`. Tasks use [just](https://github.com/casey/just); run `just` to list them.
 
 ## Supported interfaces
 
@@ -15,17 +15,19 @@ Both interfaces use the same Go runner for validation, tool checks, downloads, r
 | CLI | `build/bin/small-app-scraper.exe` | Full commands, scripting and troubleshooting | Go |
 | Desktop app | `build/bin/small-wonder-scraper.exe` | Activity/Attendance setup, Start/Stop and a live monitor | Go, Node.js, pnpm and Wails |
 
-The CLI is independently supported: building, testing and running it does not require the frontend or WebView2. The app is an optional interface over the runner. Advanced commands such as `retime` can remain CLI-only. The executables have separate build-tagged entrypoints: the CLI accepts commands; the desktop app accepts no arguments or `gui`. Console commands passed to the desktop executable are rejected with a visible error dialog.
+The CLI is independently supported: building, testing and running it does not require the frontend or WebView2. The app is an optional interface over the runner. Advanced commands such as `retime` can remain CLI-only. The executables have separate entrypoints, `cmd/small-app-scraper` for the CLI and the root `main` package for the desktop app: the CLI accepts commands; the desktop app accepts no arguments or `gui`. Console commands passed to the desktop executable are rejected with a visible error dialog.
 
 From this directory, build either interface or both:
 
 ```powershell
-.\build.ps1 -Target cli
-.\build.ps1 -Target app
-.\build.ps1 -Target all -Check
+just build-cli
+just build-app
+just build
 ```
 
-The default target is `cli`. `-Check` runs Go tests and vet; app targets also check Svelte and run desktop-tagged Go tests and vet after the Wails build. The script keeps disposable build/test files under the ignored `.tmp/build` directory and cleans it on completion. An exclusive `.tmp/build.lock` lease protects scratch files through cleanup; a concurrent invocation stops with retry guidance before touching them. The ignored lock file remains after the lease is released. Managed Go and pnpm caches remain separate.
+Check before pushing with `just check` (CLI: gofmt, vet, tests and a build) or `just check-all` (adds Svelte checks, desktop-tagged tests and vet, and the Wails build). Other recipes: `just run ARGS` runs the CLI from source, `just dev` starts `wails dev`, `just fmt` formats Go and frontend sources, and `just test` and `just test-desktop` pass extra flags through to `go test`.
+
+`build.ps1` remains for CI and isolated builds: `.\build.ps1 -Target cli|app|all [-Check]` runs the same steps. It keeps disposable build/test files under the ignored `.tmp/build` directory and cleans it on completion. An exclusive `.tmp/build.lock` lease protects scratch files through cleanup; a concurrent invocation stops with retry guidance before touching them. The ignored lock file remains after the lease is released. Managed Go and pnpm caches remain separate.
 
 ## Requirements
 
@@ -60,7 +62,7 @@ The intended device must have state `device`; resolve `offline` or `unauthorized
 From this directory, build the Windows executable:
 
 ```powershell
-.\build.ps1 -Target app
+just build-app
 .\build\bin\small-wonder-scraper.exe
 ```
 
@@ -74,7 +76,7 @@ In the desktop window:
 
 **Test alert** checks the chosen Windows toast, sound, popup, or log-only mode without starting a scrape. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Small Wonder Scraper` in your user folder. Settings (device, folders, profile, ADB path, limits, and alert mode) are saved between sessions under your user config folder (`%APPDATA%\Small Wonder Scraper\settings.json`), alongside full per-run logs (`logs\`) and failure diagnostics (`diagnostics\`). Use **Open folder**, **Open log**, and **Open diagnostics** to inspect outputs directly in Explorer.
 
-For local development after installing the desktop build dependencies, run `wails dev`.
+For local development after installing the desktop build dependencies, run `just dev`.
 
 The app still needs ADB and ExifTool at runtime. Keep the correct app screen open in the emulator before starting. The desktop app has not been verified against a live emulator yet; the layout and coordinates may need adjustment for your device.
 
@@ -83,7 +85,7 @@ The app still needs ADB and ExifTool at runtime. Keep the correct app screen ope
 From this directory:
 
 ```powershell
-.\build.ps1 -Target cli
+just build-cli
 .\build\bin\small-app-scraper.exe help
 .\build\bin\small-app-scraper.exe doctor --serial emulator-5554
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
@@ -141,13 +143,14 @@ To apply the original manual timestamp repair rule to a file or a directory's im
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Metadata must succeed before the file is moved to its final name. Existing final names are not overwritten.
 - The output folders and local UI dumps are ignored by Git. Do not add personal photos or UI captures to Git.
-- Run `.\build.ps1 -Target cli -Check` for CLI/core validation or `.\build.ps1 -Target all -Check` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. A real device run is still needed to verify navigation and download timing.
+- Run `just check` for CLI/core validation or `just check-all` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. A real device run is still needed to verify navigation and download timing.
 
 ## Maintenance boundaries
 
-- `runner.go` prepares a validated data-only plan once, then executes it with fresh per-run resources. It owns shared limits and named scrape modes; `tools.go` owns tool discovery.
-- `cli.go` translates CLI flags, prints events and supplies process-scoped activity confirmation. The core does not read terminal input.
-- `app.go` translates form values and manages a concrete active-run handle. It releases the run slot before publishing completion; the old run's cleanup cannot overwrite a restarted run.
-- `main_cli.go`, `main_desktop.go` and `main_bindings.go` provide separate CLI, desktop and Wails binding-generation entrypoints. Bindings generation does not need embedded frontend assets or open a window.
+- `internal/scraper` is the engine. `scraper.Prepare` validates options into a data-only plan once; `scraper.Execute` runs it with fresh per-run resources. It owns shared limits, named scrape modes, tool discovery, ADB, ExifTool and the activity and attendance flows.
+- `internal/alert` delivers toast, sound, popup and terminal alerts.
+- `internal/cli` translates CLI flags, prints events and supplies process-scoped activity confirmation. The engine does not read terminal input.
+- `internal/desktop` translates form values, persists settings and manages a concrete active-run handle. It releases the run slot before publishing completion; the old run's cleanup cannot overwrite a restarted run. It builds only with the `desktop` or `bindings` tag, so the CLI never compiles Wails.
+- `cmd/small-app-scraper` is the CLI entrypoint. The root `main.go` (tag `desktop`) embeds `frontend/dist` and opens the window; `bindings.go` (tag `bindings`) is what Wails builds to generate frontend bindings, without assets or a window. Wails builds from the repository root, so the desktop entrypoint stays there.
 - Keep new core behavior available through the CLI. Add app controls when they help the normal workflow; the app does not need a control for every advanced flag.
 - Build and distribute both executables when publishing a release. A desktop build failure should not prevent building or distributing the CLI.

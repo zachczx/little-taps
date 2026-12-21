@@ -1,5 +1,5 @@
 export function callGo(method, ...args) {
-  const fn = window.go?.main?.App?.[method];
+  const fn = window.go?.desktop?.App?.[method];
   if (!fn) {
     return Promise.reject(new Error('Desktop bridge unavailable. Open this window through Wails.'));
   }
