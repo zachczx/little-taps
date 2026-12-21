@@ -473,7 +473,7 @@
   }
 </script>
 
-<div class="stocktake" aria-busy={loading}>
+<div class={['stocktake', mode]} aria-busy={loading}>
   {#if error}
     <p class="stock-empty">{error}</p>
   {:else if stock && mode === 'attendance'}
