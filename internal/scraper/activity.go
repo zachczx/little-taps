@@ -3,8 +3,10 @@ package scraper
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"image"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -31,11 +33,12 @@ type activityPhoto struct {
 	img       image.Image
 }
 
-func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, output string, start time.Time, maxPhotos, downloadAttempts int, notify *alert.Notifier, stallAfter time.Duration, confirmStart func(context.Context, int) error) (runErr error) {
-	if err := os.MkdirAll(output, 0o700); err != nil {
+func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, start time.Time, maxPhotos, downloadAttempts int, notify *alert.Notifier, stallAfter time.Duration, confirmStart func(context.Context, int) error) (runErr error) {
+	output, dest := layout.root, layout.dir(start)
+	if err := os.MkdirAll(dest, 0o700); err != nil {
 		return err
 	}
-	saved, lastSaved, err := findActivityResume(output, start)
+	saved, lastSaved, err := findActivityResume(layout, start)
 	if err != nil {
 		return err
 	}
@@ -119,7 +122,7 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, ou
 		}
 		stamp := start.Add(time.Duration(saved) * time.Second)
 		filename := fmt.Sprintf("%s_%s_%03d%s", start.Format("2006-01-02"), stamp.Format("150405"), saved, photo.ext)
-		final := filepath.Join(output, filename)
+		final := filepath.Join(dest, filename)
 		if err := finalizePhoto(adb, undated, staged, final, stamp); err != nil {
 			os.Remove(staged)
 			return err
@@ -143,34 +146,21 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, ou
 	return nil
 }
 
-func findActivityResume(output string, start time.Time) (int, string, error) {
-	entries, err := os.ReadDir(output)
-	if err != nil {
-		return 0, "", err
-	}
+// findActivityResume counts the photos already saved for start's date and
+// returns the last one. With month folders on, photos for the date must all
+// be in its month folder, so the sequence continues in one place.
+func findActivityResume(layout saveLayout, start time.Time) (int, string, error) {
 	date := start.Format("2006-01-02")
 	files := make(map[int]string)
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, date+"_") {
-			continue
+	dest := layout.dir(start)
+	for _, output := range layout.lookIn(start) {
+		count, err := collectActivitySequence(output, date, start, files)
+		if err != nil {
+			return 0, "", err
 		}
-		ext := filepath.Ext(name)
-		parts := strings.Split(strings.TrimSuffix(name, ext), "_")
-		if len(parts) != 3 {
-			return 0, "", fmt.Errorf("unexpected activity filename %q; use a separate output directory", name)
+		if count > 0 && output != dest {
+			return 0, "", fmt.Errorf("activity photos for %s are in %s; move them into %s to continue the sequence", date, output, dest)
 		}
-		index, err := strconv.Atoi(parts[2])
-		if err != nil || index < 0 {
-			return 0, "", fmt.Errorf("invalid activity sequence in %q", name)
-		}
-		if parts[1] != start.Add(time.Duration(index)*time.Second).Format("150405") {
-			return 0, "", fmt.Errorf("activity filename %q does not match the requested start time", name)
-		}
-		if _, exists := files[index]; exists {
-			return 0, "", fmt.Errorf("duplicate activity sequence %d for %s", index, date)
-		}
-		files[index] = filepath.Join(output, name)
 	}
 	for index := 0; index < len(files); index++ {
 		if _, exists := files[index]; !exists {
@@ -181,6 +171,43 @@ func findActivityResume(output string, start time.Time) (int, string, error) {
 		return 0, "", nil
 	}
 	return len(files), files[len(files)-1], nil
+}
+
+// collectActivitySequence adds the photos for date in output to files, by
+// sequence number, and returns how many it found.
+func collectActivitySequence(output, date string, start time.Time, files map[int]string) (int, error) {
+	entries, err := os.ReadDir(output)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	found := 0
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, date+"_") {
+			continue
+		}
+		ext := filepath.Ext(name)
+		parts := strings.Split(strings.TrimSuffix(name, ext), "_")
+		if len(parts) != 3 {
+			return 0, fmt.Errorf("unexpected activity filename %q; use a separate output directory", name)
+		}
+		index, err := strconv.Atoi(parts[2])
+		if err != nil || index < 0 {
+			return 0, fmt.Errorf("invalid activity sequence in %q", name)
+		}
+		if parts[1] != start.Add(time.Duration(index)*time.Second).Format("150405") {
+			return 0, fmt.Errorf("activity filename %q does not match the requested start time", name)
+		}
+		if _, exists := files[index]; exists {
+			return 0, fmt.Errorf("duplicate activity sequence %d for %s", index, date)
+		}
+		files[index] = filepath.Join(output, name)
+		found++
+	}
+	return found, nil
 }
 
 func swipeActivity(ctx context.Context, adb *adbClient) error {

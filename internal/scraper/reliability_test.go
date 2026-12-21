@@ -222,7 +222,7 @@ func TestAttendanceReusesGridAfterPrevious(t *testing.T) {
 		t.Fatal(err)
 	}
 	notify, _ := alert.New("off")
-	if err := runAttendance(context.Background(), adb, nil, profile, t.TempDir(), 2, 1, time.Time{}, notify, 0, attendanceHooks{}); err != nil {
+	if err := runAttendance(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, 2, 1, time.Time{}, notify, 0, attendanceHooks{}); err != nil {
 		t.Fatal(err)
 	}
 	// ensureGrid, page 1, and the read that sees page 2; page 2 reuses that read.
@@ -318,7 +318,7 @@ func TestAttendancePhotoClosesViewerWithBack(t *testing.T) {
 	}}
 	output := t.TempDir()
 	stamp := time.Date(2025, 12, 19, 8, 45, 0, 0, time.Local)
-	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2025-12-19", signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
+	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2025-12-19"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"tap", "tap", "back", "dump"}; dumps != 1 || strings.Join(steps, ",") != strings.Join(want, ",") {
@@ -356,7 +356,7 @@ func TestFailedDownloadOnGridDoesNotPressBack(t *testing.T) {
 		return nil, nil
 	}}
 	stamp := time.Date(2025, 12, 19, 8, 45, 0, 0, time.Local)
-	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, t.TempDir(), "2025-12-19", signInSide, profile.signIn, stamp, 1, attendanceHooks{})
+	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, mustDate("2025-12-19"), signInSide, profile.signIn, stamp, 1, attendanceHooks{})
 	if err == nil || !strings.Contains(err.Error(), "listing failed") {
 		t.Fatalf("expected the download error, got %v", err)
 	}
@@ -451,7 +451,7 @@ func TestMissingAttendancePhotoWritesNoteAndContinues(t *testing.T) {
 	}
 	output := t.TempDir()
 	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
-	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2026-12-01", signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
+	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
 		t.Fatalf("a missing photo must not stop the run: %v", err)
 	}
 	if want := "tap,tap,dump,back,dump"; strings.Join(steps, ",") != want {
@@ -477,7 +477,7 @@ func TestMissingAttendancePhotoWritesNoteAndContinues(t *testing.T) {
 		t.Fatalf("a noted photo must be skipped, got ADB command %v", args)
 		return nil, nil
 	}
-	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2026-12-01", signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
+	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -491,7 +491,7 @@ func TestMissingAttendancePhotoStopsWhenGridDoesNotReturn(t *testing.T) {
 	adb := noPhotoDevice(t, false, &steps)
 	output := t.TempDir()
 	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
-	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2026-12-01", signInSide, profile.signIn, stamp, 1, attendanceHooks{})
+	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{})
 	if !errors.Is(err, errNoDevicePhoto) || !strings.Contains(err.Error(), "could not return to attendance grid") {
 		t.Fatalf("expected the run to stop off the grid, got %v", err)
 	}
@@ -519,7 +519,7 @@ func TestMissingPhotoPromptRetriesThenNotes(t *testing.T) {
 	output := t.TempDir()
 	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
 	// Three attempts are configured, but the prompt replaces the automatic retries.
-	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2026-12-01", signInSide, profile.signIn, stamp, 3, hooks); err != nil {
+	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 3, hooks); err != nil {
 		t.Fatal(err)
 	}
 	if want := "tap,tap,ask,tap,ask,dump,back,dump"; strings.Join(steps, ",") != want {
@@ -546,7 +546,7 @@ func TestMissingPhotoPromptStopEndsRun(t *testing.T) {
 	}}
 	output := t.TempDir()
 	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
-	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, output, "2026-12-01", signInSide, profile.signIn, stamp, 3, hooks)
+	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 3, hooks)
 	if err == nil || errors.Is(err, errNoDevicePhoto) || !strings.Contains(err.Error(), "stopped at the sign-in photo for 2026-12-01") {
 		t.Fatalf("expected the run to stop, got %v", err)
 	}
@@ -558,8 +558,10 @@ func TestMissingPhotoPromptStopEndsRun(t *testing.T) {
 	}
 }
 
-func TestAttendanceSkipsWeekendFromMonday(t *testing.T) {
-	monday := time.Date(2025, 12, 15, 0, 0, 0, 0, time.Local)
+// runSkipping runs two attendance pages from start and returns the Previous
+// taps between them and the run's messages.
+func runSkipping(t *testing.T, start time.Time, hooks attendanceHooks) (int, string) {
+	t.Helper()
 	previousTaps := 0
 	var events []string
 	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
@@ -570,7 +572,7 @@ func TestAttendanceSkipsWeekendFromMonday(t *testing.T) {
 		case cmd == "shell dumpsys window":
 			return []byte("  mCurrentFocus=Window{123 u0 " + appPackageName + "/.MainActivity}\n"), nil
 		case cmd == "shell "+uiDumpCommand():
-			date := monday.AddDate(0, 0, -previousTaps).Format("2 Jan 2006")
+			date := start.AddDate(0, 0, -previousTaps).Format("2 Jan 2006")
 			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="` + date + `"/>` +
 				`<node resource-id="` + dropOffID + `" text="00:00"/><node resource-id="` + pickUpID + `" text="00:00"/></hierarchy>`), nil
 		case strings.HasPrefix(cmd, "shell input tap "):
@@ -586,14 +588,61 @@ func TestAttendanceSkipsWeekendFromMonday(t *testing.T) {
 		t.Fatal(err)
 	}
 	notify, _ := alert.New("off")
-	if err := runAttendance(context.Background(), adb, nil, profile, t.TempDir(), 2, 1, time.Time{}, notify, 0, attendanceHooks{skipWeekends: true}); err != nil {
+	if err := runAttendance(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, 2, 1, time.Time{}, notify, 0, hooks); err != nil {
 		t.Fatal(err)
 	}
-	if previousTaps != 3 {
-		t.Fatalf("expected three Previous taps from Monday, got %d", previousTaps)
+	return previousTaps, strings.Join(events, "\n")
+}
+
+func TestAttendanceSkipsWeekendFromMonday(t *testing.T) {
+	taps, events := runSkipping(t, time.Date(2025, 12, 15, 0, 0, 0, 0, time.Local), attendanceHooks{skipWeekends: true})
+	if taps != 3 {
+		t.Fatalf("expected three Previous taps from Monday, got %d", taps)
 	}
-	joined := strings.Join(events, "\n")
-	if !strings.Contains(joined, "Skipped the weekend of 2025-12-13 and 2025-12-14") || !strings.Contains(joined, "Attendance 2025-12-12") {
-		t.Fatalf("events = %s", joined)
+	if !strings.Contains(events, "Skipped Sat 13 Dec, Sun 14 Dec") || !strings.Contains(events, "Attendance 2025-12-12") {
+		t.Fatalf("events = %s", events)
+	}
+}
+
+func TestAttendanceSkipsPublicHolidays(t *testing.T) {
+	// Tuesday 9 Feb 2027 follows Chinese New Year on Saturday and Sunday and
+	// its observed Monday holiday.
+	tuesday := time.Date(2027, 2, 9, 0, 0, 0, 0, time.Local)
+	taps, events := runSkipping(t, tuesday, attendanceHooks{skipWeekends: true, skipHolidays: true})
+	if taps != 4 {
+		t.Fatalf("expected four Previous taps, got %d", taps)
+	}
+	if !strings.Contains(events, "Skipped Sat 6 Feb (Chinese New Year), Sun 7 Feb (Chinese New Year), Mon 8 Feb (Chinese New Year (observed))") ||
+		!strings.Contains(events, "Attendance 2027-02-05") {
+		t.Fatalf("events = %s", events)
+	}
+	// With holidays read, only the weekday holiday is opened.
+	if taps, _ := runSkipping(t, tuesday, attendanceHooks{skipWeekends: true}); taps != 1 {
+		t.Fatalf("Monday holiday should be read when holidays are not skipped; taps = %d", taps)
+	}
+}
+
+func TestSkippedDays(t *testing.T) {
+	// Good Friday 2026 is 3 Apr: from Monday 6 Apr, skip Sun, Sat and Fri.
+	got := skippedDays(time.Date(2026, 4, 6, 0, 0, 0, 0, time.Local), true, true)
+	if len(got) != 3 || got[2].Format("2006-01-02") != "2026-04-03" {
+		t.Fatalf("skipped = %v", got)
+	}
+	// A holiday on a weekday is skipped without weekends.
+	if got := skippedDays(time.Date(2026, 4, 4, 0, 0, 0, 0, time.Local), false, true); len(got) != 1 {
+		t.Fatalf("skipped = %v", got)
+	}
+	if got := skippedDays(time.Date(2026, 4, 7, 0, 0, 0, 0, time.Local), true, true); len(got) != 0 {
+		t.Fatalf("a working day before should skip nothing: %v", got)
+	}
+	if !holidaysKnown(2027) || holidaysKnown(2030) {
+		t.Fatal("holidaysKnown is wrong")
+	}
+}
+
+func TestAttendanceWarnsWithoutHolidayList(t *testing.T) {
+	_, events := runSkipping(t, time.Date(2030, 1, 7, 0, 0, 0, 0, time.Local), attendanceHooks{skipWeekends: true, skipHolidays: true})
+	if !strings.Contains(events, "No Singapore public holiday list for 2030") {
+		t.Fatalf("events = %s", events)
 	}
 }

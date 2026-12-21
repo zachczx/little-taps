@@ -84,12 +84,19 @@ func TestParseScrapeArgs(t *testing.T) {
 		t.Fatalf("lost CLI options: %+v, %v, %v", options, yes, err)
 	}
 	attendance, _, err := ParseScrapeArgs([]string{"attendance"})
-	if err != nil || !attendance.SkipWeekends {
-		t.Fatalf("attendance must skip weekends by default: %+v, %v", attendance, err)
+	if err != nil || !attendance.SkipWeekends || !attendance.SkipHolidays {
+		t.Fatalf("attendance must skip weekends and holidays by default: %+v, %v", attendance, err)
 	}
 	attendance, _, err = ParseScrapeArgs([]string{"attendance", "--skip-weekends=false"})
 	if err != nil || attendance.SkipWeekends {
 		t.Fatalf("--skip-weekends=false was ignored: %+v, %v", attendance, err)
+	}
+	if attendance.MonthFolders {
+		t.Fatal("month folders must be off by default")
+	}
+	activity, _, err := ParseScrapeArgs([]string{"activity", "--month-folders", "2025-12-19"})
+	if err != nil || !activity.MonthFolders {
+		t.Fatalf("--month-folders was ignored: %+v, %v", activity, err)
 	}
 	for _, args := range [][]string{{}, {"other"}, {"activity"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
 		if _, _, err := ParseScrapeArgs(args); err == nil {
@@ -110,12 +117,24 @@ func TestCLIEventStreams(t *testing.T) {
 
 func TestPrintStocktake(t *testing.T) {
 	var out strings.Builder
-	printStocktake(&out, scraper.Stocktake{Mode: scraper.AttendanceMode, Other: 1, Attendance: []scraper.AttendanceDay{
-		{Date: "2026-12-01", SignIn: &scraper.AttendanceEntry{Status: "missing", Time: "08:31"}, SignOut: &scraper.AttendanceEntry{Status: "photo", Time: "17:19"}},
-		{Date: "2026-12-02", SignIn: &scraper.AttendanceEntry{Status: "photo", Time: "08:26"}, SignOut: &scraper.AttendanceEntry{Status: "photo", Time: "17:09"}},
-	}})
+	printStocktake(&out, scraper.Stocktake{Mode: scraper.AttendanceMode, Other: 1, Year: 2026,
+		Months: []string{"11", "12"}, Misplaced: []string{"11/2026-12-03_0830_sign-in.jpg"}, Attendance: []scraper.AttendanceDay{
+			{Date: "2026-12-01", SignIn: &scraper.AttendanceEntry{Status: "missing", Time: "08:31"}, SignOut: &scraper.AttendanceEntry{Status: "photo", Time: "17:19"}},
+			{Date: "2026-12-02", SignIn: &scraper.AttendanceEntry{Status: "photo", Time: "08:26"}, SignOut: &scraper.AttendanceEntry{Status: "photo", Time: "17:09"}},
+		}})
 	text := out.String()
-	for _, want := range []string{"2026-12-01  sign-in: no photo (08:31)", "sign-out: photo (17:19)", "2 dates: 1 with both photos, 1 with a no-photo note", "1 other file(s)"} {
+	for _, want := range []string{"2026-12-01  sign-in: no photo (08:31)", "sign-out: photo (17:19)", "2 dates: 1 with both photos, 1 with a no-photo note", "1 other file(s)", "Read month folders 11, 12", "1 file(s) in the wrong month or 2026 folder:\n  11/2026-12-03_0830_sign-in.jpg"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output lacks %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestPrintOrganized(t *testing.T) {
+	var out strings.Builder
+	printOrganized(&out, scraper.Organized{Moved: 3, Conflicts: []string{"a.jpg"}, OtherYear: []string{"2025-12-31_0900_sign-in.jpg"}})
+	text := out.String()
+	for _, want := range []string{"Moved 3 file(s)", "Left 1 file(s) whose month folder", "  a.jpg", "from another year", "  2025-12-31_0900_sign-in.jpg"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("output lacks %q:\n%s", want, text)
 		}

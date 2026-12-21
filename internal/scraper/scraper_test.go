@@ -142,14 +142,14 @@ func TestFindActivityResume(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	count, last, err := findActivityResume(dir, start)
+	count, last, err := findActivityResume(saveLayout{root: dir}, start)
 	if err != nil || count != 2 || filepath.Base(last) != "2025-12-19_110001_001.jpg" {
 		t.Fatalf("unexpected resume: %d, %q, %v", count, last, err)
 	}
 	if err := os.Remove(filepath.Join(dir, "2025-12-19_110000_000.jpg")); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := findActivityResume(dir, start); err == nil {
+	if _, _, err := findActivityResume(saveLayout{root: dir}, start); err == nil {
 		t.Fatal("sequence gap should fail")
 	}
 }
@@ -502,7 +502,7 @@ func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
 		}
 	}}
 	notify, _ := alert.New("off")
-	if err := runAttendance(context.Background(), adb, nil, plan.profile, output, plan.options.MaxItems, 2, plan.until, notify, 0, attendanceHooks{}); err != nil {
+	if err := runAttendance(context.Background(), adb, nil, plan.profile, saveLayout{root: output}, plan.options.MaxItems, 2, plan.until, notify, 0, attendanceHooks{}); err != nil {
 		t.Fatalf("attendance run failed: %v", err)
 	}
 	savedFile := filepath.Join(output, "2025-12-19_0845_sign-in.jpg")

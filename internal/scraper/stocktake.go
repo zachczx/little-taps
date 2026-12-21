@@ -43,34 +43,59 @@ type Stocktake struct {
 	Activity   []ActivityDay   `json:"activity"`
 	// Other counts files whose names the scraper did not write.
 	Other int `json:"other"`
+	// Year is the year the folder is named for, such as 2026, or 0.
+	Year int `json:"year"`
+	// Months lists the month folders, 01 to 12, that were read too.
+	Months []string `json:"months"`
+	// Misplaced lists files in a month folder, or a year folder, that their
+	// dates do not belong in.
+	Misplaced []string `json:"misplaced"`
+	// Unfiled counts photos and notes saved straight into the folder, not in
+	// a month folder.
+	Unfiled int `json:"unfiled"`
+	// Holidays are the Singapore public holidays known, for the calendar.
+	Holidays []Holiday `json:"holidays"`
+}
+
+// stockFile is a file found in the folder or one of its month folders.
+type stockFile struct {
+	name  string // the filename
+	path  string // relative to the folder, such as 03/name.jpg
+	month int    // the month folder it is in, or 0
 }
 
 // TakeStock reads a save folder and reports, by date, the photos and
 // no-photo notes the scraper wrote there. Dates are sorted oldest first.
 func TakeStock(folder string, mode Mode) (Stocktake, error) {
-	result := Stocktake{Mode: mode, Folder: folder, Attendance: []AttendanceDay{}, Activity: []ActivityDay{}}
+	result := Stocktake{Mode: mode, Folder: folder, Attendance: []AttendanceDay{}, Activity: []ActivityDay{},
+		Year: folderYear(folder), Months: []string{}, Misplaced: []string{}, Holidays: PublicHolidays()}
 	switch mode {
 	case ActivityMode, AttendanceMode:
 	default:
 		return result, fmt.Errorf("unsupported scrape mode %q", mode)
 	}
-	entries, err := os.ReadDir(folder)
+	files, months, err := stockFiles(folder)
 	if err != nil {
 		return result, err
 	}
+	result.Months = months
 	attendance := map[string]*AttendanceDay{}
 	activity := map[string]int{}
-	for _, entry := range entries {
-		name := entry.Name()
-		if !entry.Type().IsRegular() || strings.HasPrefix(name, ".") {
-			continue
-		}
+	for _, file := range files {
+		name := file.name
 		switch mode {
 		case AttendanceMode:
 			date, side, entryInfo, ok := parseAttendanceName(name)
 			if !ok {
 				result.Other++
 				continue
+			}
+			entryInfo.File = file.path
+			if file.month == 0 {
+				result.Unfiled++
+			}
+			if !belongsIn(date, file.month, result.Year) {
+				result.Misplaced = append(result.Misplaced, file.path)
 			}
 			day := attendance[date]
 			if day == nil {
@@ -91,6 +116,12 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 				result.Other++
 				continue
 			}
+			if !belongsIn(date, file.month, result.Year) {
+				result.Misplaced = append(result.Misplaced, file.path)
+			}
+			if file.month == 0 {
+				result.Unfiled++
+			}
 			activity[date]++
 		}
 	}
@@ -103,6 +134,53 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 	}
 	sort.Slice(result.Activity, func(i, j int) bool { return result.Activity[i].Date < result.Activity[j].Date })
 	return result, nil
+}
+
+// stockFiles lists the files in folder and in its month folders, 01 to 12,
+// one level down, and the month folders it found.
+func stockFiles(folder string) ([]stockFile, []string, error) {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, nil, err
+	}
+	var files []stockFile
+	months := []string{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		if entry.IsDir() {
+			month := monthFolderNumber(name)
+			if month == 0 {
+				continue
+			}
+			inner, err := os.ReadDir(filepath.Join(folder, name))
+			if err != nil {
+				return nil, nil, err
+			}
+			months = append(months, name)
+			for _, file := range inner {
+				if file.Type().IsRegular() && !strings.HasPrefix(file.Name(), ".") {
+					files = append(files, stockFile{name: file.Name(), path: name + "/" + file.Name(), month: month})
+				}
+			}
+			continue
+		}
+		if entry.Type().IsRegular() {
+			files = append(files, stockFile{name: name, path: name})
+		}
+	}
+	return files, months, nil
+}
+
+// belongsIn reports whether a file dated date (YYYY-MM-DD) is in the right
+// month folder, and the right year folder when the folder is named for one.
+func belongsIn(date string, month, year int) bool {
+	if year != 0 && date[:4] != fmt.Sprint(year) {
+		return false
+	}
+	return month == 0 || date[5:7] == fmt.Sprintf("%02d", month)
 }
 
 // parseAttendanceName reads YYYY-MM-DD_HHMM_side.ext, with the earlier

@@ -73,6 +73,20 @@ func Run(args []string) error {
 		}
 		printStocktake(os.Stdout, stock)
 		return nil
+	case "organize":
+		fs := flag.NewFlagSet("organize", flag.ContinueOnError)
+		if err := fs.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		}
+		if fs.NArg() != 1 {
+			return errors.New("usage: organize FOLDER")
+		}
+		result, err := scraper.MoveIntoMonthFolders(fs.Arg(0))
+		printOrganized(os.Stdout, result)
+		return err
 	case "doctor":
 		fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 		serial := fs.String("serial", "emulator-5554", "ADB device serial")
@@ -150,6 +164,7 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 	fs.StringVar(&photoSource, "photo-source", photoSource, "photo to save: original (the server's file) or recompressed (the app's copy in Pictures)")
 	fs.StringVar(&options.Alert, "alert", options.Alert, "alert mode: toast, sound, popup, terminal, or off")
 	fs.DurationVar(&options.StallAfter, "stall-after", options.StallAfter, "alert after no progress for this long (0-24h; 0 disables stall alert)")
+	fs.BoolVar(&options.MonthFolders, "month-folders", options.MonthFolders, "save each photo in a subfolder of the output named for its month (01-12)")
 	yes := false
 	switch options.Mode {
 	case scraper.ActivityMode:
@@ -161,6 +176,7 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 		fs.IntVar(&options.MaxItems, "max-pages", options.MaxItems, "maximum attendance dates to visit (1-10000)")
 		fs.StringVar(&options.Until, "until", options.Until, "stop after this date (YYYY-MM-DD)")
 		fs.BoolVar(&options.SkipWeekends, "skip-weekends", options.SkipWeekends, "go from Monday straight to Friday without opening Saturday and Sunday")
+		fs.BoolVar(&options.SkipHolidays, "skip-holidays", options.SkipHolidays, "go past Singapore public holidays without opening them")
 	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return options, yes, err
@@ -331,17 +347,47 @@ func printStocktake(w io.Writer, stock scraper.Stocktake) {
 		}
 		fmt.Fprintf(w, "%d dates, %d photos\n", len(stock.Activity), total)
 	}
+	if len(stock.Months) > 0 {
+		fmt.Fprintf(w, "Read month folders %s too\n", strings.Join(stock.Months, ", "))
+	}
+	if len(stock.Misplaced) > 0 {
+		where := "month folder"
+		if stock.Year != 0 {
+			where = fmt.Sprintf("month or %d folder", stock.Year)
+		}
+		fmt.Fprintf(w, "%d file(s) in the wrong %s:\n", len(stock.Misplaced), where)
+		for _, path := range stock.Misplaced {
+			fmt.Fprintf(w, "  %s\n", path)
+		}
+	}
 	if stock.Other > 0 {
 		fmt.Fprintf(w, "%d other file(s) not named by the scraper\n", stock.Other)
 	}
 }
 
+func printOrganized(w io.Writer, result scraper.Organized) {
+	fmt.Fprintf(w, "Moved %d file(s) into month folders\n", result.Moved)
+	if len(result.Conflicts) > 0 {
+		fmt.Fprintf(w, "Left %d file(s) whose month folder already has a file of that name:\n", len(result.Conflicts))
+		for _, path := range result.Conflicts {
+			fmt.Fprintf(w, "  %s\n", path)
+		}
+	}
+	if len(result.OtherYear) > 0 {
+		fmt.Fprintf(w, "Left %d file(s) from another year; move them to that year's folder:\n", len(result.OtherYear))
+		for _, path := range result.OtherYear {
+			fmt.Fprintf(w, "  %s\n", path)
+		}
+	}
+}
+
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|stocktake|doctor|retime|alert-test] [flags]")
+	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|stocktake|organize|doctor|retime|alert-test] [flags]")
 	fmt.Fprintln(os.Stderr, "  CLI build; open small-wonder-scraper.exe for the desktop app")
-	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false]")
-	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--start HH:MM:SS] [--max-photos N] [--yes] YYYY-MM-DD")
+	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false] [--skip-holidays=false] [--month-folders]")
+	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--start HH:MM:SS] [--max-photos N] [--month-folders] [--yes] YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  stocktake [--mode attendance|activity] FOLDER")
+	fmt.Fprintln(os.Stderr, "  organize FOLDER")
 	fmt.Fprintln(os.Stderr, "  doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
 	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")
 	fmt.Fprintln(os.Stderr, "  alert-test [--alert toast|sound|popup|terminal|off]")

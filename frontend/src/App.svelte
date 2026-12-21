@@ -29,11 +29,30 @@
   let photoSource = $state('original');
   let alertMode = $state('toast');
   let skipWeekends = $state(true);
+  let skipHolidays = $state(true);
+  let monthFolders = $state(false);
+  // The year the save folder is named for, such as 2026, or ''.
+  let outputYear = $derived(
+    /^\d{4}$/.test(
+      output
+        .trim()
+        .replace(/[\\/]+$/, '')
+        .split(/[\\/]/)
+        .pop() ?? ''
+    )
+      ? output
+          .trim()
+          .replace(/[\\/]+$/, '')
+          .split(/[\\/]/)
+          .pop()
+      : ''
+  );
   // A missing-photo question the run is waiting on, or null.
   let question = $state(null);
   let answering = $state(false);
-  // The monitor column shows the live run or the stocktake of the save folder.
-  let view = $state('monitor');
+  // Readable hides step-by-step progress and file paths; verbose shows all.
+  let logMode = $state(localStorage.getItem('logMode') === 'verbose' ? 'verbose' : 'readable');
+  let questionPanel = $state(null);
   // Bumped when the save folder may have changed, so the stocktake reloads.
   let stockRefresh = $state(0);
   let status = $state('idle');
@@ -74,6 +93,24 @@
     stopped: 'Stopped',
     question: 'Needs you'
   };
+  // Progress lines worth keeping in the readable log.
+  const readableProgress = /^(Skipped|Reached|Stopped|Starting|Already)/;
+  let shownEvents = $derived(
+    logMode === 'verbose'
+      ? events
+      : events.filter((event) => event.kind !== 'progress' || readableProgress.test(event.message))
+  );
+
+  function chooseLogMode(next) {
+    logMode = next;
+    localStorage.setItem('logMode', next);
+  }
+
+  // A question can appear below the fold when the panes are stacked.
+  $effect(() => {
+    if (question && questionPanel) questionPanel.scrollIntoView({ block: 'nearest' });
+  });
+
   let statusText = $derived(
     {
       idle: 'Ready to start',
@@ -108,6 +145,8 @@
         photoSource = settings.photoSource || 'original';
         alertMode = settings.alert || 'toast';
         skipWeekends = !settings.includeWeekends;
+        skipHolidays = !settings.includeHolidays;
+        monthFolders = Boolean(settings.monthFolders);
         output = mode === 'activity' ? activityOutput : attendanceOutput;
         maxItems = mode === 'activity' ? activityMax : attendanceMax;
         settingsLoaded = true;
@@ -143,7 +182,9 @@
       pace: Number(pace),
       photoSource,
       alert: alertMode,
-      includeWeekends: !skipWeekends
+      includeWeekends: !skipWeekends,
+      includeHolidays: !skipHolidays,
+      monthFolders
     };
   }
 
@@ -175,7 +216,9 @@
       pace,
       photoSource,
       alertMode,
-      skipWeekends
+      skipWeekends,
+      skipHolidays,
+      monthFolders
     ];
     scheduleSaveSettings();
   });
@@ -265,7 +308,6 @@
     }
     if (event.kind === 'question' && event.photo) {
       question = { runId: event.runId, message: event.message, ...event.photo };
-      view = 'monitor';
     }
     if (
       event.kind === 'saved' ||
@@ -295,7 +337,6 @@
     events = [];
     totalEvents = 0;
     question = null;
-    view = 'monitor';
     logFile = '';
     diagnosticsDir = '';
     status = 'starting';
@@ -315,7 +356,9 @@
         pace: Number(pace),
         photoSource,
         alert: alertMode,
-        includeWeekends: !skipWeekends
+        includeWeekends: !skipWeekends,
+        includeHolidays: !skipHolidays,
+        monthFolders
       });
       if (status === 'starting') status = 'running';
     } catch (error) {
@@ -399,7 +442,12 @@
     <div
       class={[
         'run-state',
-        { active: busy && !question, waiting: busy && !!question, error: status === 'error' }
+        {
+          active: busy && !question,
+          waiting: busy && !!question,
+          success: status === 'finished',
+          error: status === 'error'
+        }
       ]}
       role="status"
     >
@@ -546,6 +594,23 @@
                   : 'Opens Saturdays and Sundays too.'}
               </p>
             </div>
+            <div class="field-group">
+              <label class="switch" for="skip-holidays">
+                <input
+                  id="skip-holidays"
+                  type="checkbox"
+                  role="switch"
+                  bind:checked={skipHolidays}
+                />
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="field-label">Skip public holidays</span>
+              </label>
+              <p class="help">
+                {skipHolidays
+                  ? 'Goes past Singapore public holidays, 2025 to 2027, without opening them.'
+                  : 'Opens public holidays too.'}
+              </p>
+            </div>
           {/if}
 
           <div class="field-group">
@@ -560,6 +625,21 @@
               />
               <button class="button secondary" type="button" onclick={chooseOutput}>Browse</button>
             </div>
+            <label class="switch" for="month-folders">
+              <input id="month-folders" type="checkbox" role="switch" bind:checked={monthFolders} />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="field-label">Save into month folders</span>
+            </label>
+            <p class="help">
+              {#if !monthFolders}
+                Saves every photo straight into this folder.
+              {:else if outputYear}
+                Saves into 01 to 12 inside this {outputYear} folder, and stops at a date from another
+                year.
+              {:else}
+                Saves into subfolders 01 to 12 by month. Choose a year folder, such as Photos\2026.
+              {/if}
+            </p>
           </div>
 
           <div class="prepare">
@@ -742,164 +822,165 @@
       </form>
     </section>
 
-    <section class="monitor" aria-label="Run monitor and stocktake">
-      <div class="section-heading monitor-heading">
-        <div class="view-tabs" role="tablist" aria-label="Monitor view">
-          <button
-            type="button"
-            role="tab"
-            id="tab-monitor"
-            aria-selected={view === 'monitor'}
-            aria-controls="panel-monitor"
-            class={{ selected: view === 'monitor' }}
-            onclick={() => (view = 'monitor')}
-          >
-            Run monitor
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-stocktake"
-            aria-selected={view === 'stocktake'}
-            aria-controls="panel-stocktake"
-            class={{ selected: view === 'stocktake' }}
-            onclick={() => (view = 'stocktake')}
-          >
-            Stocktake
-          </button>
-        </div>
+    <section class="stock-pane" aria-labelledby="stock-heading">
+      <div class="pane-heading">
+        <h2 id="stock-heading">Stocktake</h2>
+        <p>
+          What <span class="path-text">{output.trim() || 'the save folder'}</span> already holds,
+          read from the {mode === 'activity' ? 'activity' : 'attendance'} filenames.
+        </p>
+      </div>
+      <Stocktake {mode} folder={output} {current} refresh={stockRefresh} {monthFolders} {busy} />
+    </section>
+
+    <section class="monitor" aria-labelledby="monitor-heading">
+      <div class="pane-heading monitor-heading">
+        <h2 id="monitor-heading">Run monitor</h2>
         {#if busy}<span class="live-label"><span></span>Live</span>{/if}
       </div>
-
-      {#if view === 'stocktake'}
-        <div
-          class="view-panel"
-          role="tabpanel"
-          id="panel-stocktake"
-          aria-labelledby="tab-stocktake"
-        >
-          <p class="view-intro">
-            What <span class="path-text">{output.trim() || 'the save folder'}</span> already holds,
-            read from the {mode === 'activity' ? 'activity' : 'attendance'} filenames.
-          </p>
-          <Stocktake {mode} folder={output} {current} refresh={stockRefresh} />
+      <div class="run-summary">
+        <div>
+          <span class="summary-label">Photos saved this run</span><strong>{saved}</strong>
         </div>
+        <div>
+          <span class="summary-label">Current date</span><strong class="summary-date">
+            {current || '—'}
+          </strong>
+        </div>
+      </div>
+
+      {#if question && busy}
+        <div
+          class="question"
+          bind:this={questionPanel}
+          role="alertdialog"
+          aria-labelledby="question-title"
+          aria-describedby="question-text"
+        >
+          <strong id="question-title">Is this photo missing in the app?</strong>
+          <p id="question-text">
+            The {question.side} photo for {question.date} ({question.time}) did not download. Check
+            the photo on the device, then choose.
+          </p>
+          <div class="question-actions">
+            <button
+              class="button primary"
+              type="button"
+              disabled={answering}
+              onclick={() => answerQuestion('missing')}
+            >
+              Photo is missing
+            </button>
+            <button
+              class="button secondary"
+              type="button"
+              disabled={answering}
+              onclick={() => answerQuestion('retry')}
+            >
+              Try again
+            </button>
+            <button
+              class="button secondary"
+              type="button"
+              disabled={answering}
+              onclick={() => answerQuestion('stop')}
+            >
+              Stop run
+            </button>
+          </div>
+          <p class="help">
+            "Photo is missing" saves a note with the time and carries on. "Stop run" saves
+            diagnostics, for a photo the app shows that would not download.
+          </p>
+        </div>
+      {/if}
+
+      {#if message}
+        <div
+          class={[
+            'notice',
+            {
+              'error-message': status === 'error',
+              'success-message': status === 'finished'
+            }
+          ]}
+          role={status === 'error' ? 'alert' : 'status'}
+        >
+          {message}
+        </div>
+      {/if}
+
+      <div class="event-heading">
+        <h3>Run log</h3>
+        <div class="log-mode" role="group" aria-label="Run log detail">
+          <button
+            type="button"
+            aria-pressed={logMode === 'readable'}
+            onclick={() => chooseLogMode('readable')}
+          >
+            Readable
+          </button>
+          <button
+            type="button"
+            aria-pressed={logMode === 'verbose'}
+            onclick={() => chooseLogMode('verbose')}
+          >
+            Verbose
+          </button>
+        </div>
+        <div class="event-tools">
+          <span>
+            {totalEvents
+              ? totalEvents > events.length
+                ? `${totalEvents} events, latest ${events.length} shown`
+                : `${totalEvents} events`
+              : 'Waiting for a run'}
+          </span>
+          {#if output.trim()}
+            <button class="link-button" type="button" onclick={() => openPath(output)}>
+              Open folder
+            </button>
+          {/if}
+          {#if logFile}
+            <button class="link-button" type="button" onclick={() => openPath(logFile)}>
+              Open log
+            </button>
+          {/if}
+          {#if diagnosticsDir}
+            <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
+              Open diagnostics
+            </button>
+          {/if}
+        </div>
+      </div>
+      {#if shownEvents.length}
+        <ol class={['event-list', logMode]} aria-live="polite" aria-relevant="additions">
+          {#each shownEvents as event (event.id)}
+            <li class={`event-${event.kind}`}>
+              <time>{event.time}</time>
+              <div>
+                <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
+                <p>{event.message}</p>
+                {#if logMode === 'verbose' && event.file}
+                  <small title={event.file}>{event.file}</small>
+                {:else if logMode === 'readable' && event.current && event.kind !== 'progress'}
+                  <small>{event.current}</small>
+                {/if}
+              </div>
+            </li>
+          {/each}
+        </ol>
       {:else}
-        <div class="view-panel" role="tabpanel" id="panel-monitor" aria-labelledby="tab-monitor">
-          <div class="run-summary">
-            <div>
-              <span class="summary-label">Photos saved this run</span><strong>{saved}</strong>
-            </div>
-            <div>
-              <span class="summary-label">Current date</span><strong class="summary-date">
-                {current || '—'}
-              </strong>
-            </div>
+        <div class="empty-events">
+          <div class="empty-lines" aria-hidden="true">
+            <span></span><span></span><span></span>
           </div>
-
-          {#if question && busy}
-            <div
-              class="question"
-              role="alertdialog"
-              aria-labelledby="question-title"
-              aria-describedby="question-text"
-            >
-              <strong id="question-title">Is this photo missing in the app?</strong>
-              <p id="question-text">
-                The {question.side} photo for {question.date} ({question.time}) did not download.
-                Check the photo on the device, then choose.
-              </p>
-              <div class="question-actions">
-                <button
-                  class="button primary"
-                  type="button"
-                  disabled={answering}
-                  onclick={() => answerQuestion('missing')}
-                >
-                  Photo is missing
-                </button>
-                <button
-                  class="button secondary"
-                  type="button"
-                  disabled={answering}
-                  onclick={() => answerQuestion('retry')}
-                >
-                  Try again
-                </button>
-                <button
-                  class="button secondary"
-                  type="button"
-                  disabled={answering}
-                  onclick={() => answerQuestion('stop')}
-                >
-                  Stop run
-                </button>
-              </div>
-              <p class="help">
-                "Photo is missing" saves a note with the time and carries on. "Stop run" saves
-                diagnostics, for a photo the app shows that would not download.
-              </p>
-            </div>
-          {/if}
-
-          {#if message}
-            <div
-              class={['notice', { 'error-message': status === 'error' }]}
-              role={status === 'error' ? 'alert' : 'status'}
-            >
-              {message}
-            </div>
-          {/if}
-
-          <div class="event-heading">
-            <h3>Run log</h3>
-            <div class="event-tools">
-              <span>
-                {totalEvents
-                  ? totalEvents > events.length
-                    ? `${totalEvents} events, latest ${events.length} shown`
-                    : `${totalEvents} events`
-                  : 'Waiting for a run'}
-              </span>
-              {#if output.trim()}
-                <button class="link-button" type="button" onclick={() => openPath(output)}>
-                  Open folder
-                </button>
-              {/if}
-              {#if logFile}
-                <button class="link-button" type="button" onclick={() => openPath(logFile)}>
-                  Open log
-                </button>
-              {/if}
-              {#if diagnosticsDir}
-                <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
-                  Open diagnostics
-                </button>
-              {/if}
-            </div>
-          </div>
-          {#if events.length}
-            <ol class="event-list" aria-live="polite" aria-relevant="additions">
-              {#each events as event (event.id)}
-                <li class={`event-${event.kind}`}>
-                  <time>{event.time}</time>
-                  <div>
-                    <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
-                    <p>{event.message}</p>
-                    {#if event.file}<small title={event.file}>{event.file}</small>{/if}
-                  </div>
-                </li>
-              {/each}
-            </ol>
-          {:else}
-            <div class="empty-events">
-              <div class="empty-lines" aria-hidden="true">
-                <span></span><span></span><span></span>
-              </div>
-              <strong>Nothing running yet</strong>
-              <p>Your saved photos, retries, and alerts will appear here.</p>
-            </div>
-          {/if}
+          <strong>{events.length ? 'Nothing to show yet' : 'Nothing running yet'}</strong>
+          <p>
+            {events.length
+              ? 'Progress steps are hidden in the readable log. Choose Verbose to see them.'
+              : 'Your saved photos, retries, and alerts will appear here.'}
+          </p>
         </div>
       {/if}
     </section>

@@ -61,6 +61,12 @@ type Options struct {
 	// SkipWeekends moves an attendance run from Monday straight to Friday
 	// without reading Saturday and Sunday.
 	SkipWeekends bool
+	// SkipHolidays moves an attendance run past Singapore public holidays
+	// without reading them.
+	SkipHolidays bool
+	// MonthFolders saves each photo in a subfolder of Output named for its
+	// month, 01 to 12. Output is then usually a year folder.
+	MonthFolders bool
 }
 
 // Plan is a validated run returned by Prepare.
@@ -98,6 +104,7 @@ func DefaultOptions(mode Mode) Options {
 	case AttendanceMode:
 		options.Output, options.MaxItems = "downloaded_photos", 100
 		options.SkipWeekends = true
+		options.SkipHolidays = true
 	}
 	return options
 }
@@ -146,6 +153,9 @@ func Prepare(options Options) (Plan, error) {
 			return Plan{}, err
 		}
 		plan.start = start
+		if err := plan.layout().outsideYear(start); err != nil {
+			return Plan{}, err
+		}
 	case AttendanceMode:
 		profile, err := attendanceProfile(options.Profile)
 		if err != nil {
@@ -161,6 +171,10 @@ func Prepare(options Options) (Plan, error) {
 		}
 	}
 	return plan, nil
+}
+
+func (p Plan) layout() saveLayout {
+	return saveLayout{root: p.options.Output, months: p.options.MonthFolders}
 }
 
 // Execute consumes a plan returned by Prepare and owns per-run resources.
@@ -235,12 +249,12 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	}
 	switch plan.options.Mode {
 	case ActivityMode:
-		return runActivity(ctx, adb, undated, plan.options.Output, plan.start, plan.options.MaxItems,
+		return runActivity(ctx, adb, undated, plan.layout(), plan.start, plan.options.MaxItems,
 			plan.options.DownloadAttempts, notify, plan.options.StallAfter, interaction.ConfirmActivity)
 	case AttendanceMode:
-		return runAttendance(ctx, adb, undated, plan.profile, plan.options.Output, plan.options.MaxItems,
+		return runAttendance(ctx, adb, undated, plan.profile, plan.layout(), plan.options.MaxItems,
 			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter,
-			attendanceHooks{skipWeekends: plan.options.SkipWeekends, confirmMissing: interaction.ConfirmMissingPhoto, notify: notify})
+			attendanceHooks{skipWeekends: plan.options.SkipWeekends, skipHolidays: plan.options.SkipHolidays, confirmMissing: interaction.ConfirmMissingPhoto, notify: notify})
 	default:
 		return fmt.Errorf("unsupported scrape mode %q", plan.options.Mode)
 	}

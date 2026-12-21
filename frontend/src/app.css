@@ -40,8 +40,6 @@ button:disabled {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  max-width: 1440px;
-  margin: 0 auto;
 }
 .topbar {
   display: flex;
@@ -84,11 +82,21 @@ button:disabled {
   font-weight: 600;
   white-space: nowrap;
 }
-.run-state.active {
-  color: var(--color-success);
+.run-state.active,
+.run-state.success,
+.run-state.waiting,
+.run-state.error {
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+}
+.run-state.active,
+.run-state.success {
+  background: var(--color-success);
+  color: var(--color-success-ink);
 }
 .run-state.error {
-  color: var(--color-error);
+  background: var(--color-error);
+  color: var(--color-error-ink);
 }
 .state-dot,
 .tiny-dot,
@@ -99,11 +107,52 @@ button:disabled {
   background: currentColor;
   flex: none;
 }
+/* Wide screens: setup, then the stocktake as the main pane, then the run
+   monitor. Narrower: the stocktake above the run monitor beside setup. */
 .workspace {
   display: grid;
-  grid-template-columns: minmax(360px, 0.98fr) minmax(340px, 1.02fr);
+  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) minmax(320px, 400px);
+  grid-template-areas: 'setup stock monitor';
   flex: 1;
   min-height: 0;
+}
+.setup {
+  grid-area: setup;
+}
+.stock-pane {
+  grid-area: stock;
+  padding: var(--space-8) var(--space-10) var(--space-10);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.monitor {
+  grid-area: monitor;
+  border-left: 1px solid var(--color-rule);
+  background: var(--color-sheet);
+}
+.pane-heading {
+  margin-bottom: var(--space-6);
+}
+.pane-heading p {
+  margin: var(--space-1) 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1280px) {
+  .workspace {
+    grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-areas:
+      'setup stock'
+      'setup monitor';
+  }
+  .monitor {
+    border-left: 0;
+    border-top: 1px solid var(--color-rule);
+    padding-inline: var(--space-10);
+  }
 }
 .setup {
   padding: var(--space-8) var(--space-10) 0;
@@ -115,7 +164,7 @@ button:disabled {
 .monitor {
   display: flex;
   flex-direction: column;
-  padding: var(--space-8) var(--space-10) var(--space-10);
+  padding: var(--space-8) var(--space-6) var(--space-6);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -400,7 +449,7 @@ input.slider:disabled {
 }
 .button.stop {
   background: var(--color-error);
-  color: var(--color-action-ink);
+  color: var(--color-error-ink);
 }
 .button.stop:hover {
   background: color-mix(in srgb, var(--color-error), var(--color-ink) 15%);
@@ -549,14 +598,15 @@ input.slider:disabled {
   gap: var(--space-3);
   padding: var(--space-4);
   margin-bottom: var(--space-6);
-  border: 1px solid var(--color-alert);
-  border-left-width: 4px;
   border-radius: var(--radius-control);
-  background: var(--color-alert-bg);
+  background: var(--color-alert-fill);
+  color: var(--color-alert-fill-ink);
 }
 .question strong {
-  color: var(--color-ink);
   font-size: 14px;
+}
+.question .help {
+  color: var(--color-alert-fill-ink);
 }
 .question p {
   margin: 0;
@@ -567,19 +617,25 @@ input.slider:disabled {
   gap: var(--space-2);
 }
 .run-state.waiting {
-  color: var(--color-alert);
+  background: var(--color-alert-fill);
+  color: var(--color-alert-fill-ink);
 }
 .notice {
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-6);
-  background: var(--color-alert-bg);
-  color: var(--color-alert);
+  background: var(--color-alert-fill);
+  color: var(--color-alert-fill-ink);
   border-radius: var(--radius-control);
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
+.notice.success-message {
+  background: var(--color-success);
+  color: var(--color-success-ink);
+}
 .notice.error-message {
-  background: var(--color-error-bg);
-  color: var(--color-error);
+  background: var(--color-error);
+  color: var(--color-error-ink);
 }
 .event-heading {
   display: flex;
@@ -648,8 +704,20 @@ input.slider:disabled {
   font-weight: 700;
 }
 .event-list li.event-saved .event-kind,
+.event-list li.event-finished .event-kind,
+.event-list li.event-question .event-kind,
+.event-list li.event-retry .event-kind,
+.event-list li.event-warning .event-kind,
+.event-list li.event-alert .event-kind,
+.event-list li.event-error .event-kind {
+  display: inline-block;
+  padding: 1px var(--space-2);
+  border-radius: 4px;
+}
+.event-list li.event-saved .event-kind,
 .event-list li.event-finished .event-kind {
-  color: var(--color-success);
+  background: var(--color-success);
+  color: var(--color-success-ink);
 }
 .event-list li.event-progress .event-kind,
 .event-list li.event-stopped .event-kind {
@@ -659,10 +727,12 @@ input.slider:disabled {
 .event-list li.event-retry .event-kind,
 .event-list li.event-warning .event-kind,
 .event-list li.event-alert .event-kind {
-  color: var(--color-alert);
+  background: var(--color-alert-fill);
+  color: var(--color-alert-fill-ink);
 }
 .event-list li.event-error .event-kind {
-  color: var(--color-error);
+  background: var(--color-error);
+  color: var(--color-error-ink);
 }
 .event-list p {
   margin: var(--space-1) 0 0;
@@ -720,6 +790,7 @@ input.slider:disabled {
     padding: var(--space-5) var(--space-6);
   }
   .setup,
+  .stock-pane,
   .monitor {
     padding: var(--space-6);
   }
@@ -738,10 +809,15 @@ input.slider:disabled {
   }
   .workspace {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas: 'setup' 'stock' 'monitor';
   }
   .setup {
     border-right: 0;
     border-bottom: 1px solid var(--color-rule);
+    overflow-y: visible;
+  }
+  .stock-pane {
     overflow-y: visible;
   }
   .monitor {
@@ -761,6 +837,7 @@ input.slider:disabled {
     padding: var(--space-4);
   }
   .setup,
+  .stock-pane,
   .monitor {
     padding: var(--space-5) var(--space-4);
   }
@@ -794,44 +871,29 @@ input.slider:disabled {
     transform: none;
   }
 }
-/* Monitor tabs */
-.view-tabs {
+/* Run log detail */
+.log-mode {
   display: inline-grid;
   grid-auto-flow: column;
-  padding: var(--space-1);
+  padding: 2px;
+  margin-right: auto;
   background: var(--color-inset);
-  border-radius: 10px;
+  border-radius: 7px;
 }
-.view-tabs button {
+.log-mode button {
   border: 0;
   background: transparent;
   color: var(--color-muted);
-  border-radius: 7px;
-  min-height: 34px;
-  padding: 0 var(--space-4);
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  border-radius: 5px;
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  font-size: 11px;
+  font-weight: 600;
 }
-.view-tabs button:hover {
-  color: var(--color-ink);
-}
-.view-tabs button.selected {
+.log-mode button[aria-pressed='true'] {
   color: var(--color-ink);
   background: var(--color-sheet);
-  box-shadow: 0 2px 7px -5px var(--color-ink);
-}
-.view-panel {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-.view-intro {
-  margin: 0 0 var(--space-5);
-  color: var(--color-muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
+  box-shadow: 0 1px 4px -3px var(--color-ink);
 }
 .path-text {
   font-family: var(--font-data);
@@ -842,6 +904,7 @@ input.slider:disabled {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  max-width: 1040px;
 }
 .stock-empty,
 .stock-note {
@@ -906,14 +969,35 @@ input.slider:disabled {
   padding-bottom: var(--space-1);
 }
 .calendar td {
-  height: 46px;
+  height: 52px;
   padding: 5px 6px;
   vertical-align: top;
   border: 1px solid var(--color-rule);
   border-radius: 6px;
   background: var(--color-sheet);
 }
-.calendar td.weekend {
+.calendar td.weekend,
+.calendar td.holiday {
+  background: var(--color-inset);
+}
+.calendar td.holiday {
+  border-style: dashed;
+}
+.holiday-name {
+  display: block;
+  margin-top: -2px;
+  color: var(--color-muted);
+  font-size: 9px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.holiday-swatch {
+  width: 14px;
+  height: 10px;
+  border: 1px dashed var(--color-muted);
+  border-radius: 3px;
   background: var(--color-inset);
 }
 .calendar td.pad {
@@ -1001,4 +1085,30 @@ input.slider:disabled {
 .activity-days strong {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.stock-warning {
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-alert-fill);
+  color: var(--color-alert-fill-ink);
+  font-size: 12px;
+}
+.stock-warning ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+.stock-warning p {
+  margin: var(--space-1) 0 0;
+}
+.stock-warning strong {
+  display: block;
+}
+.stock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
 }
