@@ -71,19 +71,38 @@ func isAttendanceSide(text string) bool {
 	return false
 }
 
+// RetimeResult counts what a retime did.
+type RetimeResult struct {
+	Updated int `json:"updated"`
+	Skipped int `json:"skipped"`
+	Failed  int `json:"failed"`
+}
+
 // Retime sets the capture dates and file times of a photo, or of each photo
 // in a directory and its month folders, 01 to 12, from its filename. JPEGs are written directly; other
-// formats need ExifTool on PATH.
+// formats need ExifTool on PATH. Each step is printed.
 func Retime(ctx context.Context, target string) error {
+	result, err := RetimeWithReport(ctx, target, func(line string) { fmt.Println(line) })
+	fmt.Printf("Updated %d file(s).\n", result.Updated)
+	return err
+}
+
+// RetimeWithReport is Retime with each step passed to report instead of
+// printed.
+func RetimeWithReport(ctx context.Context, target string, report func(string)) (RetimeResult, error) {
+	var result RetimeResult
+	if report == nil {
+		report = func(string) {}
+	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return err
+		return result, err
 	}
 	var files []string
 	if info.IsDir() {
 		found, _, err := stockFiles(target)
 		if err != nil {
-			return err
+			return result, err
 		}
 		for _, file := range found {
 			files = append(files, filepath.Join(target, filepath.FromSlash(file.path)))
@@ -93,27 +112,30 @@ func Retime(ctx context.Context, target string) error {
 	}
 	exifTool := exifToolAvailable()
 	var failures []error
-	updated := 0
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
-			return errors.Join(append(failures, err)...)
+			return result, errors.Join(append(failures, err)...)
 		}
 		jpeg, other := imageKind(file)
 		if !jpeg && !other {
-			fmt.Printf("Skipping %s: not a supported image extension\n", file)
+			result.Skipped++
+			report(fmt.Sprintf("Skipping %s: not a supported image extension", file))
 			continue
 		}
 		if other && !exifTool {
-			fmt.Printf("Skipping %s: install ExifTool to write dates into formats other than JPEG\n", file)
+			result.Skipped++
+			report(fmt.Sprintf("Skipping %s: install ExifTool to write dates into formats other than JPEG", file))
 			continue
 		}
 		stamp, applicable, err := retimeTarget(file)
 		if err != nil {
+			result.Failed++
 			failures = append(failures, fmt.Errorf("%s: %w", file, err))
 			continue
 		}
 		if !applicable {
-			fmt.Printf("Skipping %s: filename has no recognised date and time\n", file)
+			result.Skipped++
+			report(fmt.Sprintf("Skipping %s: filename has no recognised date and time", file))
 			continue
 		}
 		if jpeg {
@@ -125,14 +147,14 @@ func Retime(ctx context.Context, target string) error {
 			err = setAllFileTimes(file, stamp)
 		}
 		if err != nil {
+			result.Failed++
 			failures = append(failures, fmt.Errorf("%s: %w", file, err))
 			continue
 		}
-		updated++
-		fmt.Printf("Updated %s to %s SGT\n", file, stamp.Format("2006-01-02 15:04:05"))
+		result.Updated++
+		report(fmt.Sprintf("Updated %s to %s SGT", file, stamp.Format("2006-01-02 15:04:05")))
 	}
-	fmt.Printf("Updated %d file(s).\n", updated)
-	return errors.Join(failures...)
+	return result, errors.Join(failures...)
 }
 
 // imageKind reports whether a file is a JPEG, or another image format

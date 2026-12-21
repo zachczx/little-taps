@@ -260,6 +260,27 @@
     onSelect(next);
   }
 
+  // Actions the command palette runs. Each returns false when it does not
+  // apply to what the folder holds.
+  export function nextGap() {
+    const kind = ['missing', 'oneSided', 'noted'].find((key) => gaps[key].length);
+    if (mode !== 'attendance' || !kind) return false;
+    jumpToGap(kind);
+    return true;
+  }
+
+  export function fillAllGaps() {
+    if (mode !== 'attendance' || !fillTarget || busy) return false;
+    fillGaps();
+    return true;
+  }
+
+  export function moveIntoMonths() {
+    if (!unfiled || busy || moving) return false;
+    moveIntoMonthFolders();
+    return true;
+  }
+
   function fillGaps() {
     if (!fillTarget || busy) return;
     onFillGaps(fillTarget);
@@ -318,6 +339,40 @@
   let activityDays = $derived([...(stock?.activity ?? [])].reverse());
   let activityTotal = $derived(activityDays.reduce((sum, day) => sum + day.photos, 0));
   let activityMost = $derived(Math.max(1, ...activityDays.map((day) => day.photos)));
+
+  // The HH:MM of an activity photo, from a name such as
+  // 2026-03-14_110005_003.jpg, or ''.
+  function photoClock(file) {
+    const match = /_(\d{2})(\d{2})\d{2}_\d+\.[a-z]+$/i.exec(file);
+    return match ? `${match[1]}:${match[2]}` : '';
+  }
+
+  // The first to last photo time of a day, such as 11:00–16:45.
+  function daySpan(day) {
+    const clocks = (day.files ?? []).map(photoClock).filter(Boolean).sort();
+    if (!clocks.length) return '';
+    const first = clocks[0];
+    const last = clocks[clocks.length - 1];
+    return first === last ? first : `${first}–${last}`;
+  }
+
+  // Activity days by month, newest first, each day keeping its place in
+  // activityDays for keyboard movement.
+  let activityMonths = $derived.by(() => {
+    const groups = [];
+    activityDays.forEach((day, index) => {
+      const key = day.date.slice(0, 7);
+      let group = groups[groups.length - 1];
+      if (!group || group.key !== key) {
+        const label = `${monthLabels[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`;
+        group = { key, label, days: [], photos: 0 };
+        groups.push(group);
+      }
+      group.days.push({ ...day, index, span: daySpan(day) });
+      group.photos += day.photos;
+    });
+    return groups;
+  });
   let activityFocusDate = $derived.by(() => {
     if (!activityDays.length) return '';
     if (selectedDate && activityDays.some((day) => day.date === selectedDate)) return selectedDate;
@@ -598,28 +653,41 @@
       <div><strong>{activityTotal}</strong><span>photos</span></div>
     </div>
     {#if activityDays.length}
-      <ol class="activity-days" bind:this={activityListEl}>
-        {#each activityDays as day, index (day.date)}
-          <li class={{ current: day.date === current, selected: day.date === selectedDate }}>
-            <button
-              class="activity-row-button"
-              type="button"
-              data-date={day.date}
-              tabindex={day.date === activityFocusDate ? 0 : -1}
-              onkeydown={(event) => handleActivityKey(event, index)}
-              oncontextmenu={(event) => dayMenu(event, day.date)}
-              aria-pressed={day.date === selectedDate}
-              onclick={() => toggleDate(day.date)}
-            >
-              <time>{day.date}</time>
-              <span class="bar">
-                <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
-              </span>
-              <strong>{day.photos}</strong>
-            </button>
-          </li>
+      <div class="activity-days" bind:this={activityListEl}>
+        {#each activityMonths as group (group.key)}
+          <section class="activity-month" aria-label={group.label}>
+            <h4>
+              <span>{group.label}</span>
+              <small>
+                {group.days.length} date{group.days.length === 1 ? '' : 's'} · {group.photos} photos
+              </small>
+            </h4>
+            <ol>
+              {#each group.days as day (day.date)}
+                <li class={{ current: day.date === current, selected: day.date === selectedDate }}>
+                  <button
+                    class="activity-row-button"
+                    type="button"
+                    data-date={day.date}
+                    tabindex={day.date === activityFocusDate ? 0 : -1}
+                    onkeydown={(event) => handleActivityKey(event, day.index)}
+                    oncontextmenu={(event) => dayMenu(event, day.date)}
+                    aria-pressed={day.date === selectedDate}
+                    onclick={() => toggleDate(day.date)}
+                  >
+                    <time>{day.date}</time>
+                    <span class="bar">
+                      <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
+                    </span>
+                    <span class="activity-span">{day.span}</span>
+                    <strong>{day.photos}</strong>
+                  </button>
+                </li>
+              {/each}
+            </ol>
+          </section>
         {/each}
-      </ol>
+      </div>
     {:else}
       <p class="stock-empty">No activity photos in this folder yet.</p>
     {/if}

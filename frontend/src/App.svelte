@@ -4,6 +4,7 @@
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
   import DayInspector from './DayInspector.svelte';
+  import CommandPalette from './CommandPalette.svelte';
   import ContextMenu from './ContextMenu.svelte';
   import PhotoViewer from './PhotoViewer.svelte';
   import { provideContextMenu } from './menu.js';
@@ -63,11 +64,17 @@
   let autoCollapsedSetup = false;
   let draggingSplitter = $state('');
   let sideTab = $state('monitor');
-  let lightboxSrc = $state('');
-  let lightboxEl = $state(null);
-  // The open context menu { x, y, items } and photo viewer { photos, index }.
+  // The open context menu { x, y, items } and the viewer: { photos, index }
+  // for saved photos, or { sources: [{ src, label }], index } for screenshots.
   let menu = $state(null);
   let viewer = $state(null);
+  let paletteOpen = $state(false);
+  let stocktakeRef = $state(null);
+  let repairingDates = $state(false);
+  // The last preflight screenshot with the points a run would tap on it.
+  let preflightShot = $state(null);
+  // Finished runs from earlier sessions, newest first.
+  let recentRuns = $state([]);
   // Localized confirmation toast at bottom-center, plus inline state on Copy CLI.
   let toastNote = $state('');
   let toastNoteTimer = null;
@@ -152,9 +159,9 @@
   let logFile = $state('');
   let diagnosticsDir = $state('');
   let testingAlert = $state(false);
-  // The settings dialog and the lightbox make the page inert. The control
+  // The settings dialog and the viewer make the page inert. The control
   // focused before one opened gets focus back when it closes.
-  let overlayOpen = $derived(settingsOpen || !!lightboxSrc || !!viewer);
+  let overlayOpen = $derived(settingsOpen || paletteOpen || !!viewer);
   let returnFocus = null;
   $effect.pre(() => {
     if (overlayOpen && !returnFocus) {
@@ -443,6 +450,7 @@
   $effect(() => {
     void [mode, serial, profile, adbPath];
     doctorReport = null;
+    preflightShot = null;
   });
 
   // Forecast where an activity run would continue, before Start.
@@ -478,14 +486,22 @@
     return () => clearInterval(timer);
   });
 
-  $effect(() => {
-    if (!lightboxEl) return;
-    if (lightboxSrc && !lightboxEl.open) {
-      lightboxEl.showModal();
-    } else if (!lightboxSrc && lightboxEl.open) {
-      lightboxEl.close();
+  // Opens a device screenshot in the viewer.
+  function viewScreenshot(src, label) {
+    if (src) viewer = { sources: [{ src, label }], index: 0 };
+  }
+
+  // Opens a file a run saved, given its full path, at full size when it is
+  // inside the save folder.
+  function viewSavedFile(file, fallbackSrc) {
+    const root = output.trim().replaceAll('/', '\\').replace(/\\+$/, '');
+    const normal = file.replaceAll('/', '\\');
+    if (root && normal.toLowerCase().startsWith(`${root.toLowerCase()}\\`)) {
+      viewer = { photos: [normal.slice(root.length + 1).replaceAll('\\', '/')], index: 0 };
+    } else {
+      viewScreenshot(fallbackSrc, file.split(/[\\/]/).pop());
     }
-  });
+  }
 
   // A question can appear below the fold when the panes are stacked.
   $effect(() => {
@@ -545,6 +561,7 @@
         output = mode === 'activity' ? activityOutput : attendanceOutput;
         settingsLoaded = true;
         refreshDevices();
+        loadRecentRuns();
       })
       .catch((error) => {
         message = String(error);
@@ -707,6 +724,9 @@
     checkingDoctor = true;
     try {
       doctorReport = await callGo('RunDoctor', mode, serial.trim(), adbPath.trim(), profile);
+      const device = doctorReport?.items?.find((item) => item.label === 'Device');
+      if (device?.status === 'ok') capturePreflightShot();
+      else preflightShot = null;
     } catch (error) {
       doctorReport = {
         ok: false,
@@ -792,7 +812,7 @@
     }
     if (['finished', 'stopped', 'error'].includes(event.kind)) {
       question = null;
-      lightboxSrc = '';
+      if (viewer?.sources) viewer = null;
       if (autoCollapsedSetup) {
         setupCollapsed = false;
         autoCollapsedSetup = false;
@@ -804,6 +824,7 @@
         setupCollapsed = false;
         queueMicrotask(runDoctor);
       }
+      loadRecentRuns();
     }
     if (event.kind === 'finished' || event.kind === 'stopped') {
       status = event.kind;
@@ -850,6 +871,62 @@
   function showLastPhoto(file, time) {
     lastPhoto = { file, time, src: lastPhoto?.src ?? '' };
     scheduleLastPhotoPreview();
+  }
+
+  // Captures the device screen for the preflight card, with the points the
+  // run would tap drawn over it.
+  async function capturePreflightShot() {
+    const wanted = `${mode}|${profile}|${serial.trim()}`;
+    try {
+      const [src, overlay] = await Promise.all([
+        callGo('CaptureScreen', serial.trim(), adbPath.trim()),
+        callGo('TapTargets', mode, profile)
+      ]);
+      if (wanted === `${mode}|${profile}|${serial.trim()}`) preflightShot = { src, overlay };
+    } catch {
+      preflightShot = null;
+    }
+  }
+
+  // Shows the device screen now, from the palette.
+  async function captureDeviceScreen() {
+    if (!serial.trim()) {
+      flashToast('Pick a device first');
+      return;
+    }
+    try {
+      const src = await callGo('CaptureScreen', serial.trim(), adbPath.trim());
+      viewScreenshot(src, `Device screen · ${serial.trim()}`);
+    } catch (error) {
+      flashToast(String(error));
+    }
+  }
+
+  // Sets every photo's capture date and file times from its filename.
+  async function repairPhotoDates() {
+    if (busy || repairingDates || !output.trim()) return;
+    repairingDates = true;
+    flashToast('Repairing photo dates…');
+    try {
+      const result = await callGo('RetimeFolder', output.trim());
+      const parts = [`Repaired ${result.updated} photo date${result.updated === 1 ? '' : 's'}`];
+      if (result.skipped) parts.push(`${result.skipped} skipped`);
+      if (result.failed) parts.push(`${result.failed} failed`);
+      flashToast(parts.join(' · '));
+      stockRefresh += 1;
+    } catch (error) {
+      flashToast(String(error));
+    } finally {
+      repairingDates = false;
+    }
+  }
+
+  async function loadRecentRuns() {
+    try {
+      recentRuns = (await callGo('RecentRuns')) ?? [];
+    } catch {
+      recentRuns = [];
+    }
   }
 
   async function loadFailureShot(dir) {
@@ -1022,7 +1099,7 @@
     try {
       await callGo('AnswerMissingPhoto', question.runId, answer);
       question = null;
-      lightboxSrc = '';
+      if (viewer?.sources) viewer = null;
     } catch (error) {
       message = String(error);
     } finally {
@@ -1083,19 +1160,201 @@
     }
   }
 
+  // The record of the last run, shown in a fresh window before any run.
+  let lastRecord = $derived(!busy && !events.length ? (recentRuns[0] ?? null) : null);
+
+  function formatRunStart(iso) {
+    const when = new Date(iso);
+    if (Number.isNaN(when.getTime())) return '';
+    const day = when.toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short'
+    });
+    const time = when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return `${day} ${time}`;
+  }
+
+  function runMenu(menuEvent, record) {
+    menuEvent.preventDefault();
+    const items = [{ label: 'Copy save folder path', action: () => copyText(record.output) }];
+    if (record.output)
+      items.push({ label: 'Open save folder', action: () => openPath(record.output) });
+    if (record.logFile)
+      items.push({ label: 'Open the run log', action: () => openPath(record.logFile) });
+    if (record.diagnosticsDir) {
+      items.push({ label: 'Open diagnostics', action: () => openPath(record.diagnosticsDir) });
+    }
+    menu = { x: menuEvent.clientX, y: menuEvent.clientY, items };
+  }
+
+  // Everything the window can do, for the command palette.
+  let commands = $derived.by(() => {
+    const folderSet = !!output.trim();
+    const list = [
+      busy
+        ? { id: 'stop', group: 'Run', label: 'Stop the run', keys: 'Ctrl+.', run: stop }
+        : {
+            id: 'start',
+            group: 'Run',
+            label: `Start ${mode} run`,
+            keys: 'Ctrl+Enter',
+            disabled: !ready,
+            detail: ready ? '' : 'Connect a ready device first',
+            run: start
+          },
+      {
+        id: 'check',
+        group: 'Run',
+        label: 'Check the device screen',
+        detail: 'Preflight check with the points the run will tap',
+        disabled: busy || !serial.trim(),
+        run: () => {
+          setupCollapsed = false;
+          runDoctor();
+        }
+      },
+      {
+        id: 'capture',
+        group: 'Device',
+        label: 'Show the device screen',
+        disabled: !serial.trim(),
+        run: captureDeviceScreen
+      },
+      {
+        id: 'devices',
+        group: 'Device',
+        label: 'Refresh devices',
+        keys: 'F5',
+        disabled: busy,
+        run: refreshDevices
+      },
+      {
+        id: 'mode-activity',
+        group: 'Mode',
+        label: 'Switch to Activity',
+        keys: 'Ctrl+1',
+        disabled: busy || mode === 'activity',
+        run: () => chooseMode('activity')
+      },
+      {
+        id: 'mode-attendance',
+        group: 'Mode',
+        label: 'Switch to Attendance',
+        keys: 'Ctrl+2',
+        disabled: busy || mode === 'attendance',
+        run: () => chooseMode('attendance')
+      },
+      {
+        id: 'next-gap',
+        group: 'Stocktake',
+        label: 'Jump to the next gap',
+        disabled: mode !== 'attendance' || !folderSet,
+        run: () => {
+          if (!stocktakeRef?.nextGap()) flashToast('No gaps in this folder');
+        }
+      },
+      {
+        id: 'fill-gaps',
+        group: 'Stocktake',
+        label: 'Fill gaps',
+        detail: 'Set the stop date to the earliest gap',
+        disabled: busy || mode !== 'attendance' || !folderSet,
+        run: () => {
+          if (!stocktakeRef?.fillAllGaps()) flashToast('No gaps to fill');
+        }
+      },
+      {
+        id: 'months',
+        group: 'Stocktake',
+        label: 'Move photos into month folders',
+        disabled: busy || !monthFolders || !folderSet,
+        detail: monthFolders ? '' : 'Turn on month folders in Settings first',
+        run: () => {
+          if (!stocktakeRef?.moveIntoMonths())
+            flashToast('Every photo is already in a month folder');
+        }
+      },
+      {
+        id: 'retime',
+        group: 'Folder',
+        label: 'Repair photo dates from filenames',
+        detail: 'Rewrites each photo’s capture date and file times',
+        disabled: busy || repairingDates || !folderSet,
+        run: repairPhotoDates
+      },
+      {
+        id: 'open-folder',
+        group: 'Folder',
+        label: 'Open the save folder',
+        disabled: !folderSet,
+        run: () => openPath(output.trim())
+      },
+      {
+        id: 'choose-folder',
+        group: 'Folder',
+        label: 'Choose a save folder…',
+        disabled: busy,
+        run: chooseOutput
+      },
+      {
+        id: 'log',
+        group: 'Files',
+        label: 'Open the run log',
+        disabled: !logFile,
+        run: () => openPath(logFile)
+      },
+      {
+        id: 'diagnostics',
+        group: 'Files',
+        label: 'Open diagnostics',
+        disabled: !diagnosticsDir,
+        run: () => openPath(diagnosticsDir)
+      },
+      {
+        id: 'cli',
+        group: 'Copy',
+        label: 'Copy the CLI command',
+        run: copyCLICommand
+      },
+      {
+        id: 'setup',
+        group: 'View',
+        label: setupCollapsed ? 'Show setup' : 'Hide setup',
+        keys: 'Ctrl+B',
+        run: toggleSetup
+      },
+      {
+        id: 'side',
+        group: 'View',
+        label: sideTab === 'monitor' ? 'Show day details' : 'Show the run monitor',
+        keys: 'Ctrl+3',
+        run: () => (sideTab = sideTab === 'monitor' ? 'day' : 'monitor')
+      },
+      {
+        id: 'settings',
+        group: 'View',
+        label: 'Open settings',
+        keys: 'Ctrl+,',
+        run: () => (settingsOpen = true)
+      }
+    ];
+    return list;
+  });
+
   function isEditableTarget(target) {
     if (!(target instanceof Element)) return false;
     return !!target.closest('input, textarea, select, [contenteditable="true"]');
   }
 
   function handleKeydown(event) {
-    if (menu || viewer) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !viewer) {
+      event.preventDefault();
+      if (!settingsOpen) paletteOpen = !paletteOpen;
+      return;
+    }
+    if (menu || viewer || paletteOpen) return;
     if (event.key === 'Escape') {
-      if (lightboxSrc) {
-        event.preventDefault();
-        lightboxSrc = '';
-        return;
-      }
       if (settingsOpen) {
         event.preventDefault();
         settingsOpen = false;
@@ -1164,7 +1423,7 @@
       busy &&
       !answering &&
       !settingsOpen &&
-      !lightboxSrc &&
+      !viewer &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
@@ -1206,7 +1465,7 @@
   <title>Small Wonder Scraper</title>
 </svelte:head>
 
-<!-- The page behind a dialog or the lightbox is inert, so Tab stays inside. -->
+<!-- The page behind a dialog or the viewer is inert, so Tab stays inside. -->
 <div class="app-shell" inert={overlayOpen}>
   <header class="topbar">
     <h1 class="visually-hidden">Small Wonder Scraper</h1>
@@ -1288,6 +1547,16 @@
           <span>Start run</span>
         </button>
       {/if}
+      <button
+        class="settings-trigger"
+        type="button"
+        onclick={() => (paletteOpen = true)}
+        title="Every action, from the keyboard (Ctrl+K)"
+        aria-haspopup="dialog"
+      >
+        <span>Commands</span>
+        <kbd class="trigger-kbd">Ctrl+K</kbd>
+      </button>
       <button
         class={['settings-trigger', { copied: cliCopied }]}
         type="button"
@@ -1599,6 +1868,35 @@
                   {/each}
                 </ul>
               {/if}
+
+              {#if preflightShot}
+                <button
+                  class="preflight-shot"
+                  type="button"
+                  onclick={() =>
+                    viewScreenshot(preflightShot.src, 'Device screen at the preflight check')}
+                  title="Enlarge the device screen"
+                >
+                  <span class="preflight-shot-frame">
+                    <img src={preflightShot.src} alt="Device screen at the preflight check" />
+                    <svg
+                      viewBox={`0 0 ${preflightShot.overlay.width} ${preflightShot.overlay.height}`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      {#each preflightShot.overlay.targets as target (target.label)}
+                        <g class="tap-target" transform={`translate(${target.x} ${target.y})`}>
+                          <circle r="70" />
+                          <path d="M-110 0h70M40 0h70M0 -110v70M0 40v70" />
+                        </g>
+                      {/each}
+                    </svg>
+                  </span>
+                  <span class="preflight-shot-legend">
+                    {preflightShot.overlay.targets.map((target) => target.label).join(' · ')}
+                  </span>
+                </button>
+              {/if}
             </div>
           </fieldset>
 
@@ -1690,7 +1988,11 @@
             <button
               class="question-shot"
               type="button"
-              onclick={() => (lightboxSrc = question.screenshot)}
+              onclick={() =>
+                viewScreenshot(
+                  question.screenshot,
+                  `Device screen · ${question.date} ${question.side}`
+                )}
               title="Click to enlarge screenshot"
             >
               <img src={question.screenshot} alt="Current emulator screen" />
@@ -1745,6 +2047,7 @@
           {skipWeekends}
           {skipHolidays}
           {selectedDate}
+          bind:this={stocktakeRef}
           onSelect={selectDate}
           onLoaded={(next) => (stock = next)}
           onFillGaps={fillGaps}
@@ -1848,8 +2151,8 @@
 
         <div class="run-summary">
           <div>
-            <span class="summary-label">Saved</span>
-            <strong>{saved}</strong>
+            <span class="summary-label">{lastRecord ? 'Last run saved' : 'Saved'}</span>
+            <strong>{lastRecord ? lastRecord.saved : saved}</strong>
           </div>
           {#if runMode === 'attendance' && busy}
             <div>
@@ -1864,7 +2167,11 @@
           <div>
             <span class="summary-label">Elapsed</span>
             <strong class="summary-time">
-              {runStartedAt ? formatElapsed(elapsedSeconds) : '—'}
+              {runStartedAt
+                ? formatElapsed(elapsedSeconds)
+                : lastRecord
+                  ? formatElapsed(lastRecord.seconds)
+                  : '—'}
             </strong>
           </div>
         </div>
@@ -1950,7 +2257,7 @@
               class="last-photo-thumb"
               type="button"
               disabled={!lastPhoto.src}
-              onclick={() => (lightboxSrc = lastPhoto.src)}
+              onclick={() => viewSavedFile(lastPhoto.file, lastPhoto.src)}
               title="Enlarge the last saved photo"
             >
               {#if lastPhoto.src}
@@ -1996,7 +2303,7 @@
           <figure class="failure-shot">
             <button
               type="button"
-              onclick={() => (lightboxSrc = failureShot)}
+              onclick={() => viewScreenshot(failureShot, 'Device screen when the run failed')}
               title="Enlarge the device screen"
             >
               <img src={failureShot} alt="Device screen when the run failed" />
@@ -2086,6 +2393,43 @@
               {/each}
             </ol>
           </div>
+        {:else if !events.length && logFilter === 'all' && recentRuns.length}
+          <div class="recent-runs">
+            <h3>Recent runs</h3>
+            <ol>
+              {#each recentRuns as record, index (index)}
+                <li
+                  class={`recent-${record.status}`}
+                  oncontextmenu={(event) => runMenu(event, record)}
+                >
+                  <span class="recent-dot" aria-hidden="true"></span>
+                  <div class="recent-main">
+                    <strong>
+                      {record.mode === 'attendance' ? 'Attendance' : 'Activity'}
+                      <span class="recent-status">{record.status}</span>
+                    </strong>
+                    <span class="recent-meta">
+                      {formatRunStart(record.started)} · {record.saved} saved · {formatElapsed(
+                        record.seconds
+                      )}{record.retries ? ` · ${record.retries} retries` : ''}
+                    </span>
+                    {#if record.status === 'error' && record.message}
+                      <span class="recent-message" title={record.message}>{record.message}</span>
+                    {/if}
+                  </div>
+                  {#if record.logFile}
+                    <button
+                      class="link-button"
+                      type="button"
+                      onclick={() => openPath(record.logFile)}
+                    >
+                      Log
+                    </button>
+                  {/if}
+                </li>
+              {/each}
+            </ol>
+          </div>
         {:else}
           <div class="empty-events">
             <div class="empty-lines" aria-hidden="true">
@@ -2139,28 +2483,6 @@
   }}
 />
 
-{#if lightboxSrc}
-  <dialog
-    class="lightbox-dialog"
-    bind:this={lightboxEl}
-    aria-label="Enlarged screenshot"
-    onclose={() => (lightboxSrc = '')}
-    onclick={(event) => {
-      if (event.target === lightboxEl) lightboxSrc = '';
-    }}
-  >
-    <button
-      class="lightbox"
-      type="button"
-      aria-label="Close enlarged screenshot"
-      onclick={() => (lightboxSrc = '')}
-    >
-      <img src={lightboxSrc} alt="Enlarged emulator screen" />
-      <span class="lightbox-hint">Click anywhere or press Esc to close</span>
-    </button>
-  </dialog>
-{/if}
-
 {#if toastNote}
   <div class="status-toast" role="status" aria-live="polite">{toastNote}</div>
 {/if}
@@ -2168,7 +2490,8 @@
 {#if viewer}
   <PhotoViewer
     folder={output}
-    photos={viewer.photos}
+    photos={viewer.photos ?? []}
+    sources={viewer.sources ?? []}
     bind:index={viewer.index}
     onOpen={(path) =>
       openPath(`${output.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`)}
@@ -2177,6 +2500,10 @@
       copyText(`${output.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`)}
     onClose={() => (viewer = null)}
   />
+{/if}
+
+{#if paletteOpen}
+  <CommandPalette {commands} onClose={() => (paletteOpen = false)} />
 {/if}
 
 {#if menu}

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -319,4 +320,100 @@ func setTIFFDates(original []byte, stamp time.Time) ([]byte, error) {
 	newIFD0 := t.appendIFD(ifd0, ifd0Next)
 	t.order.PutUint32(t.data[4:], newIFD0)
 	return t.data, nil
+}
+
+// ReadCaptureTime returns a JPEG's EXIF DateTimeOriginal as a Singapore
+// wall-clock time, as the scraper writes it. ok is false when the file is not
+// a JPEG or has no such tag. Only the start of the file is read.
+func ReadCaptureTime(file string) (stamp time.Time, ok bool, err error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	defer f.Close()
+	head := make([]byte, 256<<10)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return time.Time{}, false, err
+	}
+	raw, found := jpegCaptureDate(head[:n])
+	if !found {
+		return time.Time{}, false, nil
+	}
+	location, err := singapore()
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	stamp, err = time.ParseInLocation("2006:01:02 15:04:05", raw, location)
+	if err != nil {
+		return time.Time{}, false, nil
+	}
+	return stamp, true, nil
+}
+
+// jpegCaptureDate finds DateTimeOriginal in the EXIF segment of the start of
+// a JPEG.
+func jpegCaptureDate(data []byte) (string, bool) {
+	if len(data) < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+		return "", false
+	}
+	for pos := 2; pos+4 <= len(data) && data[pos] == 0xFF; {
+		marker := data[pos+1]
+		if marker == 0xFF {
+			pos++
+			continue
+		}
+		if marker == 0xDA || marker == 0xD9 {
+			return "", false
+		}
+		end := pos + 2 + int(binary.BigEndian.Uint16(data[pos+2:]))
+		if end > len(data) || end < pos+4 {
+			return "", false
+		}
+		content := data[pos+4 : end]
+		if marker == 0xE1 && bytes.HasPrefix(content, exifHeader) {
+			return tiffCaptureDate(content[len(exifHeader):])
+		}
+		pos = end
+	}
+	return "", false
+}
+
+func tiffCaptureDate(data []byte) (string, bool) {
+	if len(data) < 8 {
+		return "", false
+	}
+	t := &tiffData{data: data}
+	switch string(data[:2]) {
+	case "II":
+		t.order = binary.LittleEndian
+	case "MM":
+		t.order = binary.BigEndian
+	default:
+		return "", false
+	}
+	ifd0, _, err := t.readIFD(t.order.Uint32(data[4:]))
+	if err != nil {
+		return "", false
+	}
+	for _, entry := range ifd0 {
+		if entry.tag != tagExifIFD || entry.count != 1 {
+			continue
+		}
+		exifEntries, _, err := t.readIFD(t.order.Uint32(entry.value[:]))
+		if err != nil {
+			return "", false
+		}
+		for _, date := range exifEntries {
+			if date.tag != tagDateTimeOriginal || date.kind != tiffASCII || date.count != exifDateLength {
+				continue
+			}
+			offset := uint64(t.order.Uint32(date.value[:]))
+			if offset+exifDateLength > uint64(len(data)) {
+				return "", false
+			}
+			return string(data[offset : offset+exifDateLength-1]), true
+		}
+	}
+	return "", false
 }

@@ -92,9 +92,17 @@
       { label: 'Copy path', action: () => onCopy(fullFilePath(relPath)) }
     ]);
   }
+
+  // "11:00:05 · 3" for an activity photo named 2026-03-14_110005_003.jpg:
+  // its time and its number on the day.
+  function photoBadge(file, index) {
+    const match = /_(\d{2})(\d{2})(\d{2})_(\d+)\.[a-z]+$/i.exec(file);
+    if (!match) return String(index + 1);
+    return `${match[1]}:${match[2]}:${match[3]} · ${Number(match[4])}`;
+  }
 </script>
 
-{#snippet thumb(relPath, alt, width, cls)}
+{#snippet thumb(relPath, alt, width, cls, badge = '')}
   <button
     class={cls}
     type="button"
@@ -113,6 +121,7 @@
         onerror={() => (failed = { ...failed, [relPath]: true })}
       />
     {/if}
+    {#if badge}<span class="thumb-badge">{badge}</span>{/if}
   </button>
 {/snippet}
 
@@ -201,8 +210,8 @@
       </button>
     </div>
     <div class="activity-thumbs">
-      {#each photos as file (file)}
-        {@render thumb(file, file, 240, 'activity-thumb')}
+      {#each photos as file, index (file)}
+        {@render thumb(file, file, 240, 'activity-thumb', photoBadge(file, index))}
       {/each}
     </div>
   {:else}

@@ -827,3 +827,67 @@ func TestResolveDroppedFolderAndIgnoreWhileBusy(t *testing.T) {
 		t.Fatalf("expected dropped folder %q, got %q", filepath.Clean(dir), dropped)
 	}
 }
+
+func TestRecentRunsKeepTheLastTenNewestFirst(t *testing.T) {
+	t.Setenv(scraper.AppDataDirEnv, t.TempDir())
+	app := &App{}
+	if runs := app.RecentRuns(); len(runs) != 0 {
+		t.Fatalf("no history yet, got %v", runs)
+	}
+	start := time.Date(2026, 3, 14, 8, 0, 0, 0, time.UTC)
+	for i := range 12 {
+		run := &activeRun{mode: "activity", output: `C:\Photos\2026`, started: start}
+		run.noteEvent(scraper.Event{Kind: "saved"})
+		run.noteEvent(scraper.Event{Kind: "retry"})
+		run.noteEvent(scraper.Event{Kind: "warning", LogFile: "run.log"})
+		record := run.record(scraper.Event{Kind: "finished", Message: fmt.Sprint(i)}, start.Add(95*time.Second))
+		if err := app.recordRun(record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs := app.RecentRuns()
+	if len(runs) != maxRecentRuns {
+		t.Fatalf("history holds %d runs, want %d", len(runs), maxRecentRuns)
+	}
+	first := runs[0]
+	if first.Message != "11" || first.Saved != 1 || first.Retries != 1 || first.Warnings != 1 || first.Seconds != 95 || first.LogFile != "run.log" {
+		t.Fatalf("newest run = %+v", first)
+	}
+	if runs[len(runs)-1].Message != "2" {
+		t.Fatalf("oldest kept run = %+v", runs[len(runs)-1])
+	}
+}
+
+func TestRetimeFolderWaitsForTheRun(t *testing.T) {
+	app := &App{active: &activeRun{id: 1}}
+	if _, err := app.RetimeFolder(t.TempDir()); err == nil {
+		t.Fatal("retime must refuse while a run is active")
+	}
+	app.active = nil
+	if _, err := app.RetimeFolder(""); err == nil {
+		t.Fatal("retime needs a folder")
+	}
+	dir := t.TempDir()
+	result, err := app.RetimeFolder(dir)
+	if err != nil || result.Updated != 0 {
+		t.Fatalf("empty folder retime = %+v, %v", result, err)
+	}
+	if app.retiming {
+		t.Fatal("retime must clear its busy flag")
+	}
+}
+
+func TestPhotoInfoStaysInsideTheFolder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.jpg"), []byte("not really a jpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{}
+	info, err := app.PhotoInfo(dir, "a.jpg")
+	if err != nil || info.Bytes != 17 || info.Captured != "" || info.Modified == "" {
+		t.Fatalf("PhotoInfo = %+v, %v", info, err)
+	}
+	if _, err := app.PhotoInfo(dir, "../outside.jpg"); err == nil {
+		t.Fatal("PhotoInfo must not read outside the save folder")
+	}
+}

@@ -262,3 +262,38 @@ func TestOfferExifTool(t *testing.T) {
 		}
 	})
 }
+
+func TestReadCaptureTimeRoundTrips(t *testing.T) {
+	stamp, err := ParseActivityStart("2025-12-19", "11:00:05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dated := filepath.Join(dir, "dated.jpg")
+	out, err := setJPEGDates(encodeJPEG(t, color.RGBA{G: 200, A: 255}), stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dated, out, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := ReadCaptureTime(dated)
+	if err != nil || !ok || !got.Equal(stamp) {
+		t.Fatalf("ReadCaptureTime = %v, %v, %v; want %v", got, ok, err, stamp)
+	}
+
+	plain := filepath.Join(dir, "plain.jpg")
+	if err := os.WriteFile(plain, encodeJPEG(t, color.RGBA{B: 200, A: 255}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := ReadCaptureTime(plain); ok || err != nil {
+		t.Fatalf("a JPEG without EXIF has no capture time, got ok=%v err=%v", ok, err)
+	}
+	notJPEG := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(notJPEG, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := ReadCaptureTime(notJPEG); ok || err != nil {
+		t.Fatalf("a non-JPEG has no capture time, got ok=%v err=%v", ok, err)
+	}
+}
