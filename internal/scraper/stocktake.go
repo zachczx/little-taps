@@ -33,8 +33,9 @@ type AttendanceDay struct {
 
 // ActivityDay counts the activity photos a folder holds for one date.
 type ActivityDay struct {
-	Date   string `json:"date"`
-	Photos int    `json:"photos"`
+	Date   string   `json:"date"`
+	Photos int      `json:"photos"`
+	Files  []string `json:"files,omitempty"`
 }
 
 // Stocktake lists what a save folder already holds, read from filenames.
@@ -82,7 +83,7 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 	}
 	result.Months = months
 	attendance := map[string]*AttendanceDay{}
-	activity := map[string]int{}
+	activity := map[string][]string{}
 	for _, file := range files {
 		name := file.name
 		switch mode {
@@ -124,15 +125,16 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 			if file.month == 0 {
 				result.Unfiled++
 			}
-			activity[date]++
+			activity[date] = append(activity[date], file.path)
 		}
 	}
 	for _, day := range attendance {
 		result.Attendance = append(result.Attendance, *day)
 	}
 	sort.Slice(result.Attendance, func(i, j int) bool { return result.Attendance[i].Date < result.Attendance[j].Date })
-	for date, photos := range activity {
-		result.Activity = append(result.Activity, ActivityDay{Date: date, Photos: photos})
+	for date, dayFiles := range activity {
+		sort.Strings(dayFiles)
+		result.Activity = append(result.Activity, ActivityDay{Date: date, Photos: len(dayFiles), Files: dayFiles})
 	}
 	sort.Slice(result.Activity, func(i, j int) bool { return result.Activity[i].Date < result.Activity[j].Date })
 	return result, nil

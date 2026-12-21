@@ -165,6 +165,21 @@ func (a *adbClient) screencap(ctx context.Context) ([]byte, error) {
 	return a.run(ctx, "exec-out", "screencap", "-p")
 }
 
+// CaptureScreen captures a PNG screenshot of the given Android device screen.
+func CaptureScreen(ctx context.Context, serial, adbPath string) ([]byte, error) {
+	serial = strings.TrimSpace(serial)
+	if serial == "" {
+		return nil, errors.New("ADB serial cannot be empty")
+	}
+	executable, err := ResolveADB(strings.TrimSpace(adbPath))
+	if err != nil {
+		return nil, err
+	}
+	adb := newADB(serial, executable)
+	adb.timeout = 5 * time.Second
+	return adb.screencap(ctx)
+}
+
 func (a *adbClient) screenSize(ctx context.Context) (screenDimensions, error) {
 	output, err := a.shellRead(ctx, "wm size")
 	if err != nil {

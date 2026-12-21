@@ -373,3 +373,115 @@ func TestAppMoveIntoMonthFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAppSaveSettingsPreservesWindowBounds(t *testing.T) {
+	t.Setenv(scraper.AppDataDirEnv, t.TempDir())
+	app := &App{}
+	saved := app.LoadSettings()
+	saved.WindowWidth = 1480
+	saved.WindowHeight = 900
+	saved.WindowX = 120
+	saved.WindowY = 80
+	saved.WindowHasPos = true
+	if err := app.SaveSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	// A form save without window fields must keep the saved window geometry.
+	formOnly := app.defaultSettings()
+	formOnly.Pace = 1.5
+	if err := app.SaveSettings(formOnly); err != nil {
+		t.Fatal(err)
+	}
+	loaded := app.LoadSettings()
+	if loaded.Pace != 1.5 || loaded.WindowWidth != 1480 || loaded.WindowHeight != 900 || !loaded.WindowHasPos || loaded.WindowX != 120 || loaded.WindowY != 80 {
+		t.Fatalf("window bounds were not preserved: %+v", loaded)
+	}
+}
+
+func TestAppReadPhotoPreviewAndDeleteNote(t *testing.T) {
+	folder := t.TempDir()
+	monthDir := filepath.Join(folder, "03")
+	if err := os.MkdirAll(monthDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	photo := filepath.Join(monthDir, "2026-03-14_0830_sign-in.jpg")
+	if err := os.WriteFile(photo, []byte{0xff, 0xd8, 0xff, 0xd9}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	note := filepath.Join(monthDir, "2026-03-14_1730_sign-out.no-photo.txt")
+	if err := os.WriteFile(note, []byte("missing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app := &App{}
+	dataURL, err := app.ReadPhotoPreview(folder, "03/2026-03-14_0830_sign-in.jpg")
+	if err != nil || dataURL != "data:image/jpeg;base64,/9j/2Q==" {
+		t.Fatalf("preview = %q, %v", dataURL, err)
+	}
+	if _, err := app.ReadPhotoPreview(folder, "../outside.jpg"); err == nil {
+		t.Fatal("path traversal must be rejected")
+	}
+	if _, err := app.ReadPhotoPreview(folder, "03/2026-03-14_1730_sign-out.no-photo.txt"); err == nil {
+		t.Fatal("non-image file must be rejected for preview")
+	}
+
+	if err := app.DeleteNoPhotoNote(folder, "03/2026-03-14_0830_sign-in.jpg"); err == nil {
+		t.Fatal("deleting a photo via DeleteNoPhotoNote must be rejected")
+	}
+	app.active = &activeRun{id: 1}
+	if err := app.DeleteNoPhotoNote(folder, "03/2026-03-14_1730_sign-out.no-photo.txt"); err == nil {
+		t.Fatal("deleting a note during an active run must be rejected")
+	}
+	app.active = nil
+	if err := app.DeleteNoPhotoNote(folder, "03/2026-03-14_1730_sign-out.no-photo.txt"); err != nil {
+		t.Fatalf("delete note failed: %v", err)
+	}
+	if _, err := os.Stat(note); !os.IsNotExist(err) {
+		t.Fatalf("note should have been deleted: %v", err)
+	}
+}
+
+func TestAppMissingPhotoCapturesScreenshot(t *testing.T) {
+	app := &App{
+		active: &activeRun{id: 3, serial: "emulator-5554", maxItems: 10},
+		captureScreen: func(_ context.Context, serial, _ string) ([]byte, error) {
+			if serial != "emulator-5554" {
+				t.Fatalf("unexpected serial %q", serial)
+			}
+			return []byte("pngdata"), nil
+		},
+	}
+	var got scraper.Event
+	asked := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = app.askMissingPhoto(context.Background(), 3, scraper.MissingPhoto{Date: "2026-03-14", Side: "sign-in", Time: "08:30"}, func(ev scraper.Event) {
+			got = ev
+			close(asked)
+		})
+	}()
+	<-asked
+	if got.Photo == nil || got.Photo.Screenshot != "data:image/png;base64,cG5nZGF0YQ==" {
+		t.Fatalf("screenshot was not attached: %+v", got.Photo)
+	}
+	if err := app.AnswerMissingPhoto(3, "missing"); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+}
+
+func TestParseDoctorLine(t *testing.T) {
+	item, ok := parseDoctorLine("progress", "OK   Device: emulator-5554 ready")
+	if !ok || item.Status != "ok" || item.Label != "Device" || item.Detail != "emulator-5554 ready" {
+		t.Fatalf("unexpected ok item: %+v, %v", item, ok)
+	}
+	item, ok = parseDoctorLine("warning", "FAIL Screen size: 1080x2400")
+	if !ok || item.Status != "fail" || item.Label != "Screen size" || item.Detail != "1080x2400" {
+		t.Fatalf("unexpected fail item: %+v, %v", item, ok)
+	}
+	item, ok = parseDoctorLine("warning", "WARN Notifications: on")
+	if !ok || item.Status != "warn" || item.Label != "Notifications" {
+		t.Fatalf("unexpected warn item: %+v, %v", item, ok)
+	}
+}

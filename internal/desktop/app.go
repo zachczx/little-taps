@@ -5,6 +5,7 @@ package desktop
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,6 +78,16 @@ type uiDefaults struct {
 	AttendanceOutput string `json:"attendanceOutput"`
 }
 
+const (
+	defaultWindowWidth  = 1360
+	defaultWindowHeight = 840
+	minWindowWidth      = 780
+	minWindowHeight     = 560
+	maxWindowWidth      = 3840
+	maxWindowHeight     = 2160
+	maxPreviewBytes     = 20 << 20
+)
+
 type appSettings struct {
 	Mode             string  `json:"mode"`
 	Serial           string  `json:"serial"`
@@ -96,6 +107,12 @@ type appSettings struct {
 	IncludeHolidays  bool    `json:"includeHolidays"`
 	MonthFolders     bool    `json:"monthFolders"`
 	Continue         bool    `json:"continue"`
+	WindowWidth      int     `json:"windowWidth,omitempty"`
+	WindowHeight     int     `json:"windowHeight,omitempty"`
+	WindowX          int     `json:"windowX,omitempty"`
+	WindowY          int     `json:"windowY,omitempty"`
+	WindowHasPos     bool    `json:"windowHasPos,omitempty"`
+	WindowMaximized  bool    `json:"windowMaximized,omitempty"`
 }
 
 type deviceInfo struct {
@@ -103,10 +120,26 @@ type deviceInfo struct {
 	State  string `json:"state"`
 }
 
+type doctorItem struct {
+	Status string `json:"status"` // "ok", "warn", "fail"
+	Label  string `json:"label"`
+	Detail string `json:"detail"`
+}
+
+type doctorReport struct {
+	OK    bool         `json:"ok"`
+	Error string       `json:"error,omitempty"`
+	Items []doctorItem `json:"items"`
+}
+
 type activeRun struct {
-	id     int
-	cancel context.CancelFunc
-	done   chan struct{}
+	id       int
+	serial   string
+	adbPath  string
+	maxItems int
+	saved    int
+	cancel   context.CancelFunc
+	done     chan struct{}
 }
 
 // pendingQuestion is a missing-photo question the run is waiting on.
@@ -116,18 +149,110 @@ type pendingQuestion struct {
 }
 
 type App struct {
-	ctx          context.Context
-	mu           sync.Mutex
-	active       *activeRun
-	question     *pendingQuestion
-	runID        int
-	shuttingDown bool
-	emitEvent    func(scraper.Event)
+	ctx           context.Context
+	mu            sync.Mutex
+	active        *activeRun
+	question      *pendingQuestion
+	runID         int
+	shuttingDown  bool
+	emitEvent     func(scraper.Event)
+	captureScreen func(context.Context, string, string) ([]byte, error)
+	taskbarUpdate func(taskbarState, uint64, uint64)
+	flashWindow   func()
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.emitEvent = func(event scraper.Event) { wailsruntime.EventsEmit(ctx, "scrape:event", event) }
+	a.captureScreen = scraper.CaptureScreen
+	a.taskbarUpdate = setTaskbarProgress
+	a.flashWindow = flashTaskbarAttention
+}
+
+func (a *App) domReady(ctx context.Context) {
+	saved := a.LoadSettings()
+	if !saved.WindowHasPos || saved.WindowMaximized {
+		return
+	}
+	screens, err := wailsruntime.ScreenGetAll(ctx)
+	if err != nil || len(screens) == 0 {
+		return
+	}
+	// Only restore position when the titlebar sits inside a connected display.
+	x, y := saved.WindowX, saved.WindowY
+	w := saved.WindowWidth
+	if w < minWindowWidth {
+		w = defaultWindowWidth
+	}
+	for _, s := range screens {
+		sw, sh := s.Size.Width, s.Size.Height
+		if sw <= 0 || sh <= 0 {
+			continue
+		}
+		if x+120 >= 0 && x < sw*2 && y >= -40 && y < sh*2 {
+			wailsruntime.WindowSetPosition(ctx, x, y)
+			return
+		}
+	}
+	_ = w
+}
+
+func (a *App) beforeClose(ctx context.Context) bool {
+	a.saveWindowBounds(ctx)
+	if !a.hasActiveRun() {
+		return false
+	}
+	answer, err := wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
+		Type:          wailsruntime.QuestionDialog,
+		Title:         "Stop scrape and close?",
+		Message:       "A scrape is still running. Stopping it now will cancel the current run.",
+		Buttons:       []string{"Stop and close", "Keep running"},
+		DefaultButton: "Keep running",
+		CancelButton:  "Keep running",
+	})
+	if err != nil {
+		return false
+	}
+	return answer != "Stop and close"
+}
+
+func (a *App) saveWindowBounds(ctx context.Context) {
+	if ctx == nil {
+		return
+	}
+	settings := a.LoadSettings()
+	maximized := wailsruntime.WindowIsMaximised(ctx)
+	settings.WindowMaximized = maximized
+	if !maximized && !wailsruntime.WindowIsMinimised(ctx) {
+		w, h := wailsruntime.WindowGetSize(ctx)
+		if w >= minWindowWidth && h >= minWindowHeight {
+			settings.WindowWidth = w
+			settings.WindowHeight = h
+		}
+		x, y := wailsruntime.WindowGetPosition(ctx)
+		settings.WindowX = x
+		settings.WindowY = y
+		settings.WindowHasPos = true
+	}
+	_ = a.SaveSettings(settings)
+}
+
+func (a *App) hasActiveRun() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.active != nil
+}
+
+func (a *App) setTaskbar(state taskbarState, completed, total uint64) {
+	if a.taskbarUpdate != nil {
+		a.taskbarUpdate(state, completed, total)
+	}
+}
+
+func (a *App) flashAttention() {
+	if a.flashWindow != nil {
+		a.flashWindow()
+	}
 }
 
 func (a *App) shutdown(context.Context) {
@@ -230,6 +355,18 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result.IncludeHolidays = loaded.IncludeHolidays
 	result.MonthFolders = loaded.MonthFolders
 	result.Continue = loaded.Continue
+	if loaded.WindowWidth >= minWindowWidth && loaded.WindowWidth <= maxWindowWidth {
+		result.WindowWidth = loaded.WindowWidth
+	}
+	if loaded.WindowHeight >= minWindowHeight && loaded.WindowHeight <= maxWindowHeight {
+		result.WindowHeight = loaded.WindowHeight
+	}
+	if loaded.WindowHasPos {
+		result.WindowX = loaded.WindowX
+		result.WindowY = loaded.WindowY
+		result.WindowHasPos = true
+	}
+	result.WindowMaximized = loaded.WindowMaximized
 	return result
 }
 
@@ -266,6 +403,16 @@ func (a *App) SaveSettings(settings appSettings) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	// Preserve saved window geometry when form saves omit window fields.
+	if settings.WindowWidth == 0 && settings.WindowHeight == 0 && !settings.WindowHasPos && !settings.WindowMaximized {
+		existing := a.LoadSettings()
+		settings.WindowWidth = existing.WindowWidth
+		settings.WindowHeight = existing.WindowHeight
+		settings.WindowX = existing.WindowX
+		settings.WindowY = existing.WindowY
+		settings.WindowHasPos = existing.WindowHasPos
+		settings.WindowMaximized = existing.WindowMaximized
 	}
 	clean := sanitizeSettings(settings, a.defaultSettings())
 	data, err := json.MarshalIndent(clean, "", "  ")
@@ -352,8 +499,16 @@ func (a *App) Start(request scrapeRequest) (int, error) {
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.runID++
-	run := &activeRun{id: a.runID, cancel: cancel, done: make(chan struct{})}
+	run := &activeRun{
+		id:       a.runID,
+		serial:   strings.TrimSpace(request.Serial),
+		adbPath:  strings.TrimSpace(request.ADBPath),
+		maxItems: request.MaxItems,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+	}
 	a.active = run
+	a.setTaskbar(taskbarIndeterminate, 0, 0)
 	go a.run(ctx, plan, run)
 	return run.id, nil
 }
@@ -406,6 +561,18 @@ func (a *App) emit(event scraper.Event) {
 func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 	report := func(event scraper.Event) {
 		event.RunID = run.id
+		if event.Kind == "saved" {
+			a.mu.Lock()
+			run.saved++
+			completed, total := uint64(run.saved), uint64(run.maxItems)
+			a.mu.Unlock()
+			if total > 0 {
+				if completed > total {
+					completed = total
+				}
+				a.setTaskbar(taskbarNormal, completed, total)
+			}
+		}
 		a.emit(event)
 	}
 	err := scraper.Execute(ctx, plan, scraper.Interaction{
@@ -419,8 +586,13 @@ func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 	switch {
 	case ctx.Err() != nil:
 		event.Kind, event.Message = "stopped", "Stopped by you"
+		a.setTaskbar(taskbarNone, 0, 0)
 	case err != nil:
 		event.Kind, event.Message = "error", err.Error()
+		a.setTaskbar(taskbarError, 1, 1)
+		a.flashAttention()
+	default:
+		a.setTaskbar(taskbarNone, 0, 0)
 	}
 	a.finishRun(run, event)
 }
@@ -468,9 +640,13 @@ func (a *App) MoveIntoMonthFolders(folder string) (scraper.Organized, error) {
 // askMissingPhoto shows a question in the window and waits for
 // AnswerMissingPhoto, or for the run to be stopped.
 func (a *App) askMissingPhoto(ctx context.Context, runID int, photo scraper.MissingPhoto, report func(scraper.Event)) (scraper.MissingPhotoAnswer, error) {
+	var serial, adbPath string
 	question := &pendingQuestion{runID: runID, answer: make(chan scraper.MissingPhotoAnswer, 1)}
 	a.mu.Lock()
 	a.question = question
+	if a.active != nil && a.active.id == runID {
+		serial, adbPath = a.active.serial, a.active.adbPath
+	}
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
@@ -479,6 +655,16 @@ func (a *App) askMissingPhoto(ctx context.Context, runID int, photo scraper.Miss
 		}
 		a.mu.Unlock()
 	}()
+	if photo.Screenshot == "" && serial != "" && a.captureScreen != nil {
+		capCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		data, err := a.captureScreen(capCtx, serial, adbPath)
+		cancel()
+		if err == nil && len(data) > 0 {
+			photo.Screenshot = "data:image/png;base64," + base64.StdEncoding.EncodeToString(data)
+		}
+	}
+	a.setTaskbar(taskbarPaused, 1, 1)
+	a.flashAttention()
 	report(scraper.Event{
 		Kind:    "question",
 		Message: fmt.Sprintf("The %s photo for %s (%s) did not download. Is it missing in the app?", photo.Side, photo.Date, photo.Time),
@@ -489,7 +675,196 @@ func (a *App) askMissingPhoto(ctx context.Context, runID int, photo scraper.Miss
 	case <-ctx.Done():
 		return "", ctx.Err()
 	case answer := <-question.answer:
+		a.mu.Lock()
+		var completed, total uint64
+		if a.active != nil && a.active.id == runID {
+			completed, total = uint64(a.active.saved), uint64(a.active.maxItems)
+		}
+		a.mu.Unlock()
+		if total > 0 && completed > 0 {
+			if completed > total {
+				completed = total
+			}
+			a.setTaskbar(taskbarNormal, completed, total)
+		} else {
+			a.setTaskbar(taskbarIndeterminate, 0, 0)
+		}
 		return answer, nil
+	}
+}
+
+// RunDoctor checks tools, the device, and the app screen without starting a scrape.
+func (a *App) RunDoctor(mode, serial, adbPath, profile string) doctorReport {
+	baseCtx := a.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, 15*time.Second)
+	defer cancel()
+	report := doctorReport{Items: []doctorItem{}}
+	err := scraper.Doctor(ctx, scraper.DoctorOptions{
+		Mode:    scraper.Mode(strings.TrimSpace(mode)),
+		Serial:  strings.TrimSpace(serial),
+		ADBPath: strings.TrimSpace(adbPath),
+		Profile: strings.TrimSpace(profile),
+	}, func(event scraper.Event) {
+		if item, ok := parseDoctorLine(event.Kind, event.Message); ok {
+			report.Items = append(report.Items, item)
+		}
+	})
+	if err != nil {
+		report.OK = false
+		report.Error = err.Error()
+		return report
+	}
+	report.OK = true
+	return report
+}
+
+func parseDoctorLine(kind, message string) (doctorItem, bool) {
+	status := "ok"
+	rest := message
+	switch {
+	case strings.HasPrefix(message, "OK"):
+		status = "ok"
+		rest = strings.TrimSpace(strings.TrimPrefix(message, "OK"))
+	case strings.HasPrefix(message, "FAIL"):
+		status = "fail"
+		rest = strings.TrimSpace(strings.TrimPrefix(message, "FAIL"))
+	case strings.HasPrefix(message, "WARN"):
+		status = "warn"
+		rest = strings.TrimSpace(strings.TrimPrefix(message, "WARN"))
+	case kind == "warning":
+		status = "warn"
+	default:
+		return doctorItem{}, false
+	}
+	label, detail, found := strings.Cut(rest, ":")
+	if !found {
+		return doctorItem{Status: status, Label: "Check", Detail: strings.TrimSpace(rest)}, true
+	}
+	return doctorItem{Status: status, Label: strings.TrimSpace(label), Detail: strings.TrimSpace(detail)}, true
+}
+
+// CaptureScreen captures a fresh PNG screenshot from the device as a data URL.
+func (a *App) CaptureScreen(serial, adbPath string) (string, error) {
+	capture := a.captureScreen
+	if capture == nil {
+		capture = scraper.CaptureScreen
+	}
+	baseCtx := a.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, 5*time.Second)
+	defer cancel()
+	data, err := capture(ctx, serial, adbPath)
+	if err != nil {
+		return "", err
+	}
+	if len(data) == 0 {
+		return "", errors.New("device returned an empty screenshot")
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+// ReadPhotoPreview reads a saved photo inside folder and returns it as a data URL.
+func (a *App) ReadPhotoPreview(folder, relPath string) (string, error) {
+	full, err := resolveInFolder(folder, relPath)
+	if err != nil {
+		return "", err
+	}
+	mimeType, ok := previewMimeType(filepath.Ext(full))
+	if !ok {
+		return "", fmt.Errorf("unsupported preview file type: %s", filepath.Base(full))
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("preview target is not a regular file")
+	}
+	if info.Size() > maxPreviewBytes {
+		return "", errors.New("photo is too large to preview")
+	}
+	data, err := os.ReadFile(full)
+	if err != nil {
+		return "", err
+	}
+	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+// DeleteNoPhotoNote deletes a .no-photo.txt marker inside folder so a later run retries that photo.
+func (a *App) DeleteNoPhotoNote(folder, relPath string) error {
+	if a.hasActiveRun() {
+		return errors.New("wait until the run ends before deleting a no-photo note")
+	}
+	full, err := resolveInFolder(folder, relPath)
+	if err != nil {
+		return err
+	}
+	if !strings.HasSuffix(strings.ToLower(full), ".no-photo.txt") {
+		return errors.New("only .no-photo.txt notes can be deleted here")
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("target is not a regular file")
+	}
+	return os.Remove(full)
+}
+
+// RevealInExplorer opens the folder and selects the given saved file in Explorer.
+func (a *App) RevealInExplorer(folder, relPath string) error {
+	full, err := resolveInFolder(folder, relPath)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(full); err != nil {
+		return err
+	}
+	return revealPathInOS(full)
+}
+
+// ClearTaskbarAlert clears a completed error highlight on the Windows taskbar when idle.
+func (a *App) ClearTaskbarAlert() {
+	if !a.hasActiveRun() {
+		a.setTaskbar(taskbarNone, 0, 0)
+	}
+}
+
+func resolveInFolder(folder, relPath string) (string, error) {
+	base := strings.TrimSpace(folder)
+	rel := strings.TrimSpace(relPath)
+	if base == "" || rel == "" {
+		return "", errors.New("folder and file path are required")
+	}
+	rel = filepath.FromSlash(rel)
+	if filepath.IsAbs(rel) {
+		return "", errors.New("file path must stay inside the save folder")
+	}
+	cleanBase := filepath.Clean(base)
+	full := filepath.Clean(filepath.Join(cleanBase, rel))
+	checked, err := filepath.Rel(cleanBase, full)
+	if err != nil || checked == "." || checked == ".." || strings.HasPrefix(checked, ".."+string(filepath.Separator)) {
+		return "", errors.New("file path escapes the save folder")
+	}
+	return full, nil
+}
+
+func previewMimeType(ext string) (string, bool) {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg", true
+	case ".png":
+		return "image/png", true
+	case ".gif":
+		return "image/gif", true
+	default:
+		return "", false
 	}
 }
 

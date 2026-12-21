@@ -65,7 +65,10 @@ func TestTakeStockActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ActivityDay{{Date: "2026-11-30", Photos: 1}, {Date: "2026-12-01", Photos: 2}}
+	want := []ActivityDay{
+		{Date: "2026-11-30", Photos: 1, Files: []string{"2026-11-30_110000_000.jpg"}},
+		{Date: "2026-12-01", Photos: 2, Files: []string{"2026-12-01_110000_000.jpg", "2026-12-01_110001_001.png"}},
+	}
 	if !reflect.DeepEqual(stock.Activity, want) || stock.Other != 2 || len(stock.Attendance) != 0 {
 		t.Fatalf("stock = %+v", stock)
 	}
