@@ -160,8 +160,18 @@ type activeRun struct {
 	// taskbar. daysTotal is 0 while the amount of work is not known.
 	daysDone  int
 	daysTotal int
-	cancel    context.CancelFunc
-	done      chan struct{}
+	// What the run did, kept for its history record. Only the run's own
+	// goroutine touches these.
+	mode           string
+	output         string
+	started        time.Time
+	saved          int
+	retries        int
+	warnings       int
+	logFile        string
+	diagnosticsDir string
+	cancel         context.CancelFunc
+	done           chan struct{}
 }
 
 // pendingQuestion is a missing-photo question the run is waiting on.
@@ -181,6 +191,8 @@ type App struct {
 	runOutput     string
 	thumbs        *thumbCache
 	shuttingDown  bool
+	retiming      bool
+	historyMu     sync.Mutex
 	emitEvent     func(scraper.Event)
 	emitDrop      func(string)
 	captureScreen func(context.Context, string, string) ([]byte, error)
@@ -639,6 +651,9 @@ func (a *App) Start(request scrapeRequest) (int, error) {
 	if a.active != nil {
 		return 0, errors.New("a scrape is already running")
 	}
+	if a.retiming {
+		return 0, errors.New("photo dates are being repaired; start again when that finishes")
+	}
 	if a.ctx == nil {
 		return 0, errors.New("the app has not started")
 	}
@@ -648,6 +663,9 @@ func (a *App) Start(request scrapeRequest) (int, error) {
 		id:      a.runID,
 		serial:  strings.TrimSpace(request.Serial),
 		adbPath: strings.TrimSpace(request.ADBPath),
+		mode:    strings.TrimSpace(request.Mode),
+		output:  strings.TrimSpace(request.Output),
+		started: time.Now(),
 		cancel:  cancel,
 		done:    make(chan struct{}),
 	}
@@ -706,6 +724,7 @@ func (a *App) emit(event scraper.Event) {
 func (a *App) run(ctx context.Context, plan scraper.Plan, run *activeRun) {
 	report := func(event scraper.Event) {
 		event.RunID = run.id
+		run.noteEvent(event)
 		a.trackProgress(run, event)
 		a.emit(event)
 	}
@@ -1147,6 +1166,10 @@ func (a *App) AnswerMissingPhoto(runID int, answer string) error {
 func (a *App) finishRun(run *activeRun, event scraper.Event) {
 	defer close(run.done)
 	run.cancel()
+	run.noteEvent(event)
+	if err := a.recordRun(run.record(event, time.Now())); err != nil {
+		a.emit(scraper.Event{RunID: run.id, Kind: "warning", Message: "Could not save the run history: " + err.Error()})
+	}
 	a.mu.Lock()
 	if a.active == run {
 		a.active = nil
