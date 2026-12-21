@@ -20,8 +20,8 @@ The CLI is independently supported: building, testing and running it does not re
 From this directory, build either interface or both:
 
 ```powershell
-just build-cli
-just build-app
+just cli
+just app
 just build
 ```
 
@@ -62,7 +62,7 @@ The intended device must have state `device`; resolve `offline` or `unauthorized
 From this directory, build the Windows executable:
 
 ```powershell
-just build-app
+just app
 .\build\bin\small-wonder-scraper.exe
 ```
 
@@ -85,7 +85,7 @@ The app still needs ADB and ExifTool at runtime. Keep the correct app screen ope
 From this directory:
 
 ```powershell
-just build-cli
+just cli
 .\build\bin\small-app-scraper.exe help
 .\build\bin\small-app-scraper.exe doctor --serial emulator-5554
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices

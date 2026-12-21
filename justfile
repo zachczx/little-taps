@@ -23,17 +23,17 @@ dev:
 
 # Build the CLI into build/bin.
 [group('build')]
-build-cli:
+cli:
     go build -o {{ cli_out }} ./cmd/small-app-scraper
 
 # Build the desktop app into build/bin.
 [group('build')]
-build-app:
+app:
     wails build
 
 # Build the CLI and the desktop app.
 [group('build')]
-build: build-cli build-app
+build: cli app
 
 # Regenerate the frontend's Wails bindings.
 [group('build')]
@@ -75,13 +75,13 @@ fmt-check:
 
 # Everything CI checks for the CLI: formatting, vet, tests and a build.
 [group('check')]
-check: fmt-check build-cli
+check: fmt-check cli
     go vet ./...
     go test ./...
 
 # Everything CI checks, including the desktop app.
 [group('check')]
-check-all: check lint test-desktop build-app
+check-all: check lint test-desktop app
     go vet -tags desktop ./...
 
 # Install frontend dependencies.
