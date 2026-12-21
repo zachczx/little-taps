@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cli:
+    # Go only: proves the CLI builds without Node, pnpm or Wails.
+    runs-on: windows-latest
+    steps:
+      - name: Keep LF line endings for format checks
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check Go formatting
+        shell: pwsh
+        run: |
+          $unformatted = gofmt -l .
+          if ($unformatted) {
+            Write-Output "Run gofmt on:"
+            $unformatted
+            exit 1
+          }
+      - name: Build and check CLI
+        shell: pwsh
+        run: .\build.ps1 -Target cli -Check
+
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - name: Keep LF line endings for format checks
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Install Wails CLI (version from go.mod)
+        shell: pwsh
+        run: |
+          $version = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2
+          go install "github.com/wailsapp/wails/v2/cmd/wails@$version"
+      - name: Build and check CLI and desktop app
+        shell: pwsh
+        run: .\build.ps1 -Target all -Check
+      - name: Check frontend formatting
+        shell: pwsh
+        run: pnpm --dir frontend exec prettier --check src index.html vite.config.js
