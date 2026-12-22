@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"small-app-scraper/internal/proc"
+	"little-taps/internal/proc"
 )
 
 // The app's own copy of a photo keeps the camera's EXIF orientation tag

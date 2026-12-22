@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"small-app-scraper/internal/cli"
-	"small-app-scraper/internal/scraper"
+	"little-taps/internal/cli"
+	"little-taps/internal/scraper"
 )
 
 func TestParseDevices(t *testing.T) {

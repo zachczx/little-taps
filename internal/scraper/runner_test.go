@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"small-app-scraper/internal/alert"
+	"little-taps/internal/alert"
 )
 
 // Subprocess ADB and jpegtran stand-ins for tests. No real device is accessed.

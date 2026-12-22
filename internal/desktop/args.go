@@ -10,5 +10,5 @@ func ValidateArgs(args []string) error {
 	if len(args) == 0 || (len(args) == 1 && args[0] == "gui") {
 		return nil
 	}
-	return errors.New("open small-wonder-scraper.exe without arguments for the desktop app; use small-app-scraper.exe for command-line commands")
+	return errors.New("open little-taps.exe without arguments for the desktop app; use little-taps-cli.exe for command-line commands")
 }

@@ -1,4 +1,4 @@
-module small-app-scraper
+module little-taps
 
 go 1.26.0
 

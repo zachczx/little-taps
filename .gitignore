@@ -6,8 +6,8 @@
 /frontend/dist/
 /frontend/wailsjs/
 /frontend/package.json.md5
-/small-app-scraper.exe
-/small-app-scraper
+/little-taps-cli.exe
+/little-taps-cli
 *.test.exe
 *.part-*
 *.apk

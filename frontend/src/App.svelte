@@ -1508,7 +1508,7 @@
 />
 
 <svelte:head>
-  <title>Small Wonder Scraper</title>
+  <title>Little Taps</title>
 </svelte:head>
 
 <!-- Past runs, newest first, each with its log. -->
@@ -1547,7 +1547,7 @@
 <!-- The page behind a dialog or the viewer is inert, so Tab stays inside. -->
 <div class="app-shell" inert={overlayOpen}>
   <header class="topbar">
-    <h1 class="visually-hidden">Small Wonder Scraper</h1>
+    <h1 class="visually-hidden">Little Taps</h1>
     <div class="topbar-left">
       <button
         class={['rail-toggle', { active: !setupCollapsed }]}

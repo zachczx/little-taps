@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"small-app-scraper/internal/scraper"
+	"little-taps/internal/scraper"
 )
 
 func TestScrapeArgsRoundTrip(t *testing.T) {
 	attendance := scraper.DefaultOptions(scraper.AttendanceMode)
 	attendance.Serial = "emulator-5556"
-	attendance.Output = `C:\Users\me\Pictures\Small Wonder Scraper\Attendance\2026`
+	attendance.Output = `C:\Users\me\Pictures\Little Taps\Attendance\2026`
 	attendance.Until = "2026-01-05"
 	attendance.SkipWeekends = false
 	attendance.Continue = true
@@ -48,14 +48,14 @@ func TestScrapeArgsRoundTrip(t *testing.T) {
 }
 
 func TestPowerShellCommandQuotesWordsThatNeedIt(t *testing.T) {
-	got := PowerShellCommand(`C:\Program Files\Scraper\small-app-scraper.exe`, []string{
+	got := PowerShellCommand(`C:\Program Files\Scraper\little-taps-cli.exe`, []string{
 		"attendance", `--output=C:\Users\me\Pictures\Kid's photos`, "--until=2026-01-05",
 	})
-	want := `& 'C:\Program Files\Scraper\small-app-scraper.exe' attendance '--output=C:\Users\me\Pictures\Kid''s photos' --until=2026-01-05`
+	want := `& 'C:\Program Files\Scraper\little-taps-cli.exe' attendance '--output=C:\Users\me\Pictures\Kid''s photos' --until=2026-01-05`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-	if got := PowerShellCommand("small-app-scraper.exe", []string{"activity", "2026-12-18"}); strings.Contains(got, "'") {
+	if got := PowerShellCommand("little-taps-cli.exe", []string{"activity", "2026-12-18"}); strings.Contains(got, "'") {
 		t.Fatalf("plain words need no quotes: %s", got)
 	}
 }

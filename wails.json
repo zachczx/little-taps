@@ -1,13 +1,13 @@
 {
   "$schema": "https://wails.io/schemas/config.v2.json",
-  "name": "small-wonder-scraper",
-  "outputfilename": "small-wonder-scraper",
+  "name": "little-taps",
+  "outputfilename": "little-taps",
   "build:tags": "desktop",
   "frontend:install": "pnpm install --frozen-lockfile",
   "frontend:build": "pnpm build",
   "frontend:dev:watcher": "pnpm dev",
   "frontend:dev:serverUrl": "auto",
   "author": {
-    "name": "Small Wonder Scraper"
+    "name": "Little Taps"
   }
 }

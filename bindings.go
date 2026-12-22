@@ -9,7 +9,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 
-	"small-app-scraper/internal/desktop"
+	"little-taps/internal/desktop"
 )
 
 // Wails runs this build to generate frontend bindings for desktop.App,

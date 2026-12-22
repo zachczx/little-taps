@@ -1,7 +1,7 @@
 //go:build desktop && !bindings
 
-// Small Wonder Scraper desktop app. Wails builds this package from the
-// repository root with the desktop tag; the CLI lives in cmd/small-app-scraper.
+// Little Taps desktop app. Wails builds this package from the
+// repository root with the desktop tag; the CLI lives in cmd/little-taps-cli.
 package main
 
 import (
@@ -9,8 +9,8 @@ import (
 	"io/fs"
 	"os"
 
-	"small-app-scraper/internal/alert"
-	"small-app-scraper/internal/desktop"
+	"little-taps/internal/alert"
+	"little-taps/internal/desktop"
 )
 
 //go:embed all:frontend/dist

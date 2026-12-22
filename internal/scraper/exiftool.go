@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"small-app-scraper/internal/proc"
+	"little-taps/internal/proc"
 )
 
 // ExifTool is optional: the scraper writes JPEG dates itself and uses

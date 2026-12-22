@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"small-app-scraper/internal/alert"
+	"little-taps/internal/alert"
 )
 
 // Mode names a scrape: activity photos or attendance photos.

@@ -11,7 +11,7 @@ import (
 )
 
 // AppDataDirEnv overrides the per-user data directory, mainly for tests.
-const AppDataDirEnv = "SMALL_APP_SCRAPER_DATA_DIR"
+const AppDataDirEnv = "LITTLE_TAPS_DATA_DIR"
 
 // AppDataDir returns the per-user directory for settings, logs and diagnostics.
 func AppDataDir() (string, error) {
@@ -22,7 +22,7 @@ func AppDataDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "Small Wonder Scraper"), nil
+	return filepath.Join(base, "Little Taps"), nil
 }
 
 type runRecorder struct {
@@ -52,7 +52,7 @@ func newRunRecorder(mode Mode) (*runRecorder, error) {
 	}
 	recorder.file = file
 	recorder.logPath = file.Name()
-	recorder.appendLine(fmt.Sprintf("%s [info] Small Wonder Scraper %s run started", time.Now().Format(logTimeFormat), mode))
+	recorder.appendLine(fmt.Sprintf("%s [info] Little Taps %s run started", time.Now().Format(logTimeFormat), mode))
 	return recorder, nil
 }
 

@@ -40,7 +40,7 @@ func Run(assets fs.FS) error {
 		theme = windows.Dark
 	}
 	return wails.Run(&options.App{
-		Title:            "Small Wonder Scraper",
+		Title:            "Little Taps",
 		Width:            width,
 		Height:           height,
 		MinWidth:         minWindowWidth,
@@ -81,7 +81,7 @@ func Run(assets fs.FS) error {
 		OnBeforeClose: app.beforeClose,
 		OnShutdown:    app.shutdown,
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: "small-wonder-scraper-desktop-v1",
+			UniqueId: "little-taps-desktop-v1",
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
 				if app.ctx != nil {
 					wailsruntime.WindowUnminimise(app.ctx)

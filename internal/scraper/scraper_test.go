@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"small-app-scraper/internal/alert"
+	"little-taps/internal/alert"
 )
 
 func TestParseGrid(t *testing.T) {

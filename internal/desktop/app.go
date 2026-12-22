@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"small-app-scraper/internal/alert"
-	"small-app-scraper/internal/cli"
-	"small-app-scraper/internal/proc"
-	"small-app-scraper/internal/scraper"
+	"little-taps/internal/alert"
+	"little-taps/internal/cli"
+	"little-taps/internal/proc"
+	"little-taps/internal/scraper"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -370,7 +370,7 @@ func (a *App) GetDefaults() uiDefaults {
 	if err != nil {
 		home = "."
 	}
-	base := filepath.Join(home, "Pictures", "Small Wonder Scraper")
+	base := filepath.Join(home, "Pictures", "Little Taps")
 	return uiDefaults{
 		ActivityOutput:   filepath.Join(base, "Activity"),
 		AttendanceOutput: filepath.Join(base, "Attendance"),
@@ -701,7 +701,7 @@ func (a *App) TestAlert(mode string) error {
 		return err
 	}
 	notify.SetReport(func(message string) { a.emit(scraper.Event{Kind: "alert", Message: message}) })
-	notify.Alert("This is a test alert from Small Wonder Scraper.")
+	notify.Alert("This is a test alert from Little Taps.")
 	return nil
 }
 
@@ -1035,7 +1035,7 @@ func (a *App) CLICommand(request scrapeRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	program := "small-app-scraper.exe"
+	program := "little-taps-cli.exe"
 	if exe, err := os.Executable(); err == nil {
 		// The CLI is built beside the desktop app, in build/bin.
 		if sibling := filepath.Join(filepath.Dir(exe), program); fileExists(sibling) {

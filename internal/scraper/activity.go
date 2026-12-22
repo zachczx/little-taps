@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"small-app-scraper/internal/alert"
+	"little-taps/internal/alert"
 )
 
 var activityCoordinates = struct {

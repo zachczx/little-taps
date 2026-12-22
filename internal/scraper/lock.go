@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const outputLockName = ".small-app-scraper.lock"
+const outputLockName = ".little-taps.lock"
 
 var errAlreadyLocked = errors.New("already locked")
 

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"small-app-scraper/internal/scraper"
+	"little-taps/internal/scraper"
 )
 
 // ScrapeArgs is the command line that runs options from the CLI: the mode,
