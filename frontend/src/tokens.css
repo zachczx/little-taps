@@ -49,6 +49,8 @@
   --color-error-surface: #ffdad6; /* error container */
   --color-error-ink: #93000a; /* on error container */
   --color-focus: var(--color-secondary);
+  /* How strongly the stocktake shows its photos until a day is pointed at. */
+  --photo-mute: 0.6;
   --color-scrim: #00000052;
   --color-toast: #2f3130; /* inverse surface */
   --color-toast-ink: #f0f1ef;
@@ -118,6 +120,7 @@
   --color-warn-muted: #ffdea5;
   --color-error-surface: #93000a;
   --color-error-ink: #ffdad6;
+  --photo-mute: 0.5;
   --color-scrim: #0000008c;
   --color-toast: #e1e3e1;
   --color-toast-ink: #2f3130;

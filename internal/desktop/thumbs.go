@@ -5,6 +5,7 @@ package desktop
 import (
 	"bytes"
 	"container/list"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -29,7 +30,9 @@ const (
 	photoPath         = "/photo"
 	defaultThumbWidth = 320
 	maxThumbWidth     = 960
-	thumbCacheEntries = 400
+	// The stocktake shows a month or two of small thumbnails at once, at a few
+	// kilobytes each, beside the larger ones of the day details.
+	thumbCacheEntries = 1200
 	thumbQuality      = 82
 	// Decoding a 12-megapixel JPEG takes a moment and a lot of memory, so
 	// only a few run at once.
@@ -89,8 +92,10 @@ func (c *thumbCache) put(key thumbKey, data []byte) {
 	}
 }
 
-// thumbnail returns a JPEG of the photo at full, at most width pixels wide.
-func (c *thumbCache) thumbnail(full string, width int) ([]byte, error) {
+// thumbnail returns a JPEG of the photo at full, at most width pixels wide. It
+// gives up its place in the queue when ctx ends, so photos scrolled past do not
+// hold up the ones on screen.
+func (c *thumbCache) thumbnail(ctx context.Context, full string, width int) ([]byte, error) {
 	info, err := os.Stat(full)
 	if err != nil {
 		return nil, err
@@ -105,8 +110,16 @@ func (c *thumbCache) thumbnail(full string, width int) ([]byte, error) {
 	if data, ok := c.get(key); ok {
 		return data, nil
 	}
-	c.decode <- struct{}{}
-	defer func() { <-c.decode }()
+	select {
+	case c.decode <- struct{}{}:
+		defer func() { <-c.decode }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	// The same photo may have been decoded for another request in the meantime.
+	if data, ok := c.get(key); ok {
+		return data, nil
+	}
 	file, err := os.Open(full)
 	if err != nil {
 		return nil, err
@@ -136,6 +149,9 @@ func shrink(img image.Image, width int) image.Image {
 	dw := width
 	dh := max(1, sh*dw/sw)
 	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
+	// Camera JPEGs decode to YCbCr. Averaging its planes and converting once per
+	// output pixel is several times quicker than converting every sample.
+	ycc, _ := img.(*image.YCbCr)
 	for y := 0; y < dh; y++ {
 		y0 := bounds.Min.Y + y*sh/dh
 		y1 := max(y0+1, bounds.Min.Y+(y+1)*sh/dh)
@@ -145,6 +161,18 @@ func shrink(img image.Image, width int) image.Image {
 			// Sample at most a 4x4 grid of the block: enough for a
 			// thumbnail, and far quicker than every pixel of a large photo.
 			stepX, stepY := max(1, (x1-x0)/4), max(1, (y1-y0)/4)
+			if ycc != nil {
+				var luma, cb, cr, n int
+				for sy := y0; sy < y1; sy += stepY {
+					for sx := x0; sx < x1; sx += stepX {
+						c := ycc.COffset(sx, sy)
+						luma, cb, cr, n = luma+int(ycc.Y[ycc.YOffset(sx, sy)]), cb+int(ycc.Cb[c]), cr+int(ycc.Cr[c]), n+1
+					}
+				}
+				r, g, b := color.YCbCrToRGB(uint8(luma/n), uint8(cb/n), uint8(cr/n))
+				dst.SetRGBA(x, y, color.RGBA{R: r, G: g, B: b, A: 255})
+				continue
+			}
 			var r, g, b, n uint64
 			for sy := y0; sy < y1; sy += stepY {
 				for sx := x0; sx < x1; sx += stepX {
@@ -204,7 +232,7 @@ func (a *App) photoHandler() http.Handler {
 				width = min(parsed, maxThumbWidth)
 			}
 		}
-		data, err := a.thumbnails().thumbnail(full, width)
+		data, err := a.thumbnails().thumbnail(r.Context(), full, width)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return

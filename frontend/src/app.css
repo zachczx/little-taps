@@ -1062,36 +1062,41 @@ input.slider:disabled {
 }
 .last-photo {
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
   min-width: 0;
 }
 .last-photo > div {
   display: flex;
-  flex-direction: column;
-  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
 }
 .last-photo .path-text {
-  font-size: var(--text-body);
+  min-width: 0;
+  color: var(--color-subtle);
+  font-size: var(--text-caption);
+  line-height: 16px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Large enough to recognise, and shorter in a low window so the log keeps room. */
 .last-photo-thumb {
-  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64px;
-  height: 64px;
+  width: 100%;
+  height: clamp(96px, 22vh, 200px);
   padding: 0;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-control);
+  border: 0;
+  border-radius: var(--radius-card);
   background: var(--color-inset);
   overflow: hidden;
   cursor: zoom-in;
+}
+.last-photo-thumb:disabled {
+  cursor: default;
 }
 .last-photo-thumb img {
   display: block;
@@ -1566,6 +1571,41 @@ input.slider:disabled {
 .sides.gap .side {
   background: var(--color-warn-surface);
 }
+/* The photos stay toned down, so a month reads as a calendar and a gap is the
+   strongest thing in it. The day under the pointer shows its own in full. */
+.side {
+  overflow: hidden;
+}
+.side img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.side img,
+.strip img {
+  opacity: var(--photo-mute);
+  filter: saturate(0.6);
+}
+.day-button:is(:hover, :focus-visible, [aria-pressed='true']) .side img,
+.activity-row-button:is(:hover, :focus-visible, [aria-pressed='true']) .strip img {
+  opacity: 1;
+  filter: none;
+}
+/* The number and the tick keep a ground of their own over a photo. */
+.sides:has(img:not([hidden])) ~ .day-number,
+.sides:has(img:not([hidden])) ~ .day-mark.tick {
+  width: fit-content;
+  margin-left: -5px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-paper);
+}
+.sides:has(img:not([hidden])) ~ .day-mark.tick {
+  right: 5px;
+  margin: 0;
+  padding: 2px;
+}
 /* A word about one half sits under both, so the split does not cross it. */
 .sides.worded {
   bottom: 24px;
@@ -1573,7 +1613,6 @@ input.slider:disabled {
 .calendar :is(td.current, td.selected) .sides.worded {
   bottom: 26px;
 }
-.sides.saved,
 .sides.gap {
   gap: 0;
 }
@@ -1641,7 +1680,8 @@ input.slider:disabled {
 /* A narrow cell has no room for a word, but keeps its tick, so a saved day still
    differs from the others by more than its fill. */
 @container (max-width: 44px) {
-  .day-mark:not(.tick) {
+  .day-mark:not(.tick),
+  .side img {
     display: none;
   }
   .sides.worded,
@@ -1901,7 +1941,7 @@ input.slider:disabled {
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  padding: var(--space-2) var(--space-1);
+  padding: 4px var(--space-1);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -1924,15 +1964,20 @@ input.slider:disabled {
 .activity-days time {
   font-size: var(--text-body);
 }
-.activity-days .bar {
-  height: 8px;
-  border-radius: var(--radius-full);
+/* As many whole photos as the row has room for: the rest wrap out of sight. */
+.activity-days .strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  height: 28px;
   overflow: hidden;
 }
-.activity-days .bar span {
-  display: block;
-  height: 100%;
-  background: var(--color-tonal);
+.strip img {
+  width: 36px;
+  height: 28px;
+  border-radius: 4px;
+  background: var(--color-inset);
+  object-fit: cover;
 }
 .activity-days strong {
   text-align: right;
@@ -2219,8 +2264,7 @@ input.slider:disabled {
   .state-dot,
   .tiny-dot,
   .switch-track,
-  .switch-track::after,
-  .activity-days .bar span {
+  .switch-track::after {
     forced-color-adjust: none;
   }
   .progress-track {
