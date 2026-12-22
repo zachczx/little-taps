@@ -346,7 +346,7 @@
           <kbd>Ctrl</kbd>+<kbd>.</kbd> stop · <kbd>Ctrl</kbd>+<kbd>1</kbd>/<kbd>2</kbd> mode ·
           <kbd>F5</kbd> devices
         </span>
-        <button class="button primary" type="button" onclick={onClose}>Done</button>
+        <button class="button secondary" type="button" onclick={onClose}>Done</button>
       </div>
     </div>
   </dialog>

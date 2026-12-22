@@ -22,6 +22,8 @@
   --color-action: #176b53; /* primary */
   --color-action-hover: #2a7761;
   --color-action-ink: #ffffff; /* on primary */
+  --color-secondary: #4c635a; /* secondary: a control that is on */
+  --color-secondary-ink: #ffffff;
   --color-tonal: #cee9dc; /* secondary container */
   --color-tonal-hover: #c2ddd0;
   --color-tonal-ink: #344c42; /* on secondary container */
@@ -46,15 +48,13 @@
   --color-error-ink: #93000a; /* on error container */
   --color-success-surface: #cee9dc;
   --color-success-ink: #344c42;
-  --color-focus: #4c635a; /* secondary */
+  --color-focus: var(--color-secondary);
   --color-scrim: #00000052;
   --color-toast: #2c322f; /* inverse surface */
   --color-toast-ink: #ecf2ed;
   --shadow-panel: 0 14px 34px -20px #00000045;
   --shadow-overlay: 0 24px 56px -18px #00000059;
   --shadow-float: 0 12px 28px -10px #00000047;
-  /* A soft ring around the selected date. */
-  --color-selected-ring: #176b5333;
   /* Five sizes: key figures, pane titles, card titles, body and labels, and
      captions. */
   --text-figure: 36px;
@@ -98,6 +98,8 @@
   --color-action: #89d6b9;
   --color-action-hover: #7ec9ae;
   --color-action-ink: #00382a;
+  --color-secondary: #b2ccc0;
+  --color-secondary-ink: #1e352c;
   --color-tonal: #344c42;
   --color-tonal-hover: #40594e;
   --color-tonal-ink: #cee9dc;
@@ -118,12 +120,10 @@
   --color-error-ink: #ffdad6;
   --color-success-surface: #344c42;
   --color-success-ink: #cee9dc;
-  --color-focus: #b2ccc0;
   --color-scrim: #0000008c;
   --color-toast: #dee4df;
   --color-toast-ink: #2c322f;
   --shadow-panel: 0 14px 34px -20px #000000aa;
   --shadow-overlay: 0 26px 60px -18px #000000cc;
   --shadow-float: 0 14px 32px -10px #000000b8;
-  --color-selected-ring: #89d6b944;
 }
