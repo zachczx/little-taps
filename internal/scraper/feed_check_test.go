@@ -128,6 +128,26 @@ func TestFeedCheckReportsDifferences(t *testing.T) {
 	}
 }
 
+func TestFeedCheckCountsRepeatedPostsOnce(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	writePhotos(t, folder, classicNames("2026-10-19", 4)...)
+	writePhotos(t, folder, classicNames("2026-10-27", 1)...)
+	want := []string{
+		"! Missing photos on 2026-10-30: 0 of 1 saved",
+		// The post of 27 October is listed below those of September.
+		"! More photos on 2026-10-27 than the app shows: 1 saved, 0 in the app",
+		"Checked 2026-10-19: 4 of 4 saved",
+		"! Missing photos on 2026-10-16: 0 of 1 saved",
+		"! Missing photos on 2026-10-01: 0 of 2 saved",
+		"Checked 2026-10-27: 1 of 1 saved",
+		"Checked October 2026: 9 photos in the app on 5 day(s), 4 missing: 2026-10-30 (1), 2026-10-16 (1), 2026-10-01 (2).",
+	}
+	if got := checkFakeFeed(t, newFakeFeed(t, repeatingFeed()), folder, "2026-10", "", ""); !slices.Equal(got, want) {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestFeedCheckFromADate(t *testing.T) {
 	t.Parallel()
 	want := []string{

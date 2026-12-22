@@ -22,10 +22,14 @@ import (
 // A check walks the same posts but opens none: it compares how many photos
 // they have with the save folder.
 //
-// The feed lists posts newest first. Above the first post of each day the app
-// draws the date onto the screen, so the UI dump shows that band only as a
-// gap between posts; the date itself is read from a screenshot. Posts of the
-// same day follow each other without a gap.
+// The feed lists posts newest first, with two exceptions seen in the app: it
+// loads a batch of about ten posts twice in a row, so the dates jump back up
+// and the same posts follow again, and a post can be listed among older ones.
+//
+// Above the first post of each day the app draws the date onto the screen, so
+// the UI dump shows that band only as a gap between posts; the date itself is
+// read from a screenshot. Posts of the same day follow each other without a
+// gap.
 
 const (
 	feedPrefix        = "com.taidii.diibear.busybees:id/"
@@ -57,6 +61,15 @@ const (
 	feedMaxScroll = 1600
 	// feedMinTap is the least height of a first photo the run taps.
 	feedMinTap = 60
+	// feedLookPast is how many days before the chosen months a run reads on,
+	// for posts of those months listed among older ones.
+	feedLookPast = 14
+	// feedMaxRepeats is how many times in a row the feed may go back to newer
+	// posts without having listed an older day in between.
+	feedMaxRepeats = 3
+	// feedRetries is how many times a run waits and tries again when a scroll
+	// did not move the feed or a date could not be read.
+	feedRetries = 3
 )
 
 // feedPost is one post in the feed as the UI dump shows it. Bounds are cut
@@ -337,8 +350,8 @@ func feedMonths(first, last time.Time) string {
 	return oldest + " to " + newest
 }
 
-// errFeedRepeated means the feed showed a newer date below an older one: the
-// app went back to posts it had already listed instead of loading older ones.
+// errFeedRepeated means the feed kept going back to newer posts without
+// listing any older ones.
 var errFeedRepeated = errors.New("the feed repeated newer posts")
 
 type feedRun struct {
@@ -363,6 +376,15 @@ type feedRun struct {
 	// which ordinal each post got.
 	minuteUse map[string]int
 	ordinals  map[string]int
+	// done holds the posts already saved or checked, which the feed may list
+	// again.
+	done map[string]bool
+	// repeatedAt is the oldest day the feed had reached when it last went back
+	// to newer posts, and repeats counts how often it did so from there.
+	repeatedAt time.Time
+	repeats    int
+	// unread counts the dates in a row that could not be read.
+	unread int
 	// check is set for a run that counts photos instead of saving them.
 	check *feedCheck
 }
@@ -386,7 +408,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	run := &feedRun{
 		adb: adb, undated: undated, layout: layout, first: first, last: last, resumed: from != "",
 		maxPhotos: maxPhotos, attempts: attempts,
-		minuteUse: map[string]int{}, ordinals: map[string]int{},
+		minuteUse: map[string]int{}, ordinals: map[string]int{}, done: map[string]bool{},
 	}
 	if check {
 		if run.check, err = newFeedCheck(layout.root, first, last, adb.emit); err != nil {
@@ -503,6 +525,7 @@ func (r *feedRun) bandDate(ctx context.Context, post feedPost) (time.Time, error
 	if err != nil {
 		return time.Time{}, fmt.Errorf("read the date above %s: %w", post.label(), err)
 	}
+	r.unread = 0
 	return date, nil
 }
 
@@ -522,10 +545,50 @@ func (r *feedRun) scroll(ctx context.Context, screen feedScreen, distance int) e
 	return r.adb.settle(ctx, 1200*time.Millisecond)
 }
 
+// scrollAgain waits for a feed that a scroll did not move, which may still be
+// loading posts or have missed the swipe, and scrolls again. It returns the
+// screen and whether the feed moved; one that never does is at its end.
+func (r *feedRun) scrollAgain(ctx context.Context, screen feedScreen, distance int) (feedScreen, bool, error) {
+	before := screen.signature()
+	for attempt := 1; attempt <= feedRetries; attempt++ {
+		if err := r.adb.settle(ctx, time.Duration(attempt)*2*time.Second); err != nil {
+			return feedScreen{}, false, err
+		}
+		for _, scroll := range []bool{false, true} {
+			if scroll {
+				if err := r.scroll(ctx, screen, distance); err != nil {
+					return feedScreen{}, false, err
+				}
+			}
+			after, err := r.readFeed(ctx)
+			if err != nil {
+				return feedScreen{}, false, err
+			}
+			if after.signature() != before {
+				return after, true, nil
+			}
+		}
+	}
+	return screen, false, nil
+}
+
+// waitUnread waits before the screen is read again after a date on it could
+// not be read, as when the feed was still moving. It returns err once that has
+// happened too often in a row.
+func (r *feedRun) waitUnread(ctx context.Context, err error) error {
+	if r.unread++; r.unread > feedRetries || ctx.Err() != nil {
+		return err
+	}
+	r.adb.emit(Event{Kind: "retry", Message: fmt.Sprintf("Could not read a date in the feed (%d/%d); reading the screen again: %v", r.unread, feedRetries, err)})
+	return r.adb.settle(ctx, 2*time.Second)
+}
+
 // seek finds a dated post to start from. Posts above the first date band on
 // screen are of later days, so they can be passed over only when that band's
 // date is the last day to save or later, or at the top of the feed, where
-// nothing is above the first band. Otherwise the feed is scrolled back until one holds.
+// nothing is above the first band. Otherwise the feed is scrolled back until one
+// holds. For a day to resume from, the band must be of a later day: a batch the
+// feed repeats can start part-way through a day, under a band of its own.
 //
 // A feed the user left on a day of the newest month is taken as the place to
 // start, without scrolling back for newer days. The first date found decides
@@ -536,6 +599,7 @@ func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
 		return feedAnchor{}, err
 	}
 	dated := false
+seeking:
 	for attempt := 0; attempt < 60; attempt++ {
 		var start *feedAnchor
 		for _, post := range screen.posts {
@@ -544,10 +608,16 @@ func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
 			}
 			date, err := r.bandDate(ctx, post)
 			if err != nil {
-				return feedAnchor{}, err
+				if err := r.waitUnread(ctx, err); err != nil {
+					return feedAnchor{}, err
+				}
+				if screen, err = r.readFeed(ctx); err != nil {
+					return feedAnchor{}, err
+				}
+				continue seeking
 			}
 			start = &feedAnchor{key: post.key(), date: date}
-			if !date.Before(r.last) {
+			if date.After(r.last) || (!r.resumed && date.Equal(r.last)) {
 				return *start, nil
 			}
 			if !dated && !r.resumed && date.Format("2006-01") == r.last.Format("2006-01") {
@@ -565,11 +635,17 @@ func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
 			return feedAnchor{}, err
 		}
 		if after.signature() == screen.signature() {
-			// The feed did not move back, so it is at its top.
-			if start == nil {
-				return feedAnchor{}, errors.New("could not read a date at the top of the feed; check the Activities feed is open")
+			moved := false
+			if after, moved, err = r.scrollAgain(ctx, screen, -feedMaxScroll); err != nil {
+				return feedAnchor{}, err
 			}
-			return *start, nil
+			if !moved {
+				// The feed did not move back, so it is at its top.
+				if start == nil {
+					return feedAnchor{}, errors.New("could not read a date at the top of the feed; check the Activities feed is open")
+				}
+				return *start, nil
+			}
 		}
 		screen = after
 	}
@@ -582,9 +658,25 @@ func (r *feedRun) startOnScreen(date time.Time) {
 	day, month := date.Format("2006-01-02"), date.Format("January 2006")
 	r.adb.emit(Event{Kind: "progress", Message: "Starting from " + day + ", the newest date on screen", Current: day})
 	r.startNote = fmt.Sprintf(" The run started from %s, the newest date on screen, so any newer posts of %s were not read.", day, month)
+	// The feed can list the newer days again further down.
+	r.last = date
 	if r.check != nil {
-		r.check.next = date
+		r.check.last, r.check.next = date, date
 	}
+}
+
+// goBack notes that the feed went from date back to the newer day, and fails
+// when it keeps doing so without listing older posts.
+func (r *feedRun) goBack(date, day time.Time) error {
+	if r.repeatedAt.IsZero() || date.Before(r.repeatedAt) {
+		r.repeatedAt, r.repeats = date, 0
+	}
+	from, to := date.Format("2006-01-02"), day.Format("2006-01-02")
+	if r.repeats++; r.repeats >= feedMaxRepeats {
+		return fmt.Errorf("%w: it went back from %s to %s %d times without listing older posts, so the app may not load any", errFeedRepeated, from, to, r.repeats)
+	}
+	r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("The app lists posts from %s below %s; skipping any already read", to, from), Current: to, Saved: r.saved})
+	return nil
 }
 
 // errFeedLimit stops a feed run at its photo limit.
@@ -596,8 +688,14 @@ func (r *feedRun) walk(ctx context.Context, anchor feedAnchor) (string, error) {
 	// lost counts the times the run lost the anchor; reach shortens scrolls
 	// after that, for a device whose scrolls carry on past the finger.
 	lost, lostAt, reach := 0, "", 1.0
-	previous := ""
+	previous, scrolled := "", 0
 	passing := time.Time{}
+	// older is the first day before the chosen months, once the run is past
+	// them and only looks for posts listed out of order.
+	older := time.Time{}
+	reached := func() string {
+		return fmt.Sprintf("Reached posts from %s, before %s; saved %d photos from %d posts", older.Format("2006-01-02"), r.first.Format("January 2006"), r.saved, r.posts)
+	}
 walking:
 	for {
 		if err := ctx.Err(); err != nil {
@@ -607,7 +705,15 @@ walking:
 		if err != nil {
 			return "", err
 		}
+		ended := false
 		if previous != "" && screen.signature() == previous {
+			moved := false
+			if screen, moved, err = r.scrollAgain(ctx, screen, scrolled); err != nil {
+				return "", err
+			}
+			ended = !moved
+		}
+		if ended {
 			if !anchor.handled {
 				r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("The feed ended before the last post on %s was all on screen, so its photos were not read", anchor.date.Format("2006-01-02"))})
 			}
@@ -618,6 +724,9 @@ walking:
 					oldest = oldest.AddDate(0, 0, -1)
 				}
 				r.check.reportAfter(oldest)
+			}
+			if !older.IsZero() {
+				return reached(), nil
 			}
 			return "Reached the end of the feed", nil
 		}
@@ -648,11 +757,19 @@ walking:
 				if post.bandFull {
 					day, err := r.bandDate(ctx, post)
 					if err != nil {
-						return "", err
+						if err := r.waitUnread(ctx, err); err != nil {
+							return "", err
+						}
+						continue walking
 					}
 					if day.After(date) {
-						return "", fmt.Errorf("%w: %s came after %s, so the app may not load posts older than %s", errFeedRepeated,
-							day.Format("2006-01-02"), date.Format("2006-01-02"), date.Format("2006-01-02"))
+						if err := r.goBack(date, day); err != nil {
+							if !older.IsZero() {
+								// The chosen months were already read.
+								return reached(), nil
+							}
+							return "", err
+						}
 					}
 					date = day
 				}
@@ -668,15 +785,27 @@ walking:
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
 				continue
 			case date.Before(r.first):
-				if r.check != nil {
-					r.check.reportAfter(date)
+				if older.IsZero() {
+					older = date
+					if r.check != nil {
+						r.check.reportAfter(date)
+					}
+					r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Reached %s; reading on for posts of %s listed among older ones", date.Format("2006-01-02"), feedMonths(r.first, r.last)), Current: date.Format("2006-01-02"), Saved: r.saved})
 				}
-				return fmt.Sprintf("Reached posts from %s, before %s; saved %d photos from %d posts", date.Format("2006-01-02"), r.first.Format("January 2006"), r.saved, r.posts), nil
+				if date.Before(r.first.AddDate(0, 0, -feedLookPast)) {
+					return reached(), nil
+				}
+				anchor = feedAnchor{key: post.key(), date: date, handled: true}
+				continue
 			case !post.complete || (post.photos > 0 && !post.hasFirst):
 				// Bring the post up the screen to see all of it.
 				anchor = feedAnchor{key: post.key(), date: date}
+			case r.done[donePost(date, post)]:
+				anchor = feedAnchor{key: post.key(), date: date, handled: true}
+				continue
 			case r.check != nil:
 				r.check.add(date, post.photos)
+				r.done[donePost(date, post)] = true
 				r.posts++
 				r.monitor.Progress()
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
@@ -687,6 +816,7 @@ walking:
 				} else if err != nil {
 					return "", err
 				}
+				r.done[donePost(date, post)] = true
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
 				continue walking
 			}
@@ -698,7 +828,8 @@ walking:
 			return "", fmt.Errorf("the post %s on %s is too tall to read on one screen", post.label(), anchor.date.Format("2006-01-02"))
 		}
 		previous = screen.signature()
-		if err := r.scroll(ctx, screen, int(float64(min(distance, feedMaxScroll))*reach)); err != nil {
+		scrolled = int(float64(min(distance, feedMaxScroll)) * reach)
+		if err := r.scroll(ctx, screen, scrolled); err != nil {
 			return "", err
 		}
 	}
@@ -733,11 +864,16 @@ func sameFeedPost(a, b string) bool {
 	return true
 }
 
+// donePost names a post in feedRun.done.
+func donePost(date time.Time, post feedPost) string {
+	return date.Format("2006-01-02") + "\x1f" + post.key()
+}
+
 // ordinal numbers the posts at one date and minute in feed order, from 0, so
 // each gets its own file names.
 func (r *feedRun) ordinal(date time.Time, post feedPost) int {
 	day := date.Format("2006-01-02")
-	full := day + "\x1f" + post.key()
+	full := donePost(date, post)
 	if n, ok := r.ordinals[full]; ok {
 		return n
 	}

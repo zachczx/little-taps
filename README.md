@@ -125,6 +125,8 @@ Press Enter at the prompt. Activity saves photos in `downloaded_messages/`, star
 
 `activity --feed YYYY-MM` (beta), or **Walk the feed** in the desktop app, starts from the open Activities feed instead and saves every post of a month, newest first. If the feed already shows a day of that month, the run starts from the newest date on screen and does not scroll up; the last message then says that newer posts of the month were not read. To read the whole month, scroll the feed above it first. If the feed shows another month, the run finds the newest post of the chosen month itself.
 
+The app does not always list posts strictly newest first: it can load a batch of posts twice, and can list a post among older ones. A run skips posts it has already read and carries on, and reads up to two weeks past the chosen months, without opening those older posts, to find any listed late. It stops with an error only if the feed keeps repeating without listing anything older.
+
 To save several months in one run, add `--until YYYY-MM`, or fill in **Back to month**: `activity --feed --until 2026-09 2026-12` goes from December back to the end of September. `--max-photos` covers the whole run, so raise it for several months. With month folders on and a save folder named for a year, all the months must be in that year.
 
 To resume part-way, add `--from YYYY-MM-DD`, or fill in **Resume from date**: the run finds that day wherever the feed is, saves it and older days, skips photos already saved, and does not read newer days. Scrolling the feed to that day first saves time.

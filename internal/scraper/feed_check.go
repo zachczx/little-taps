@@ -21,10 +21,6 @@ type feedCheck struct {
 	saved map[string]int
 	app   map[string]int
 	emit  func(Event)
-
-	days, photos  int
-	missing       int
-	short, excess []string
 }
 
 // newFeedCheck counts the photos saved in folder, before the feed is read.
@@ -63,10 +59,15 @@ func checkFolder(folder string) error {
 }
 
 // add counts a post. The feed is read newest first, so every newer day is
-// complete.
+// taken as complete; a day is reported again if a post of it is listed later,
+// among older ones.
 func (c *feedCheck) add(date time.Time, photos int) {
 	c.reportAfter(date)
-	c.app[date.Format("2006-01-02")] += photos
+	day := date.Format("2006-01-02")
+	c.app[day] += photos
+	if date.After(c.next) && photos > 0 {
+		c.report(day)
+	}
 }
 
 // reportAfter reports the days after date that are not yet reported.
@@ -81,16 +82,11 @@ func (c *feedCheck) report(day string) {
 	if app == 0 && saved == 0 {
 		return
 	}
-	c.days++
-	c.photos += app
 	event := Event{Kind: "warning", Current: day}
 	switch {
 	case saved < app:
-		c.missing += app - saved
-		c.short = append(c.short, fmt.Sprintf("%s (%d)", day, app-saved))
 		event.Message = fmt.Sprintf("Missing photos on %s: %d of %d saved", day, saved, app)
 	case saved > app:
-		c.excess = append(c.excess, fmt.Sprintf("%s (%d)", day, saved-app))
 		event.Message = fmt.Sprintf("More photos on %s than the app shows: %d saved, %d in the app", day, saved, app)
 	default:
 		event.Kind = "progress"
@@ -101,14 +97,31 @@ func (c *feedCheck) report(day string) {
 
 // summary says how the days read compare, and which days were not reached.
 func (c *feedCheck) summary() string {
-	text := fmt.Sprintf("Checked %s: %d photos in the app on %d day(s)", feedMonths(c.first, c.last), c.photos, c.days)
-	if len(c.short) == 0 {
+	days, photos, missing := 0, 0, 0
+	var short, excess []string
+	for date := c.last; date.After(c.next); date = date.AddDate(0, 0, -1) {
+		day := date.Format("2006-01-02")
+		app, saved := c.app[day], c.saved[day]
+		if app == 0 && saved == 0 {
+			continue
+		}
+		days++
+		photos += app
+		if saved < app {
+			missing += app - saved
+			short = append(short, fmt.Sprintf("%s (%d)", day, app-saved))
+		} else if saved > app {
+			excess = append(excess, fmt.Sprintf("%s (%d)", day, saved-app))
+		}
+	}
+	text := fmt.Sprintf("Checked %s: %d photos in the app on %d day(s)", feedMonths(c.first, c.last), photos, days)
+	if len(short) == 0 {
 		text += ", none missing."
 	} else {
-		text += fmt.Sprintf(", %d missing: %s.", c.missing, strings.Join(c.short, ", "))
+		text += fmt.Sprintf(", %d missing: %s.", missing, strings.Join(short, ", "))
 	}
-	if len(c.excess) > 0 {
-		text += fmt.Sprintf(" More saved than the app shows: %s.", strings.Join(c.excess, ", "))
+	if len(excess) > 0 {
+		text += fmt.Sprintf(" More saved than the app shows: %s.", strings.Join(excess, ", "))
 	}
 	if !c.next.Before(c.first) {
 		text += fmt.Sprintf(" The feed ended there, so %s to %s was not checked.", c.first.Format("2006-01-02"), c.next.Format("2006-01-02"))

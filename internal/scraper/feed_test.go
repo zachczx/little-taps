@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -175,8 +176,13 @@ type fakeFeed struct {
 	downloads      int
 	saveTaps       int
 	scrollsBack    int
-	removed        []string
-	photoColours   map[string]color.RGBA
+	// loseScrolls drops this many feed scrolls once the feed is at or past
+	// loseFrom, as when the app is still loading posts.
+	loseScrolls, loseFrom int
+	// blurShots draws this many feed screenshots without dates.
+	blurShots    int
+	removed      []string
+	photoColours map[string]color.RGBA
 }
 
 const (
@@ -275,7 +281,14 @@ func (f *fakeFeed) screenshot() []byte {
 		return buf.Bytes()
 	}
 	draw.Draw(img, img.Bounds(), &image.Uniform{color.White}, image.Point{}, draw.Src)
+	blur := f.blurShots > 0
+	if blur {
+		f.blurShots--
+	}
 	for i, post := range f.posts {
+		if blur {
+			break
+		}
 		if i > 0 && f.posts[i-1].date == post.date {
 			continue
 		}
@@ -347,6 +360,8 @@ func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
 		} else if f.viewer && f.notice == 0 && (f.loseEvery == 0 || f.viewerSwipes%f.loseEvery != 0) {
 			f.photo = min(f.photo+1, f.posts[f.post].photos-1)
 		} else if f.viewer {
+		} else if f.loseScrolls > 0 && f.offset >= f.loseFrom {
+			f.loseScrolls--
 		} else {
 			moved := y1 - y2
 			if moved > 0 {
@@ -533,13 +548,109 @@ func TestActivityFeedStopsAtTheLimit(t *testing.T) {
 
 func TestActivityFeedStopsWhenTheFeedRepeats(t *testing.T) {
 	t.Parallel()
+	// The app lists the same posts over and over and never an older one.
 	posts := sampleFeed()
-	// After October the app lists November again.
-	posts = append(posts, fakePost{date: "2026-11-17", clock: "18:05", title: "Origami", photos: 1})
+	for range 6 {
+		posts = append(posts, sampleFeed()[2:]...)
+	}
 	feed := newFakeFeed(t, posts)
 	_, err := runFakeFeed(t, feed, t.TempDir(), "2026-10", 100)
 	if !errors.Is(err, errFeedRepeated) {
 		t.Fatalf("err = %v, want the feed repeating", err)
+	}
+	if feed.downloads != 3 {
+		t.Fatalf("%d downloads, want the 3 of October once", feed.downloads)
+	}
+}
+
+// repeatingFeed is laid out as the app's feed was on 22 December 2026: it
+// lists each batch of posts twice, the second one starting part-way through a
+// day, and one October post among those of September.
+func repeatingFeed() []fakePost {
+	second := []fakePost{
+		{date: "2026-12-02", clock: "13:23", title: "New friends", photos: 2},
+		{date: "2026-11-17", clock: "14:53", title: "Numeracy", photos: 3},
+		{date: "2026-10-30", clock: "13:30", title: "Numeracy", photos: 1},
+		{date: "2026-10-19", clock: "14:11", title: "Week 5", photos: 3},
+		{date: "2026-10-19", clock: "13:32", title: "Reader", photos: 1},
+	}
+	third := []fakePost{
+		{date: "2026-10-16", clock: "13:43", title: "", photos: 1},
+		{date: "2026-10-01", clock: "13:00", title: "Party", photos: 2},
+		{date: "2026-09-30", clock: "13:19", title: "Week 3", photos: 3},
+		{date: "2026-09-30", clock: "12:54", title: "Readers", photos: 1},
+	}
+	posts := []fakePost{
+		{date: "2026-12-04", clock: "13:09", title: "Project", photos: 4},
+		{date: "2026-12-02", clock: "13:28", title: "Friends", photos: 1},
+	}
+	posts = slices.Concat(posts, second, second, third, third)
+	return append(posts,
+		fakePost{date: "2026-09-29", clock: "13:13", title: "Corners", photos: 1},
+		fakePost{date: "2026-10-27", clock: "13:56", title: "Portfolio", photos: 1},
+		fakePost{date: "2026-09-18", clock: "13:42", title: "Week 1", photos: 3},
+		fakePost{date: "2026-09-10", clock: "15:57", title: "Weekly", photos: 9},
+		fakePost{date: "2026-08-27", clock: "13:45", title: "Supermons", photos: 9},
+		fakePost{date: "2026-08-26", clock: "13:45", title: "Ecoponics", photos: 9},
+	)
+}
+
+func TestActivityFeedGoesPastRepeatedPosts(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		month, until, from string
+		// at is the post at the top of the list when the run starts.
+		at   int
+		want map[string]int
+	}{
+		"October from the top":           {month: "2026-10", want: map[string]int{"2026-10-30": 1, "2026-10-27": 1, "2026-10-19": 4, "2026-10-16": 1, "2026-10-01": 2}},
+		"October from its first post":    {month: "2026-10", at: 4, want: map[string]int{"2026-10-30": 1, "2026-10-27": 1, "2026-10-19": 4, "2026-10-16": 1, "2026-10-01": 2}},
+		"resumed at the last day listed": {month: "2026-10", from: "2026-10-19", at: 5, want: map[string]int{"2026-10-19": 4, "2026-10-16": 1, "2026-10-01": 2}},
+		"resumed inside the repeat":      {month: "2026-12", from: "2026-12-02", at: 7, want: map[string]int{"2026-12-02": 3}},
+		"two months":                     {month: "2026-10", until: "2026-09", at: 4, want: map[string]int{"2026-10-30": 1, "2026-10-27": 1, "2026-10-19": 4, "2026-10-16": 1, "2026-10-01": 2, "2026-09-30": 4, "2026-09-29": 1, "2026-09-18": 3, "2026-09-10": 9}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			feed := newFakeFeed(t, repeatingFeed())
+			feed.offset = max(0, feed.tops[test.at]-fakeBand)
+			output := t.TempDir()
+			events, err := runFakeFeedFrom(t, feed, output, test.month, test.until, test.from, 100)
+			if err != nil {
+				t.Fatalf("feed run: %v\n%v", err, events)
+			}
+			got, total := map[string]int{}, 0
+			for _, name := range savedNames(t, output) {
+				got[name[:10]]++
+				total++
+			}
+			if !maps.Equal(got, test.want) {
+				t.Errorf("saved %v, want %v", got, test.want)
+			}
+			if feed.downloads != total {
+				t.Errorf("%d downloads for %d photos", feed.downloads, total)
+			}
+		})
+	}
+}
+
+func TestActivityFeedWaitsForASlowFeed(t *testing.T) {
+	t.Parallel()
+	// The feed ignores scrolls for a while, and a date cannot be read at first.
+	feed := newFakeFeed(t, sampleFeed())
+	feed.loseScrolls, feed.loseFrom, feed.blurShots = 3, 2000, 2
+	events, err := runFakeFeed(t, feed, t.TempDir(), "2026-11", 100)
+	if err != nil || feed.downloads != 17 {
+		t.Fatalf("%v after %d downloads\n%v", err, feed.downloads, events)
+	}
+	if feed.loseScrolls != 0 || feed.blurShots != 0 {
+		t.Fatalf("setup: %d scrolls and %d screenshots left to lose", feed.loseScrolls, feed.blurShots)
+	}
+
+	// Dates that stay unreadable stop the run.
+	feed = newFakeFeed(t, sampleFeed())
+	feed.blurShots = 1000
+	if _, err := runFakeFeed(t, feed, t.TempDir(), "2026-11", 100); err == nil {
+		t.Fatal("a feed without readable dates must fail")
 	}
 }
 
@@ -631,7 +742,8 @@ func TestActivityFeedResumesFromADate(t *testing.T) {
 		above       int
 		scrollsBack bool
 	}{
-		"at the date":     {above: fakeBand},
+		// The date's band may be a repeat that starts part-way through the day.
+		"at the date":     {above: fakeBand, scrollsBack: true},
 		"above the date":  {above: 2500},
 		"below its start": {above: -200, scrollsBack: true},
 	} {
