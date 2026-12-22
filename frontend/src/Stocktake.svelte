@@ -186,14 +186,15 @@
   });
 
   // Dates by kind, newest first: expected dates with nothing saved, dates
-  // with one side saved and nothing for the other, and dates with a note.
+  // with nothing for one side, and dates settled by a note. A date with a note
+  // for one side and nothing for the other still has a side to save.
   let gaps = $derived.by(() => {
     const result = { missing: [], oneSided: [], noted: [] };
     for (const day of [...(stock?.attendance ?? [])].reverse()) {
-      if (day.signIn?.status === 'missing' || day.signOut?.status === 'missing') {
-        result.noted.push(day.date);
-      } else if (!day.signIn || !day.signOut) {
+      if (!day.signIn || !day.signOut) {
         result.oneSided.push(day.date);
+      } else if (day.signIn.status === 'missing' || day.signOut.status === 'missing') {
+        result.noted.push(day.date);
       }
     }
     if (gapWindow) {
@@ -456,10 +457,9 @@
     if (gap) return { text: 'Missing' };
     if (!record) return null;
     const { signIn, signOut } = record;
-    if (signIn?.status === 'missing' || signOut?.status === 'missing') {
-      return { text: 'No photo' };
-    }
-    return signIn && signOut ? { tick: true, end: true } : { text: 'Half saved' };
+    if (!signIn || !signOut) return { text: 'Half saved' };
+    if (signIn.status === 'missing' || signOut.status === 'missing') return { text: 'No photo' };
+    return { tick: true, end: true };
   }
 
   // A half with nothing beside a saved one is a gap, so it is told apart from a

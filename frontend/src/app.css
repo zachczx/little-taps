@@ -295,12 +295,12 @@ kbd {
   background: transparent;
   transition: background-color 120ms ease;
 }
-.pane-splitter:hover .splitter-line,
 /* These take the focus when a dialog opens and are not controls. */
 #settings-title:focus,
 .viewer-name:focus {
   outline: none;
 }
+.pane-splitter:hover .splitter-line,
 .pane-splitter:focus-visible .splitter-line,
 .pane-splitter.dragging .splitter-line {
   background: var(--color-action);
@@ -1709,7 +1709,14 @@ input.slider:disabled {
 .side {
   background: var(--color-inset);
 }
-.side.missing,
+/* Noted as having no photo: nothing is left to do, so it is not amber. */
+.side.missing {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--color-inset) 0 4px,
+    var(--color-hatch) 4px 6px
+  );
+}
 .side.empty,
 .sides.gap .side {
   background: var(--color-warn-surface);
@@ -1780,6 +1787,10 @@ input.slider:disabled {
 .sides ~ .day-number {
   color: var(--color-ink);
   font-weight: 500;
+}
+/* Muted text would be too faint over the hatch. */
+.sides ~ .holiday-name {
+  color: var(--color-ink);
 }
 /* A saved day is the ordinary case, so its tick is quiet. */
 .day-mark.tick {
@@ -1854,7 +1865,7 @@ input.slider:disabled {
     align-items: flex-end;
     justify-content: center;
     padding-bottom: 6px;
-    color: var(--color-warn-ink);
+    color: var(--color-ink);
   }
   .side > svg {
     display: block;
@@ -2119,8 +2130,8 @@ input.slider:disabled {
   width: fit-content;
   padding: 2px 7px;
   border-radius: var(--radius-control);
-  background: var(--color-warn-surface);
-  color: var(--color-warn-ink);
+  background: var(--color-inset);
+  color: var(--color-ink);
   font-size: var(--text-caption);
   line-height: 16px;
   font-weight: 500;
@@ -2578,7 +2589,9 @@ input.slider:disabled {
   .side.photo {
     border-bottom-color: Highlight;
   }
-  .side.missing,
+  .side.missing {
+    border-bottom-color: GrayText;
+  }
   .side.empty,
   .sides.gap .side {
     border-bottom-color: Mark;

@@ -80,6 +80,10 @@
   let feedCheck = $state(false);
   let checking = $derived(mode === 'activity' && feed && feedCheck);
   let until = $state('');
+  // The stop date Fill gaps set, until the owner changes it, and the one the
+  // current run started with. That run clears it when it finishes.
+  let filledUntil = '';
+  let runFilledUntil = '';
   let profile = $state('emulator');
   let activityMax = $state(500);
   let attendanceMax = $state(100);
@@ -491,6 +495,12 @@
     return event.kind === 'progress' && /already saved/i.test(event.message);
   }
 
+  // The line that says where a failed run's diagnostics are. It is a warning to
+  // the scraper, but the failure itself is the line to look at.
+  function isDiagnosticsNote(event) {
+    return event.kind === 'warning' && Boolean(event.diagnosticsDir);
+  }
+
   function isNotedMissing(event) {
     return event.kind === 'warning' && Boolean(event.file && event.file.endsWith('.no-photo.txt'));
   }
@@ -561,8 +571,9 @@
     return devicesChecked && !ready ? 'device' : '';
   });
 
-  // The readable log leaves out progress steps, and the last message when it is
-  // already shown: an error in the centre pane, a result above the log. Explicit telemetry filters search all events.
+  // The readable log leaves out progress steps, and a result that is already
+  // shown above the log. A failure stays, so the log holds it too. Explicit
+  // telemetry filters search all events.
   let shownEvents = $derived.by(() => {
     const source = frozenEvents ?? events;
     if (logFilter === 'saved') return source.filter((event) => event.kind === 'saved');
@@ -574,14 +585,14 @@
       return source.filter(
         (event) =>
           ['error', 'alert', 'question'].includes(event.kind) ||
-          (event.kind === 'warning' && !isNotedMissing(event))
+          (event.kind === 'warning' && !isNotedMissing(event) && !isDiagnosticsNote(event))
       );
     }
     if (logMode === 'verbose') return source;
     return source.filter(
       (event) =>
         (event.kind !== 'progress' || readableProgress.test(event.message)) &&
-        !(event.kind === status && event.message === message) &&
+        !(event.kind === status && event.kind !== 'error' && event.message === message) &&
         !(event.kind === 'question' && question)
     );
   });
@@ -1064,7 +1075,10 @@
     }
     if (isNotedMissing(event)) {
       notedCount += 1;
-    } else if (['error', 'warning', 'alert', 'question'].includes(event.kind)) {
+    } else if (
+      ['error', 'warning', 'alert', 'question'].includes(event.kind) &&
+      !isDiagnosticsNote(event)
+    ) {
       issueCount += 1;
     }
     if (event.kind === 'question' && event.photo) {
@@ -1101,6 +1115,12 @@
     if (event.kind === 'finished' || event.kind === 'stopped') {
       status = event.kind;
       message = event.message;
+    }
+    // The run Fill gaps was for is over, so the next one is a daily run again.
+    // One that failed or was stopped keeps the date, to carry on.
+    if (event.kind === 'finished' && runFilledUntil && runFilledUntil === filledUntil) {
+      until = '';
+      filledUntil = '';
     }
   }
 
@@ -1252,6 +1272,7 @@
     daysDone = 0;
     daysTotal = 0;
     runMode = mode;
+    runFilledUntil = mode === 'attendance' ? filledUntil : '';
     runFeedMonths = mode === 'activity' && feed ? feedMonths : '';
     runCheck = checking;
     if (lastPhotoTimer) {
@@ -1433,6 +1454,8 @@
 
   function fillGaps(earliestGap) {
     if (busy) return;
+    // The same date typed by the owner stays the owner's.
+    if (until !== earliestGap) filledUntil = earliestGap;
     until = earliestGap;
     continueRun = false;
   }
@@ -1450,6 +1473,7 @@
       date = chosenDate;
     } else {
       until = chosenDate;
+      filledUntil = '';
     }
   }
 
@@ -2169,13 +2193,26 @@
                       Stop at date <span class="optional">optional</span>
                     </label>
                     {#if until}
-                      <button class="link-button" type="button" onclick={() => (until = '')}>
+                      <button
+                        class="link-button"
+                        type="button"
+                        onclick={() => {
+                          until = '';
+                          filledUntil = '';
+                        }}
+                      >
                         Clear
                       </button>
                     {/if}
                   </div>
                   <div class="date-field" data-empty={until ? undefined : 'No stop date'}>
-                    <input id="until" type="date" {@attach opensPicker} bind:value={until} />
+                    <input
+                      id="until"
+                      type="date"
+                      {@attach opensPicker}
+                      bind:value={until}
+                      oninput={() => (filledUntil = '')}
+                    />
                   </div>
                 </div>
 
@@ -2913,15 +2950,22 @@
             >
               {#each shownEvents as event (event.id)}
                 <li
-                  class={`event-${event.kind}`}
+                  class={`event-${isDiagnosticsNote(event) ? 'progress' : event.kind}`}
                   oncontextmenu={(menuEvent) => eventMenu(menuEvent, event)}
                 >
                   <span class="event-icon" aria-hidden="true">
-                    <Icon name={eventIcons[event.kind] ?? 'dot'} size={14} />
+                    <Icon
+                      name={isDiagnosticsNote(event) ? 'dot' : (eventIcons[event.kind] ?? 'dot')}
+                      size={14}
+                    />
                   </span>
                   <div>
                     <p>
-                      <span class="visually-hidden">{eventLabels[event.kind] ?? event.kind}:</span>
+                      <span class="visually-hidden">
+                        {isDiagnosticsNote(event)
+                          ? eventLabels.progress
+                          : (eventLabels[event.kind] ?? event.kind)}:
+                      </span>
                       {logMode === 'verbose' ? event.message : describeEvent(event)}
                     </p>
                     {#if logMode === 'verbose' && event.file}
