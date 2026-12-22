@@ -173,6 +173,7 @@ type fakeFeed struct {
 	order          []string
 	downloads      int
 	saveTaps       int
+	scrollsBack    int
 	removed        []string
 	photoColours   map[string]color.RGBA
 }
@@ -350,6 +351,9 @@ func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
 			if moved > 0 {
 				moved += moved * f.overshoot / 100
 			}
+			if moved < 0 {
+				f.scrollsBack++
+			}
 			f.offset = min(f.maxOffset(), max(0, f.offset+moved))
 		}
 		return nil, nil
@@ -387,13 +391,18 @@ func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
 
 func runFakeFeed(t *testing.T, feed *fakeFeed, output, month string, maxPhotos int) ([]Event, error) {
 	t.Helper()
+	return runFakeFeedFrom(t, feed, output, month, "", maxPhotos)
+}
+
+func runFakeFeedFrom(t *testing.T, feed *fakeFeed, output, month, from string, maxPhotos int) ([]Event, error) {
+	t.Helper()
 	var events []Event
 	adb := &adbClient{pace: 0.01, runFn: feed.run, photoSource: RecompressedPhotos, report: func(e Event) { events = append(events, e) }}
 	notify, err := alert.New("off")
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, maxPhotos, 1, notify, 0)
+	err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, from, maxPhotos, 1, notify, 0)
 	return events, err
 }
 
@@ -555,6 +564,54 @@ func TestActivityFeedStartsFromTheMonthsNewestDay(t *testing.T) {
 	}
 	if feed.downloads != 17 {
 		t.Fatalf("%d downloads, want 17", feed.downloads)
+	}
+}
+
+func TestActivityFeedResumesFromADate(t *testing.T) {
+	t.Parallel()
+	want := []string{"2026-11-03_130900_000.jpg", "2026-11-03_130901_001.jpg", "2026-11-03_130902_002.jpg", "2026-11-03_130903_003.jpg"}
+	for name, test := range map[string]struct {
+		// above is how far above the post of 3 November the list starts.
+		above       int
+		scrollsBack bool
+	}{
+		"at the date":     {above: fakeBand},
+		"above the date":  {above: 2500},
+		"below its start": {above: -200, scrollsBack: true},
+	} {
+		posts := sampleFeed()
+		// More posts below, so the list can scroll past the date.
+		for i := 0; i < 3; i++ {
+			posts = append(posts, fakePost{date: "2026-10-29", clock: fmt.Sprintf("10:0%d", i), title: "Old", photos: 9})
+		}
+		feed := newFakeFeed(t, posts)
+		feed.offset = feed.tops[6] - test.above
+		output := t.TempDir()
+		events, err := runFakeFeedFrom(t, feed, output, "2026-11", "2026-11-03", 100)
+		if err != nil {
+			t.Fatalf("%s: %v\n%v", name, err, events)
+		}
+		if got := savedNames(t, output); !slices.Equal(got, want) {
+			t.Errorf("%s: saved %v, want %v", name, got, want)
+		}
+		if (feed.scrollsBack > 0) != test.scrollsBack {
+			t.Errorf("%s: scrolled back %d times", name, feed.scrollsBack)
+		}
+	}
+}
+
+func TestFeedRange(t *testing.T) {
+	first, last, err := feedRange("2026-12", "2026-12-10")
+	if err != nil || first.Format("2006-01-02") != "2026-12-01" || last.Format("2006-01-02") != "2026-12-10" {
+		t.Fatalf("range = %v to %v, %v", first, last, err)
+	}
+	if _, last, err := feedRange("2026-12", ""); err != nil || last.Format("2006-01-02") != "2026-12-31" {
+		t.Fatalf("whole month ends %v, %v", last, err)
+	}
+	for _, bad := range []string{"2026-11-30", "2027-01-01", "2026-12-32", "10 December"} {
+		if _, _, err := feedRange("2026-12", bad); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
 	}
 }
 

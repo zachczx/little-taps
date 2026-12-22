@@ -48,6 +48,8 @@ type scrapeRequest struct {
 	// Activities feed and saves every post of Month, YYYY-MM.
 	Feed  bool   `json:"feed"`
 	Month string `json:"month"`
+	// FeedFrom is the day of Month a feed run resumes at, or empty for all of it.
+	FeedFrom string `json:"feedFrom"`
 }
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
@@ -85,6 +87,7 @@ func (r scrapeRequest) options() (scraper.Options, error) {
 		Continue:     scraper.Mode(r.Mode) == scraper.AttendanceMode && r.Continue,
 		Feed:         scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed,
 		Month:        r.Month,
+		FeedFrom:     r.FeedFrom,
 	}, nil
 }
 

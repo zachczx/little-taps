@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
-  import { dayMonth, humaniseDates, monthName, shortDate } from './dates.js';
+  import { dayMonth, humaniseDates, monthEnd, monthName, shortDate } from './dates.js';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
   import DayInspector from './DayInspector.svelte';
@@ -47,6 +47,8 @@
   // A feed run (beta) walks the Activities feed and saves a whole month.
   let feed = $state(false);
   let feedMonth = $state(todayLocalISO().slice(0, 7));
+  // The day of feedMonth a feed run resumes at, or empty for the whole month.
+  let feedFrom = $state('');
   let until = $state('');
   let profile = $state('emulator');
   let activityMax = $state(500);
@@ -152,6 +154,8 @@
   let daysTotal = $state(0);
   // The mode of the last run, whose result the monitor shows.
   let runMode = $state('');
+  // The month of the last run when it walked the feed, or empty.
+  let runFeedMonth = $state('');
   // The date inspected in the side pane, and the latest stocktake of the folder.
   let selectedDate = $state('');
   let stock = $state(null);
@@ -359,11 +363,18 @@
   // saved dates and skips their photos.
   let resume = $derived.by(() => {
     if (busy || !['error', 'stopped'].includes(status) || runMode !== mode) return null;
-    if (mode === 'activity')
+    if (mode === 'activity' && feed) {
+      // The run goes from new to old, so days newer than the one it stopped
+      // on are done. It can stop while still passing days newer than feedFrom.
+      const reached = runFeedMonth === feedMonth && current.startsWith(feedMonth) ? current : '';
+      const from = reached && (!feedFrom || reached < feedFrom) ? reached : feedFrom;
       return {
-        label: `Resume ${feed ? monthName(feedMonth) : shortDate(date)}`,
-        continueRun: false
+        label: `Resume ${from ? `from ${shortDate(from)}` : monthName(feedMonth)}`,
+        continueRun: false,
+        feedFrom: from
       };
+    }
+    if (mode === 'activity') return { label: `Resume ${shortDate(date)}`, continueRun: false };
     const earliest = stock?.attendance?.[0]?.date;
     if (earliest && current && earliest >= current) {
       return { label: `Resume from ${shortDate(earliest)}`, continueRun: true };
@@ -373,7 +384,12 @@
 
   let runSummary = $derived.by(() => {
     const parts = [serial.trim()];
-    if (mode === 'activity' && feed) parts.push(`every post of ${monthName(feedMonth)} (beta)`);
+    if (mode === 'activity' && feed)
+      parts.push(
+        feedFrom
+          ? `${monthName(feedMonth)} back from ${shortDate(feedFrom)} (beta)`
+          : `every post of ${monthName(feedMonth)} (beta)`
+      );
     else if (mode === 'activity') parts.push(`${shortDate(date)} from ${startTime}`);
     else {
       parts.push(continueRun ? 'from the earliest saved date' : "from the app's date");
@@ -1100,6 +1116,7 @@
     daysDone = 0;
     daysTotal = 0;
     runMode = mode;
+    runFeedMonth = mode === 'activity' && feed ? feedMonth : '';
     if (lastPhotoTimer) {
       clearTimeout(lastPhotoTimer);
       lastPhotoTimer = null;
@@ -1153,7 +1170,8 @@
       continue: continueRun,
       monthFolders,
       feed: mode === 'activity' && feed,
-      month: feedMonth
+      month: feedMonth,
+      feedFrom
     };
   }
 
@@ -1267,7 +1285,10 @@
 
   function resumeRun() {
     if (!resume || busy) return;
-    continueRun = resume.continueRun;
+    // Read before continueRun changes: resume is derived.
+    const { continueRun: nextContinue, feedFrom: nextFrom } = resume;
+    continueRun = nextContinue;
+    if (nextFrom !== undefined) feedFrom = nextFrom;
     start();
   }
 
@@ -1281,6 +1302,7 @@
     if (busy) return;
     if (mode === 'activity' && feed) {
       feedMonth = chosenDate.slice(0, 7);
+      feedFrom = chosenDate;
     } else if (mode === 'activity') {
       date = chosenDate;
     } else {
@@ -1905,8 +1927,38 @@
             {#if mode === 'activity' && feed}
               <label class="field-group" for="feed-month">
                 <span class="field-label">Month</span>
-                <input id="feed-month" type="month" bind:value={feedMonth} required />
+                <input
+                  id="feed-month"
+                  type="month"
+                  bind:value={feedMonth}
+                  oninput={() => (feedFrom = '')}
+                  required
+                />
               </label>
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="field-label" for="feed-from">
+                    Resume from date <span class="optional">optional</span>
+                  </label>
+                  {#if feedFrom}
+                    <button class="link-button" type="button" onclick={() => (feedFrom = '')}>
+                      Clear
+                    </button>
+                  {/if}
+                </div>
+                <input
+                  id="feed-from"
+                  type="date"
+                  min={feedMonth && `${feedMonth}-01`}
+                  max={feedMonth && monthEnd(feedMonth)}
+                  bind:value={feedFrom}
+                />
+                <p class="help">
+                  {feedFrom
+                    ? 'Saves this day and older days of the month. Scroll the feed to this day first to save time.'
+                    : 'Reads the whole month from its newest post.'}
+                </p>
+              </div>
             {:else if mode === 'activity'}
               <div class="paired-fields">
                 <label class="field-group" for="activity-date">
@@ -2014,7 +2066,7 @@
                   <strong>Preflight check</strong>
                   <p>
                     {mode === 'activity' && feed
-                      ? 'Open Activities in the Android app. The run finds the month in the feed.'
+                      ? `Open Activities in the Android app. The run finds the ${feedFrom ? 'date' : 'month'} in the feed.`
                       : mode === 'activity'
                         ? 'Open the first unsaved activity photo in the Android app.'
                         : 'Open the attendance grid in the Android app.'}

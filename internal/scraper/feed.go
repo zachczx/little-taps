@@ -295,6 +295,23 @@ func feedMonth(month string) (time.Time, time.Time, error) {
 	return first, first.AddDate(0, 1, -1), nil
 }
 
+// feedRange is the first and last days a feed run saves: the whole month, or
+// up to from, YYYY-MM-DD, when an earlier run already saved the newer days.
+func feedRange(month, from string) (time.Time, time.Time, error) {
+	first, last, err := feedMonth(month)
+	if err != nil || from == "" {
+		return first, last, err
+	}
+	day, err := time.ParseInLocation("2006-01-02", from, first.Location())
+	if err != nil || day.Format("2006-01-02") != from {
+		return time.Time{}, time.Time{}, fmt.Errorf("the date to resume from must be YYYY-MM-DD: %q", from)
+	}
+	if day.Before(first) || day.After(last) {
+		return time.Time{}, time.Time{}, fmt.Errorf("the date to resume from, %s, is not in %s", from, first.Format("January 2006"))
+	}
+	return first, day, nil
+}
+
 // errFeedRepeated means the feed showed a newer date below an older one: the
 // app went back to posts it had already listed instead of loading older ones.
 var errFeedRepeated = errors.New("the feed repeated newer posts")
@@ -326,8 +343,8 @@ type feedAnchor struct {
 	handled bool
 }
 
-func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month string, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
-	first, last, err := feedMonth(month)
+func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month, from string, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
+	first, last, err := feedRange(month, from)
 	if err != nil {
 		return err
 	}
@@ -349,7 +366,11 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	if err := run.leaveOpenViewer(ctx); err != nil {
 		return err
 	}
-	adb.emit(Event{Kind: "progress", Message: "Finding the start of " + first.Format("January 2006") + " in the feed"})
+	finding := "Finding the start of " + first.Format("January 2006") + " in the feed"
+	if from != "" {
+		finding = "Finding " + from + " in the feed to resume from; newer posts are not read"
+	}
+	adb.emit(Event{Kind: "progress", Message: finding})
 	anchor, err := run.seek(ctx)
 	if err != nil {
 		return err
@@ -457,8 +478,8 @@ func (r *feedRun) scroll(ctx context.Context, screen feedScreen, distance int) e
 
 // seek finds a dated post to start from. Posts above the first date band on
 // screen are of later days, so they can be passed over only when that band's
-// date is already past the month, or at the top of the feed, where nothing is
-// above the first band. Otherwise the feed is scrolled back until one holds.
+// date is the last day to save or later, or at the top of the feed, where
+// nothing is above the first band. Otherwise the feed is scrolled back until one holds.
 func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
 	for attempt := 0; attempt < 60; attempt++ {
 		screen, err := r.readFeed(ctx)
@@ -495,7 +516,7 @@ func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
 			return *start, nil
 		}
 	}
-	return feedAnchor{}, errors.New("could not find where the month starts in the feed; scroll the Activities feed near the month and start again")
+	return feedAnchor{}, errors.New("could not find where to start in the feed; scroll the Activities feed near the month, or near the date to resume from, and start again")
 }
 
 // errFeedLimit stops a feed run at its photo limit.

@@ -172,6 +172,7 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 		fs.IntVar(&options.MaxItems, "max-photos", options.MaxItems, "maximum distinct photos to save (1-10000)")
 		fs.BoolVar(&yes, "yes", false, "start without the Enter prompt; open the first unsaved photo beforehand")
 		fs.BoolVar(&options.Feed, "feed", options.Feed, "(beta) walk the open Activities feed and save every post of a month, given as YYYY-MM instead of a date")
+		fs.StringVar(&options.FeedFrom, "from", options.FeedFrom, "with --feed, resume at this day of the month (YYYY-MM-DD) and go on to older ones")
 	case scraper.AttendanceMode:
 		fs.StringVar(&options.Profile, "profile", options.Profile, "coordinate profile: emulator or pixel8pro")
 		fs.IntVar(&options.MaxItems, "max-pages", options.MaxItems, "maximum attendance dates to visit (1-10000)")
@@ -186,6 +187,9 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 	options.PhotoSource = scraper.PhotoSource(photoSource)
 	switch options.Mode {
 	case scraper.ActivityMode:
+		if options.FeedFrom != "" && !options.Feed {
+			return options, yes, errors.New("--from needs --feed")
+		}
 		switch {
 		case options.Feed && fs.NArg() == 1:
 			options.Month = fs.Arg(0)
@@ -392,7 +396,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  CLI build; open little-taps.exe for the desktop app")
 	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false] [--skip-holidays=false] [--continue] [--month-folders]")
 	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--start HH:MM:SS] [--max-photos N] [--month-folders] [--yes] YYYY-MM-DD")
-	fmt.Fprintln(os.Stderr, "  activity --feed [--serial ID] [--adb PATH] [--download-attempts N] [--alert ...] [--stall-after 1m] [--pace 1] [--photo-source ...] [--max-photos N] [--month-folders] YYYY-MM   (beta: walks the Activities feed)")
+	fmt.Fprintln(os.Stderr, "  activity --feed [--serial ID] [--adb PATH] [--download-attempts N] [--alert ...] [--stall-after 1m] [--pace 1] [--photo-source ...] [--max-photos N] [--month-folders] [--from YYYY-MM-DD] YYYY-MM   (beta: walks the Activities feed)")
 	fmt.Fprintln(os.Stderr, "  stocktake [--mode attendance|activity] FOLDER")
 	fmt.Fprintln(os.Stderr, "  organize FOLDER")
 	fmt.Fprintln(os.Stderr, "  doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
