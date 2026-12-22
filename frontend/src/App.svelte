@@ -114,7 +114,7 @@
   let answering = $state(false);
   let capturingShot = $state(false);
   // Readable hides step-by-step progress and file paths; verbose shows all.
-  let logMode = $state(localStorage.getItem('logMode') === 'verbose' ? 'verbose' : 'readable');
+  let logMode = $state('readable');
   let questionPanel = $state(null);
   // Bumped when the save folder may have changed, so the stocktake reloads.
   let stockRefresh = $state(0);
@@ -138,7 +138,7 @@
   let failureShot = $state('');
   // Where an activity run for the chosen date would continue.
   let activityForecast = $state(null); // { saved, problem }
-  let tipDismissed = $state(localStorage.getItem('notificationTipDismissed') === '1');
+  let tipDismissed = $state(false);
   // Attendance dates read in this run, and how far it has to go when a stop
   // date or year folder says where it ends; daysTotal is 0 otherwise.
   let pagesRead = $state(0);
@@ -184,6 +184,8 @@
   let testAlertNote = $state('');
   let settingsLoaded = false;
   let saveTimer = null;
+  let saveQueue = Promise.resolve();
+  let saveFailed = false;
 
   let busy = $derived(['starting', 'running', 'stopping'].includes(status));
   let manualDevice = $state(false);
@@ -456,7 +458,7 @@
 
   function chooseLogMode(next) {
     logMode = next;
-    localStorage.setItem('logMode', next);
+    saveSettingsNow();
   }
 
   // Clear stale Doctor output when device/mode/profile changes.
@@ -542,8 +544,12 @@
       saveSettingsNow();
       flashToast(`Save folder set to ${droppedFolder}`);
     });
-    callGo('LoadSettings')
-      .then((settings) => {
+    // Read the problem before anything is saved, which replaces a damaged file.
+    const settingsProblem = callGo('CheckSettings').then(() => '', String);
+    Promise.all([callGo('LoadSettings'), settingsProblem])
+      .then(([settings, problem]) => {
+        if (problem)
+          message = `Your saved settings could not be read, so these are the defaults. ${problem}`;
         mode = settings.mode || 'activity';
         serial = settings.serial || 'emulator-5554';
         adbPath = settings.adbPath || '';
@@ -566,6 +572,8 @@
         continueRun = Boolean(settings.continue);
         monthFolders = Boolean(settings.monthFolders);
         theme = settings.theme || 'system';
+        logMode = settings.logMode === 'verbose' ? 'verbose' : 'readable';
+        tipDismissed = Boolean(settings.notificationTipDismissed);
         if (settings.setupWidth >= 280 && settings.setupWidth <= 560) {
           setupWidth = settings.setupWidth;
         }
@@ -614,6 +622,8 @@
       continue: continueRun,
       monthFolders,
       theme,
+      logMode,
+      notificationTipDismissed: tipDismissed,
       setupWidth,
       sideWidth
     };
@@ -622,15 +632,28 @@
   function scheduleSaveSettings() {
     if (!settingsLoaded) return;
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      callGo('SaveSettings', snapshotSettings()).catch(() => {});
-    }, 300);
+    saveTimer = setTimeout(sendSettings, 300);
   }
 
   function saveSettingsNow() {
     if (!settingsLoaded) return;
     if (saveTimer) clearTimeout(saveTimer);
-    callGo('SaveSettings', snapshotSettings()).catch(() => {});
+    sendSettings();
+  }
+
+  // Saves one at a time, so an older save never lands after a newer one. A
+  // failure is shown once, until a save works again.
+  function sendSettings() {
+    const settings = snapshotSettings();
+    saveQueue = saveQueue
+      .then(() => callGo('SaveSettings', settings))
+      .then(
+        () => (saveFailed = false),
+        (error) => {
+          if (!saveFailed) flashToast(`Settings were not saved: ${error}`);
+          saveFailed = true;
+        }
+      );
   }
 
   $effect(() => {
@@ -661,10 +684,12 @@
   });
 
   // The page follows the Theme setting at once; the title bar and window
-  // background follow it through the desktop app.
+  // background follow it through the desktop app. It is saved at once, so
+  // closing the window straight after does not lose it.
   $effect(() => {
     applyTheme(theme);
     callGo('SetTheme', theme).catch(() => {});
+    untrack(saveSettingsNow);
   });
 
   function chooseMode(next) {
@@ -973,7 +998,7 @@
 
   function dismissTip() {
     tipDismissed = true;
-    localStorage.setItem('notificationTipDismissed', '1');
+    saveSettingsNow();
   }
 
   // Starts the run straight away: the run checks the screen once itself. When

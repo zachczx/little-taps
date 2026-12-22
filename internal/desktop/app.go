@@ -6,7 +6,6 @@ package desktop
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -131,15 +130,20 @@ type appSettings struct {
 	MonthFolders     bool    `json:"monthFolders"`
 	Continue         bool    `json:"continue"`
 	// Theme is system, light or dark.
-	Theme           string `json:"theme"`
-	SetupWidth      int    `json:"setupWidth,omitempty"`
-	SideWidth       int    `json:"sideWidth,omitempty"`
-	WindowWidth     int    `json:"windowWidth,omitempty"`
-	WindowHeight    int    `json:"windowHeight,omitempty"`
-	WindowX         int    `json:"windowX,omitempty"`
-	WindowY         int    `json:"windowY,omitempty"`
-	WindowHasPos    bool   `json:"windowHasPos,omitempty"`
-	WindowMaximized bool   `json:"windowMaximized,omitempty"`
+	Theme string `json:"theme"`
+	// LogMode is readable or verbose.
+	LogMode string `json:"logMode"`
+	// NotificationTipDismissed hides the Windows notifications tip for good.
+	NotificationTipDismissed bool `json:"notificationTipDismissed"`
+
+	SetupWidth      int  `json:"setupWidth,omitempty"`
+	SideWidth       int  `json:"sideWidth,omitempty"`
+	WindowWidth     int  `json:"windowWidth,omitempty"`
+	WindowHeight    int  `json:"windowHeight,omitempty"`
+	WindowX         int  `json:"windowX,omitempty"`
+	WindowY         int  `json:"windowY,omitempty"`
+	WindowHasPos    bool `json:"windowHasPos,omitempty"`
+	WindowMaximized bool `json:"windowMaximized,omitempty"`
 }
 
 type deviceInfo struct {
@@ -201,6 +205,7 @@ type App struct {
 	shuttingDown  bool
 	retiming      bool
 	historyMu     sync.Mutex
+	settingsMu    sync.Mutex
 	emitEvent     func(scraper.Event)
 	emitDrop      func(string)
 	captureScreen func(context.Context, string, string) ([]byte, error)
@@ -314,21 +319,29 @@ func (a *App) saveWindowBounds(ctx context.Context) {
 	if ctx == nil {
 		return
 	}
-	settings := a.LoadSettings()
+	// Ask the window before taking the settings lock, which a save from the
+	// page may hold.
 	maximized := wailsruntime.WindowIsMaximised(ctx)
+	normal := !maximized && !wailsruntime.WindowIsMinimised(ctx)
+	var w, h, x, y int
+	if normal {
+		w, h = wailsruntime.WindowGetSize(ctx)
+		x, y = wailsruntime.WindowGetPosition(ctx)
+	}
+	a.settingsMu.Lock()
+	defer a.settingsMu.Unlock()
+	settings, _, _ := a.readSettings()
 	settings.WindowMaximized = maximized
-	if !maximized && !wailsruntime.WindowIsMinimised(ctx) {
-		w, h := wailsruntime.WindowGetSize(ctx)
+	if normal {
 		if w >= minWindowWidth && h >= minWindowHeight {
 			settings.WindowWidth = w
 			settings.WindowHeight = h
 		}
-		x, y := wailsruntime.WindowGetPosition(ctx)
 		settings.WindowX = x
 		settings.WindowY = y
 		settings.WindowHasPos = true
 	}
-	_ = a.SaveSettings(settings)
+	_ = a.writeSettings(settings)
 }
 
 func (a *App) hasActiveRun() bool {
@@ -395,6 +408,7 @@ func (a *App) defaultSettings() appSettings {
 		PhotoSource:      string(scraper.OriginalPhotos),
 		Alert:            "toast",
 		Theme:            themeSystem,
+		LogMode:          logReadable,
 		SetupWidth:       defaultSetupWidth,
 		SideWidth:        defaultSideWidth,
 	}
@@ -404,6 +418,11 @@ const (
 	themeSystem = "system"
 	themeLight  = "light"
 	themeDark   = "dark"
+)
+
+const (
+	logReadable = "readable"
+	logVerbose  = "verbose"
 )
 
 // usesDark reports whether the window is dark for a theme setting.
@@ -501,6 +520,10 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	case themeLight, themeDark:
 		result.Theme = loaded.Theme
 	}
+	if loaded.LogMode == logVerbose {
+		result.LogMode = logVerbose
+	}
+	result.NotificationTipDismissed = loaded.NotificationTipDismissed
 	if loaded.SetupWidth > 0 {
 		result.SetupWidth = min(maxSetupWidth, max(minSetupWidth, loaded.SetupWidth))
 	}
@@ -520,90 +543,6 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	}
 	result.WindowMaximized = loaded.WindowMaximized
 	return result
-}
-
-func settingsFilePath() (string, error) {
-	root, err := scraper.AppDataDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "settings.json"), nil
-}
-
-func (a *App) LoadSettings() appSettings {
-	fallback := a.defaultSettings()
-	path, err := settingsFilePath()
-	if err != nil {
-		return fallback
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fallback
-	}
-	var loaded appSettings
-	if err := json.Unmarshal(data, &loaded); err != nil {
-		return fallback
-	}
-	return sanitizeSettings(loaded, fallback)
-}
-
-func (a *App) SaveSettings(settings appSettings) error {
-	path, err := settingsFilePath()
-	if err != nil {
-		return err
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	// Preserve saved window geometry and pane widths when form saves omit them.
-	var existing *appSettings
-	loadExisting := func() appSettings {
-		if existing == nil {
-			loaded := a.LoadSettings()
-			existing = &loaded
-		}
-		return *existing
-	}
-	if settings.WindowWidth == 0 && settings.WindowHeight == 0 && !settings.WindowHasPos && !settings.WindowMaximized {
-		prev := loadExisting()
-		settings.WindowWidth = prev.WindowWidth
-		settings.WindowHeight = prev.WindowHeight
-		settings.WindowX = prev.WindowX
-		settings.WindowY = prev.WindowY
-		settings.WindowHasPos = prev.WindowHasPos
-		settings.WindowMaximized = prev.WindowMaximized
-	}
-	if settings.SetupWidth == 0 {
-		settings.SetupWidth = loadExisting().SetupWidth
-	}
-	if settings.SideWidth == 0 {
-		settings.SideWidth = loadExisting().SideWidth
-	}
-	clean := sanitizeSettings(settings, a.defaultSettings())
-	data, err := json.MarshalIndent(clean, "", "  ")
-	if err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(dir, ".settings-*.tmp")
-	if err != nil {
-		return err
-	}
-	tempName := temp.Name()
-	if _, err := temp.Write(append(data, '\n')); err != nil {
-		_ = temp.Close()
-		_ = os.Remove(tempName)
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		_ = os.Remove(tempName)
-		return err
-	}
-	if err := os.Rename(tempName, path); err != nil {
-		_ = os.Remove(tempName)
-		return err
-	}
-	return nil
 }
 
 func (a *App) OpenPath(target string) error {
