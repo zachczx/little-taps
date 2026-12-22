@@ -94,6 +94,10 @@
   let monthFolders = $state(false);
   let settingsOpen = $state(false);
   let theme = $state(storedTheme());
+  let stocktakePhotos = $state(false);
+  // Follows the setting once the app is ready to store the thumbnails.
+  let stocktakePhotosShown = $state(false);
+  let stocktakePhotosQueue = Promise.resolve();
   let setupWidth = $state(368);
   let sideWidth = $state(400);
   let doctorList = $state(null);
@@ -740,6 +744,8 @@
         continueRun = Boolean(settings.continue);
         monthFolders = Boolean(settings.monthFolders);
         theme = settings.theme || 'system';
+        stocktakePhotos = Boolean(settings.stocktakePhotos);
+        applyStocktakePhotos();
         logMode = settings.logMode === 'verbose' ? 'verbose' : 'readable';
         tipDismissed = Boolean(settings.notificationTipDismissed);
         if (settings.setupWidth >= 280 && settings.setupWidth <= 560) {
@@ -790,6 +796,7 @@
       continue: continueRun,
       monthFolders,
       theme,
+      stocktakePhotos,
       logMode,
       notificationTipDismissed: tipDismissed,
       setupWidth,
@@ -859,6 +866,25 @@
     callGo('SetTheme', theme).catch(() => {});
     untrack(saveSettingsNow);
   });
+
+  // Turning the photos off deletes their stored thumbnails. One change is passed
+  // on at a time, so the last one wins.
+  function applyStocktakePhotos() {
+    const on = stocktakePhotos;
+    if (!on) stocktakePhotosShown = false;
+    stocktakePhotosQueue = stocktakePhotosQueue
+      .then(() => callGo('SetStocktakePhotos', on))
+      .catch((error) => {
+        if (!on) flashToast(`The small copies of the photos were not all deleted: ${error}`);
+      })
+      .then(() => (stocktakePhotosShown = stocktakePhotos && on));
+  }
+
+  function showStocktakePhotos(on) {
+    stocktakePhotos = on;
+    applyStocktakePhotos();
+    saveSettingsNow();
+  }
 
   function chooseMode(next) {
     if (busy || next === mode) return;
@@ -1522,6 +1548,13 @@
         run: () => {
           if (!stocktakeRef?.fillAllGaps()) flashToast('No gaps to fill');
         }
+      },
+      {
+        id: 'stocktake-photos',
+        group: 'Stocktake',
+        label: stocktakePhotos ? 'Hide photos in the stocktake' : 'Show photos in the stocktake',
+        detail: stocktakePhotos ? 'Deletes the small copies kept on this PC' : '',
+        run: () => showStocktakePhotos(!stocktakePhotos)
       },
       {
         id: 'months',
@@ -2500,6 +2533,7 @@
           refresh={stockRefresh}
           {monthFolders}
           {busy}
+          photos={stocktakePhotosShown}
           {skipWeekends}
           {skipHolidays}
           {selectedDate}
@@ -2896,6 +2930,7 @@
   bind:skipHolidays
   bind:monthFolders
   bind:theme
+  {stocktakePhotos}
   bind:pace
   bind:alertMode
   bind:stallEnabled
@@ -2908,6 +2943,7 @@
   {testingAlert}
   {testAlertNote}
   onTestAlert={testAlert}
+  onStocktakePhotos={showStocktakePhotos}
   onClose={() => {
     settingsOpen = false;
     testAlertNote = '';

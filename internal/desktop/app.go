@@ -141,6 +141,8 @@ type appSettings struct {
 	Continue         bool    `json:"continue"`
 	// Theme is system, light or dark.
 	Theme string `json:"theme"`
+	// StocktakePhotos shows the saved photos in the stocktake.
+	StocktakePhotos bool `json:"stocktakePhotos"`
 	// LogMode is readable or verbose.
 	LogMode string `json:"logMode"`
 	// NotificationTipDismissed hides the Windows notifications tip for good.
@@ -214,6 +216,7 @@ type App struct {
 	// mica is whether the window opened on Windows' Mica backdrop.
 	mica          bool
 	thumbs        *thumbCache
+	stored        *thumbStore
 	shuttingDown  bool
 	retiming      bool
 	historyMu     sync.Mutex
@@ -534,6 +537,7 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result.MonthFolders = loaded.MonthFolders
 	result.ActivityFeed = loaded.ActivityFeed
 	result.Continue = loaded.Continue
+	result.StocktakePhotos = loaded.StocktakePhotos
 	switch loaded.Theme {
 	case themeLight, themeDark:
 		result.Theme = loaded.Theme
@@ -928,7 +932,7 @@ func (a *App) ReadRunPhoto(file string) (string, error) {
 	if _, ok := previewMimeType(filepath.Ext(full)); !ok {
 		return "", fmt.Errorf("unsupported preview file type: %s", filepath.Base(full))
 	}
-	data, err := a.thumbnails().thumbnail(context.Background(), full, 480)
+	data, err := a.thumbnails().thumbnail(context.Background(), full, 480, nil)
 	if err != nil {
 		return "", err
 	}

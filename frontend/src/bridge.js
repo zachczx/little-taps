@@ -22,8 +22,10 @@ export function onFolderDrop(callback) {
 
 // A saved photo served by the desktop app's asset handler: kind 'thumb' is a
 // small cached JPEG at most width pixels wide, 'photo' is the original file.
-export function photoURL(kind, folder, path, width) {
+// keep lets the app store the thumbnail on disk.
+export function photoURL(kind, folder, path, width, keep = false) {
   const query = new URLSearchParams({ folder: folder.trim(), path });
   if (width) query.set('w', String(width));
+  if (keep) query.set('keep', '1');
   return `/${kind}?${query}`;
 }

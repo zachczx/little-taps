@@ -1692,7 +1692,7 @@ input.slider:disabled {
 .sides.gap .side {
   background: var(--color-warn-surface);
 }
-/* The photos stay toned down, so a month reads as a calendar and a gap is the
+/* With the setting that shows them, the photos stay toned down, so a month reads as a calendar and a gap is the
    strongest thing in it. The day under the pointer shows its own in full. */
 .side {
   overflow: hidden;
@@ -1734,7 +1734,8 @@ input.slider:disabled {
 .calendar :is(td.current, td.selected) .sides.worded {
   bottom: 26px;
 }
-.sides.gap {
+.sides.gap,
+.sides.saved:not(:has(img:not([hidden]))) {
   gap: 0;
 }
 .day-button:hover .sides {
@@ -2106,7 +2107,7 @@ input.slider:disabled {
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  padding: 4px var(--space-1);
+  padding: var(--space-2) var(--space-1);
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
@@ -2129,17 +2130,30 @@ input.slider:disabled {
 .activity-days time {
   font-size: var(--text-body);
 }
+.activity-days .bar {
+  height: 8px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+.activity-days .bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-tonal);
+}
+.photos .activity-row-button {
+  padding-block: 4px;
+}
 /* As many whole photos as the row has room for: the rest wrap out of sight. */
 .activity-days .strip {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  height: 28px;
+  height: 54px;
   overflow: hidden;
 }
 .strip img {
-  width: 36px;
-  height: 28px;
+  width: 72px;
+  height: 54px;
   border-radius: 4px;
   background: var(--color-inset);
   object-fit: cover;
@@ -2454,6 +2468,10 @@ input.slider:disabled {
   :root select::picker-icon {
     forced-color-adjust: none;
     background: CanvasText;
+  }
+  .activity-days .bar span {
+    forced-color-adjust: none;
+    background: Highlight;
   }
   .progress-fill {
     background: Highlight;
