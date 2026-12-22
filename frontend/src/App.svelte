@@ -665,13 +665,21 @@
     if (src) viewer = { sources: [{ src, label, overlay }], index: 0 };
   }
 
+  // A file's path inside a folder, with forward slashes, or '' when it is not in it.
+  function insideFolder(file, folder) {
+    const root = folder.trim().replaceAll('/', '\\').replace(/\\+$/, '');
+    const normal = file.replaceAll('/', '\\');
+    return root && normal.toLowerCase().startsWith(`${root.toLowerCase()}\\`)
+      ? normal.slice(root.length + 1).replaceAll('\\', '/')
+      : '';
+  }
+
   // Opens a file a run saved, given its full path, at full size when it is
   // inside the save folder.
   function viewSavedFile(file, fallbackSrc) {
-    const root = output.trim().replaceAll('/', '\\').replace(/\\+$/, '');
-    const normal = file.replaceAll('/', '\\');
-    if (root && normal.toLowerCase().startsWith(`${root.toLowerCase()}\\`)) {
-      viewer = { photos: [normal.slice(root.length + 1).replaceAll('\\', '/')], index: 0 };
+    const path = insideFolder(file, output);
+    if (path) {
+      viewer = { photos: [path], index: 0 };
     } else {
       viewScreenshot(fallbackSrc, file.split(/[\\/]/).pop());
     }
@@ -992,7 +1000,7 @@
         question = { ...question, screenshot: src };
       }
     } catch (error) {
-      message = String(error);
+      flashToast(String(error));
     } finally {
       capturingShot = false;
     }
@@ -1313,21 +1321,25 @@
     }
   }
 
-  async function revealRunFile(file) {
+  async function revealRunFile(file, past) {
     try {
-      await callGo('RevealRunFile', file);
+      const path = past && insideFolder(file, past.output);
+      if (path) await callGo('RevealInExplorer', past.output, path);
+      else await callGo('RevealRunFile', file);
     } catch (error) {
       flashToast(String(error));
     }
   }
 
-  function eventMenu(menuEvent, event) {
+  // past is the record of a run that is not this window's, whose files are found
+  // through its own folder.
+  function eventMenu(menuEvent, event, past = null) {
     menuEvent.preventDefault();
     const items = [{ label: 'Copy message', action: () => copyText(event.message) }];
     if (event.file) {
       items.push(
         { label: 'Copy path', action: () => copyText(event.file) },
-        { label: 'Reveal in Explorer', action: () => revealRunFile(event.file) }
+        { label: 'Reveal in Explorer', action: () => revealRunFile(event.file, past) }
       );
     }
     if (event.current) {
@@ -1358,7 +1370,7 @@
       question = null;
       if (viewer?.sources) viewer = null;
     } catch (error) {
-      message = String(error);
+      flashToast(String(error));
     } finally {
       answering = false;
     }
@@ -1384,7 +1396,7 @@
         saveSettingsNow();
       }
     } catch (error) {
-      message = String(error);
+      flashToast(String(error));
     }
   }
 
@@ -1392,7 +1404,7 @@
     try {
       await callGo('OpenPath', target);
     } catch (error) {
-      message = String(error);
+      flashToast(String(error));
     }
   }
 
@@ -1850,7 +1862,7 @@
     elapsed={formatElapsed(record.seconds)}
     verbose={logMode === 'verbose'}
     onMenu={(event, report) => openLogMenu(event, report, { ...record, events: lines })}
-    onEventMenu={eventMenu}
+    onEventMenu={(menuEvent, event) => eventMenu(menuEvent, event, record)}
   />
   {#if problem}<p class="help-text">{problem}</p>{/if}
 {/snippet}
@@ -2727,7 +2739,10 @@
         aria-labelledby="side-tab-log"
         hidden={sideTab !== 'log'}
       >
-        {#if busy || events.length || message}
+        {#if message && !busy && !events.length && status !== 'error'}
+          <div class="notice" role="status"><p>{humaniseDates(message)}</p></div>
+        {/if}
+        {#if busy || events.length}
           {#if !busy && runStartedAt}
             <h3 class="run-when">
               Last run, {formatRunStart(new Date(runStartedAt).toISOString())}
@@ -2812,35 +2827,38 @@
             {/if}
           </div>
 
-          <RunReport
-            mode={runMode}
-            {events}
-            total={totalEvents}
-            {saved}
-            {current}
-            elapsed={runStartedAt ? formatElapsed(elapsedSeconds) : ''}
-            live={busy}
-            verbose={logMode === 'verbose'}
-            onMenu={(event, report) =>
-              openLogMenu(event, report, {
-                events,
-                output: output.trim(),
-                logFile,
-                diagnosticsDir
-              })}
-            onEventMenu={eventMenu}
-          >
-            {#snippet pace()}
-              {#if throughputText || heartbeatText}
-                <div class="run-pace-bar" role="status">
-                  {#if throughputText}<span>{throughputText}</span>{/if}
-                  {#if heartbeatText}
-                    <span class={{ 'heartbeat-warn': heartbeatWarn }}>{heartbeatText}</span>
-                  {/if}
-                </div>
-              {/if}
-            {/snippet}
-          </RunReport>
+          <!-- A new run starts with its own filter, open days and scroll position. -->
+          {#key runStartedAt}
+            <RunReport
+              mode={runMode}
+              {events}
+              total={totalEvents}
+              {saved}
+              {current}
+              elapsed={runStartedAt ? formatElapsed(elapsedSeconds) : ''}
+              live={busy}
+              verbose={logMode === 'verbose'}
+              onMenu={(event, report) =>
+                openLogMenu(event, report, {
+                  events,
+                  output: output.trim(),
+                  logFile,
+                  diagnosticsDir
+                })}
+              onEventMenu={eventMenu}
+            >
+              {#snippet pace()}
+                {#if throughputText || heartbeatText}
+                  <div class="run-pace-bar" role="status">
+                    {#if throughputText}<span>{throughputText}</span>{/if}
+                    {#if heartbeatText}
+                      <span class={{ 'heartbeat-warn': heartbeatWarn }}>{heartbeatText}</span>
+                    {/if}
+                  </div>
+                {/if}
+              {/snippet}
+            </RunReport>
+          {/key}
         {:else if lastRun}
           <h3 class="run-when">Last run, {formatRunStart(lastRun.record.started)}</h3>
           {@render pastRun(lastRun)}

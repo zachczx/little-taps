@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { asSentence, describeEvent, describeStep, shortDate } from './dates.js';
-  import { dayTitle, groupByDay, isDiagnosticsNote, logFilters } from './log.js';
+  import { dayTitle, groupByDay, isClosing, isDiagnosticsNote, logFilters } from './log.js';
 
   // One run's log, live or read from its file. events are newest first. The
   // readable log has a line for each day, which opens to show its steps; verbose
@@ -91,7 +91,7 @@
 </script>
 
 {#snippet line(event, day = '')}
-  {const kind = $derived(isDiagnosticsNote(event) ? 'progress' : event.kind)}
+  {const kind = $derived(isDiagnosticsNote(event) || isClosing(event) ? 'progress' : event.kind)}
   <li class={`event-${kind}`} oncontextmenu={(menuEvent) => onMenu(menuEvent, event)}>
     <span class="event-icon" aria-hidden="true">
       <Icon name={iconNames[kind] ?? 'dot'} size={14} />
@@ -139,7 +139,14 @@
               onclick={() => (toggled[row.id] = !open)}
             >
               <span class="event-icon" aria-hidden="true">
-                <Icon name={row.attention ? 'priority' : row.settled ? 'check' : 'dot'} size={14} />
+                <Icon
+                  name={row.attention
+                    ? 'priority'
+                    : row.outcome && row.outcome !== 'passed'
+                      ? 'check'
+                      : 'dot'}
+                  size={14}
+                />
               </span>
               <span class="log-day-title">
                 {dayTitle(row, live && row.date === current)}
@@ -151,7 +158,7 @@
               </span>
             </button>
             {#if open}
-              <ol>
+              <ol aria-live="off">
                 {#each row.steps as step (step.id)}
                   {@render line(step, row.date)}
                 {/each}

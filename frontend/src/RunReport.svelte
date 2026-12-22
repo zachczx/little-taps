@@ -10,7 +10,7 @@
   let {
     mode,
     events,
-    total = events.length,
+    total = events.filter((event) => event.kind !== 'timing').length,
     saved,
     current = '',
     elapsed = '',

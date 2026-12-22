@@ -1,4 +1,4 @@
-import { countSkippedDays, shortDate } from './dates.js';
+import { countSkippedDays, hasClock, shortDate } from './dates.js';
 
 // What the lines of a run's log mean, for the live log and one read from a file.
 // Events are { id, kind, message, time, current?, file? }, newest first.
@@ -23,7 +23,8 @@ export function isNotedMissing(event) {
 
 export function isIssue(event) {
   return (
-    ['error', 'alert', 'question'].includes(event.kind) ||
+    ['error', 'question'].includes(event.kind) ||
+    (event.kind === 'alert' && !isClosing(event)) ||
     (event.kind === 'warning' && !isNotedMissing(event) && !isDiagnosticsNote(event))
   );
 }
@@ -68,7 +69,7 @@ export function parseRunLog(text) {
     } else if (raw && events.length) {
       events[events.length - 1].message += `\n${raw}`;
     } else if (raw) {
-      events.push({ id, time: '', kind: 'info', message: raw });
+      events.push({ id, time: '', kind: 'info', message: raw, cut: true });
     }
   });
   return events.reverse();
@@ -84,22 +85,35 @@ export function logText(events) {
     .join('\n');
 }
 
-// Progress lines worth a row of their own outside a day.
-const readableProgress = /^(Skipped|Already|Reached|Stopped|Starting|Continuing|Checked|Nothing)/;
+// How a run says that it is over, which the result above the log says too. The
+// other alerts are about something on the way.
+const closing = /^(Attendance|Activity|Checked) /;
+
+// The alert a run ends with. A failure also has an error line of its own.
+export function isClosing(event) {
+  return event.kind === 'alert' && closing.test(event.message);
+}
+
+// Steps between days, or about where the run starts and ends. Some name a day that
+// the run did not read.
+const betweenDays =
+  /^(Continuing from|Starting from|Reached|Stopped|Already have|Finding|The app lists|Nothing saved yet)\b/;
 
 // Lines about the whole run, not the day it was on when they came.
 function isAboutRun(event) {
-  return (
-    ['error', 'finished', 'stopped', 'info'].includes(event.kind) ||
-    isDiagnosticsNote(event) ||
-    (event.kind === 'progress' && !event.current && readableProgress.test(event.message)) ||
-    (event.kind === 'alert' && /^(Attendance|Activity) /.test(event.message))
-  );
+  if (['error', 'finished', 'stopped', 'info'].includes(event.kind)) return true;
+  if (event.kind === 'progress') {
+    return betweenDays.test(event.message) || (!event.current && closing.test(event.message));
+  }
+  return isDiagnosticsNote(event) || isClosing(event) || /PNG or GIF/.test(event.message);
 }
 
+// Whether a line outside any day is worth a row in the readable log.
 function isReadable(event) {
+  if (event.cut) return true;
   if (['finished', 'stopped', 'info', 'timing'].includes(event.kind)) return false;
-  return event.kind !== 'progress' || readableProgress.test(event.message);
+  if (isClosing(event)) return !/ stopped: /.test(event.message);
+  return event.kind !== 'progress' || isAboutRun(event);
 }
 
 // The readable log: a row for each day a run was on, holding its steps, and a row
@@ -116,6 +130,8 @@ export function groupByDay(events) {
       if (isReadable(event)) rows.push({ id: event.id, event });
       // The day it failed on is where to look.
       if (event.kind === 'error' && day) day.failed = true;
+      // What comes after the end is not about the last day.
+      if (isClosing(event)) day = null;
       continue;
     }
     if (event.current && event.current !== day?.date) {
@@ -133,47 +149,54 @@ const sides = { signIn: 'sign-in', signOut: 'sign-out' };
 // How a day went, such as "both saved", and whether it has a line to look at.
 function describeDay({ steps, failed = false }) {
   const retries = steps.filter(logFilters.retry).length;
-  const issue = steps.some(isIssue);
-  const attention = failed || issue || retries > 0 || steps.some(isNotedMissing);
-  const results = [];
-  const attendance = steps.some(
-    (step) => /^Attendance \S+: /.test(step.message) || /(sign-in|sign-out) /.test(step.message)
-  );
-  if (attendance) {
-    const outcome = (side) => {
-      if (steps.some((step) => step.kind === 'saved' && step.message.includes(side)))
-        return 'saved';
-      if (steps.some((step) => isNotedMissing(step) && step.message.includes(side))) {
-        return 'has no photo';
-      }
-      return steps.some((step) => isAlreadySaved(step) && step.message.startsWith(side))
-        ? 'already saved'
-        : '';
-    };
-    const [first, second] = [outcome(sides.signIn), outcome(sides.signOut)];
-    if (first && first === second) {
-      results.push({ saved: 'both saved', 'already saved': 'already saved' }[first] ?? 'no photos');
-    } else {
-      if (first) results.push(`sign-in ${first}`);
-      if (second) results.push(`sign-out ${second}`);
-    }
-  } else {
-    const saved = steps.filter(logFilters.saved).length;
-    if (saved) results.push(`${saved} photo${saved === 1 ? '' : 's'} saved`);
-    else if (steps.some(isAlreadySaved)) results.push('already saved');
-    else if (steps.every((step) => step.message.startsWith('Passing '))) results.push('passed');
-  }
-  if (retries) results.push(`${retries} ${retries === 1 ? 'retry' : 'retries'}`);
+  const outcome = checkOutcome(steps) || attendanceOutcome(steps) || photoOutcome(steps);
   return {
-    outcome: results.join(', '),
-    settled: results.length > (retries ? 1 : 0),
-    attention,
+    outcome,
+    retries,
+    attention: failed || retries > 0 || steps.some(isIssue) || steps.some(isNotedMissing),
     time: steps[0].time
   };
 }
 
+// A check of the saved photos counts them: "3 of 5 saved".
+function checkOutcome(steps) {
+  const counted = /^(?:Checked|Missing photos on|More photos on) .*?: (.+)$/;
+  return steps.map((step) => counted.exec(step.message)?.[1]).find(Boolean) ?? '';
+}
+
+function attendanceOutcome(steps) {
+  const read = steps
+    .map((step) => /^Attendance \S+: sign-in "(.*?)", sign-out "(.*?)"$/.exec(step.message))
+    .find(Boolean);
+  const outcome = (side) => {
+    const about = (test) => steps.some((step) => test(step) && step.message.includes(side));
+    if (about(logFilters.saved)) return 'saved';
+    if (about(isNotedMissing)) return 'has no photo';
+    return about(isAlreadySaved) ? 'already saved' : '';
+  };
+  const [signIn, signOut] = [outcome(sides.signIn), outcome(sides.signOut)];
+  if (signIn && signIn === signOut) {
+    return { saved: 'both saved', 'already saved': 'already saved' }[signIn] ?? 'no photos';
+  }
+  if (signIn || signOut) {
+    return [signIn && `sign-in ${signIn}`, signOut && `sign-out ${signOut}`]
+      .filter(Boolean)
+      .join(', ');
+  }
+  return read && !hasClock(read[1]) && !hasClock(read[2]) ? 'no times in the app' : '';
+}
+
+function photoOutcome(steps) {
+  const saved = steps.filter(logFilters.saved).length;
+  if (saved) return `${saved} photo${saved === 1 ? '' : 's'} saved`;
+  if (steps.some(isAlreadySaved)) return 'already saved';
+  if (steps.some((step) => / has no photos$/.test(step.message))) return 'no photos in the app';
+  return steps.every((step) => step.message.startsWith('Passing ')) ? 'passed' : '';
+}
+
 // A day's row as one line of text.
-export function dayTitle(row, reading) {
-  const rest = row.outcome || (reading ? 'reading' : 'nothing saved');
-  return `${shortDate(row.date)}, ${rest}`;
+export function dayTitle({ date, outcome, retries }, reading) {
+  const parts = [shortDate(date), outcome || (reading ? 'reading' : 'nothing saved')];
+  if (retries) parts.push(`${retries} ${retries === 1 ? 'retry' : 'retries'}`);
+  return parts.join(', ');
 }
