@@ -10,3 +10,5 @@ func pointOnMonitor(x, y int) bool { return true }
 func moveWindow(x, y int) bool { return false }
 
 func systemPrefersDark() bool { return false }
+
+func supportsMica() bool { return false }

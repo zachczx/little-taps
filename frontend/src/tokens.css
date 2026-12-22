@@ -135,6 +135,17 @@
   --shadow-overlay: 0 26px 60px -18px #000000cc;
   --shadow-float: 0 14px 32px -10px #000000b8;
 }
+/* On Mica the canvas is Windows' own, a grey near #f3f3f3 or #202020 tinted by the
+   wallpaper. The dark one is lighter than this theme's canvas, so the surfaces
+   above it step up too. */
+:root[data-mica][data-theme='dark'] {
+  --color-paper: #2a2d2c;
+  --color-field: #2a2d2c;
+  --color-sheet: #2f3231;
+  --color-inset: #373b39;
+  --color-inset-hover: #424644;
+  --color-subtle: #a9afac;
+}
 /* Windows' "Transparency effects" setting turned off. */
 @media (prefers-reduced-transparency: reduce) {
   :root {

@@ -15,6 +15,12 @@ body {
   line-height: 20px;
   user-select: none;
 }
+/* Windows' Mica shows through, unless its transparency effects are off. */
+@media (prefers-reduced-transparency: no-preference) {
+  :root[data-mica] body {
+    background: transparent;
+  }
+}
 input,
 textarea,
 .event-list,

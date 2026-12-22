@@ -3,12 +3,16 @@
 package desktop
 
 import (
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
 var (
 	procMonitorFromPoint = user32DLL.NewProc("MonitorFromPoint")
 	procSetWindowPos     = user32DLL.NewProc("SetWindowPos")
+	procSystemParamsInfo = user32DLL.NewProc("SystemParametersInfoW")
 )
 
 // pointOnMonitor reports whether a point in virtual-screen coordinates lies
@@ -45,4 +49,39 @@ func systemPrefersDark() bool {
 	defer key.Close()
 	light, _, err := key.GetIntegerValue("AppsUseLightTheme")
 	return err == nil && light == 0
+}
+
+// micaBuild is Windows 11 22H2, the first with the backdrop Wails asks for.
+// Older versions would get a plain blur of whatever is behind the window.
+const micaBuild = 22621
+
+// supportsMica reports whether the window can sit on Windows' Mica backdrop.
+// Windows draws none with its transparency effects off or in a contrast theme.
+func supportsMica() bool {
+	if _, _, build := windows.RtlGetNtVersionNumbers(); build < micaBuild {
+		return false
+	}
+	return transparencyEffectsOn() && !contrastThemeOn()
+}
+
+func transparencyEffectsOn() bool {
+	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer key.Close()
+	on, _, err := key.GetIntegerValue("EnableTransparency")
+	return err == nil && on != 0
+}
+
+func contrastThemeOn() bool {
+	const spiGetHighContrast, hcfHighContrastOn = 0x0042, 0x0001
+	info := struct {
+		size   uint32
+		flags  uint32
+		scheme *uint16
+	}{}
+	info.size = uint32(unsafe.Sizeof(info))
+	ok, _, _ := procSystemParamsInfo.Call(spiGetHighContrast, uintptr(info.size), uintptr(unsafe.Pointer(&info)), 0)
+	return ok != 0 && info.flags&hcfHighContrastOn != 0
 }
