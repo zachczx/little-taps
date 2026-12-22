@@ -75,6 +75,10 @@ type Options struct {
 	// photo. Date and StartTime are not used then.
 	Feed  bool
 	Month string
+	// FeedFrom, YYYY-MM-DD in Month, resumes a feed run at that day: the run
+	// saves it and older days of the month, and does not read newer ones.
+	// Empty means the whole month.
+	FeedFrom string
 }
 
 // Plan is a validated run returned by Prepare.
@@ -157,7 +161,7 @@ func Prepare(options Options) (Plan, error) {
 	switch options.Mode {
 	case ActivityMode:
 		if options.Feed {
-			first, _, err := feedMonth(options.Month)
+			first, _, err := feedRange(options.Month, options.FeedFrom)
 			if err != nil {
 				return Plan{}, err
 			}
@@ -268,7 +272,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	switch plan.options.Mode {
 	case ActivityMode:
 		if plan.options.Feed {
-			return runActivityFeed(ctx, adb, undated, plan.layout(), plan.options.Month, plan.options.MaxItems,
+			return runActivityFeed(ctx, adb, undated, plan.layout(), plan.options.Month, plan.options.FeedFrom, plan.options.MaxItems,
 				plan.options.DownloadAttempts, notify, plan.options.StallAfter)
 		}
 		return runActivity(ctx, adb, undated, plan.layout(), plan.start, plan.options.MaxItems,

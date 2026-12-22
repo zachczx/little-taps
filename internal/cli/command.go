@@ -47,6 +47,7 @@ func ScrapeArgs(options scraper.Options) []string {
 	case scraper.ActivityMode:
 		number("max-photos", options.MaxItems, defaults.MaxItems)
 		if options.Feed {
+			text("from", options.FeedFrom, defaults.FeedFrom)
 			args = append(args, "--feed", options.Month)
 			break
 		}

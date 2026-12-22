@@ -70,7 +70,7 @@
 
   function useForRun() {
     onPickDate(date);
-    note = `${mode === 'attendance' ? 'Stop' : 'Photo'} date set to ${shortDate(date)}.`;
+    note = `${mode === 'attendance' ? 'Stop' : 'Run'} date set to ${shortDate(date)}.`;
   }
 
   function view(relPath) {

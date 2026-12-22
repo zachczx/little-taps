@@ -34,6 +34,12 @@ export function monthName(month) {
   return month && format(`${month}-01`, { month: 'long', year: 'numeric' });
 }
 
+// The last day of a month such as 2026-12, as 2026-12-31.
+export function monthEnd(month) {
+  const [year, number] = month.split('-').map(Number);
+  return `${month}-${new Date(year, number, 0).getDate()}`;
+}
+
 // Rewrites the ISO dates inside a message, and leaves those that are part of a
 // filename or a path.
 export function humaniseDates(text) {
