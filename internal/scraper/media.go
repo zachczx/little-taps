@@ -229,6 +229,20 @@ func (u *undatedPhotos) add(file string, stamp time.Time) {
 	}
 }
 
+// set changes the timestamp of a photo already collected, or adds it.
+func (u *undatedPhotos) set(file string, stamp time.Time) {
+	if u == nil {
+		return
+	}
+	for i := range u.photos {
+		if u.photos[i].file == file {
+			u.photos[i].stamp = stamp
+			return
+		}
+	}
+	u.add(file, stamp)
+}
+
 // finalizePhoto writes the timestamp into a staged photo and moves it to its
 // final name. A photo that is not a JPEG gets only file times; it is added to
 // undated and a warning is reported.
