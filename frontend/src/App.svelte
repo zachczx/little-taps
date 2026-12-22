@@ -1116,8 +1116,8 @@
       status = event.kind;
       message = event.message;
     }
-    // The gaps are filled, so the next run is a daily one again. A run that
-    // failed or was stopped keeps the date, to carry on.
+    // The run Fill gaps was for is over, so the next one is a daily run again.
+    // One that failed or was stopped keeps the date, to carry on.
     if (event.kind === 'finished' && runFilledUntil && runFilledUntil === filledUntil) {
       until = '';
       filledUntil = '';
@@ -1454,8 +1454,9 @@
 
   function fillGaps(earliestGap) {
     if (busy) return;
+    // The same date typed by the owner stays the owner's.
+    if (until !== earliestGap) filledUntil = earliestGap;
     until = earliestGap;
-    filledUntil = earliestGap;
     continueRun = false;
   }
 

@@ -1788,6 +1788,10 @@ input.slider:disabled {
   color: var(--color-ink);
   font-weight: 500;
 }
+/* Muted text would be too faint over the hatch. */
+.sides ~ .holiday-name {
+  color: var(--color-ink);
+}
 /* A saved day is the ordinary case, so its tick is quiet. */
 .day-mark.tick {
   color: var(--color-muted);

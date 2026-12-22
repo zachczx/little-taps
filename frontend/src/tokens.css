@@ -17,7 +17,7 @@
   --color-inset: #e6e8e6; /* surface container high */
   --color-inset-hover: #dfe2e0; /* surface container highest */
   /* The lines over a day noted as having no photo. */
-  --color-hatch: color-mix(in srgb, var(--color-outline) 45%, var(--color-inset));
+  --color-hatch: color-mix(in srgb, var(--color-outline) 25%, var(--color-inset));
   --color-hover: color-mix(in srgb, var(--color-ink) 7%, transparent);
   --color-ink: #1a1c1b; /* on surface */
   --color-muted: #434846; /* on surface variant */
