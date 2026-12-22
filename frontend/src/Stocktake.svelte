@@ -242,16 +242,6 @@
     return `${prefix}01`;
   });
 
-  let restLabel = $derived(
-    skipWeekends && skipHolidays
-      ? 'Weekend or holiday, skipped'
-      : skipWeekends
-        ? 'Weekend, skipped'
-        : skipHolidays
-          ? 'Holiday, skipped'
-          : 'Weekend or holiday'
-  );
-
   // Shows the next date of a kind after the selected one, newest first,
   // wrapping to the newest.
   function jumpToGap(kind) {
@@ -314,15 +304,16 @@
     const cells = Array((first.getDay() + 6) % 7).fill(null);
     for (let day = 1; day <= days; day++) {
       const key = `${month.year}-${pad(month.month + 1)}-${pad(day)}`;
-      const weekday = new Date(month.year, month.month, day).getDay();
+      const gap = missingSet.has(key);
+      const record = byDate.get(key);
       cells.push({
         day,
         key,
-        weekend: weekday === 0 || weekday === 6,
         holiday: holidays.get(key),
         expected: expected(key),
-        gap: missingSet.has(key),
-        record: byDate.get(key)
+        gap,
+        record,
+        mark: dayMark(gap, record)
       });
     }
     while (cells.length % 7) cells.push(null);
@@ -458,6 +449,18 @@
       : `${name}: photo (${entry.time})`;
   }
 
+  // The word or tick in a day's cell: { text, end } where end puts it on the
+  // sign-out side, or null when there is nothing to say.
+  function dayMark(gap, record) {
+    if (gap) return { text: 'Missing' };
+    if (!record) return null;
+    const { signIn, signOut } = record;
+    if (signIn?.status === 'missing' || signOut?.status === 'missing') {
+      return { text: 'Noted', end: signIn?.status !== 'missing' };
+    }
+    return signIn && signOut ? { tick: true, end: true } : { text: '1 of 2', end: !signIn };
+  }
+
   function cellLabel(cell) {
     const date = longDate(cell.key);
     let named = cell.holiday ? `${date} (${cell.holiday})` : date;
@@ -482,7 +485,7 @@
     </div>
 
     {#if summary.dates}
-      <div class="gaps" aria-labelledby="gaps-heading">
+      <div class={['gaps', { open: gapCount }]} role="group" aria-labelledby="gaps-heading">
         <div class="gaps-head">
           <h3 id="gaps-heading">
             {gapCount ? 'Gaps' : 'No gaps'}
@@ -505,12 +508,11 @@
             {#each gapKinds as kind (kind.key)}
               {#if gaps[kind.key].length}
                 <button
-                  class={['gap-chip', kind.key]}
+                  class="gap-chip"
                   type="button"
                   onclick={() => jumpToGap(kind.key)}
                   title="Show the next of these dates"
                 >
-                  <i aria-hidden="true"></i>
                   <strong>{gaps[kind.key].length}</strong>
                   {kind.label(gaps[kind.key].length)}
                 </button>
@@ -523,24 +525,6 @@
     {/if}
 
     <div class="calendar-head">
-      <button
-        class="month-step"
-        type="button"
-        onclick={() => shiftMonth(-1)}
-        aria-label="Previous month"
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <path
-            d="M10 3.5L5.5 8 10 12.5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
-
       <div class="calendar-jump">
         <select
           class="calendar-select"
@@ -562,26 +546,44 @@
             <option value={y}>{y}</option>
           {/each}
         </select>
-        <button class="link-button" type="button" onclick={jumpToLatest}>Latest</button>
       </div>
-
-      <button
-        class="month-step"
-        type="button"
-        onclick={() => shiftMonth(1)}
-        aria-label="Next month"
-      >
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <path
-            d="M6 3.5L10.5 8 6 12.5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
+      <div class="calendar-steps">
+        <button class="link-button" type="button" onclick={jumpToLatest}>Latest</button>
+        <button
+          class="month-step"
+          type="button"
+          onclick={() => shiftMonth(-1)}
+          aria-label="Previous month"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M10 3.5L5.5 8 10 12.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          class="month-step"
+          type="button"
+          onclick={() => shiftMonth(1)}
+          aria-label="Next month"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M6 3.5L10.5 8 6 12.5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+      </div>
     </div>
 
     <table class="calendar" bind:this={calendarEl}>
@@ -597,12 +599,7 @@
               {#if cell}
                 <td
                   class={{
-                    weekend: cell.weekend,
-                    holiday: !!cell.holiday,
-                    rest: !cell.expected,
-                    future: cell.key > today,
                     today: cell.key === today,
-                    gap: cell.gap,
                     current: cell.key === current,
                     selected: cell.key === selectedDate
                   }}
@@ -620,14 +617,37 @@
                     aria-current={cell.key === today ? 'date' : undefined}
                     onclick={() => toggleDate(cell.key)}
                   >
+                    {#if cell.record || (cell.expected && cell.key <= today)}
+                      <span
+                        class={['sides', { gap: cell.gap, saved: cell.mark?.tick }]}
+                        aria-hidden="true"
+                      >
+                        <span class={['side', cell.record?.signIn?.status]}></span>
+                        <span class={['side', cell.record?.signOut?.status]}></span>
+                      </span>
+                    {/if}
                     <span class="day-number">
                       {cell.day}
                     </span>
                     {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
-                    <span class="sides" aria-hidden="true">
-                      <span class={['side', cell.record?.signIn?.status]}></span>
-                      <span class={['side', cell.record?.signOut?.status]}></span>
-                    </span>
+                    {#if cell.mark}
+                      <span class={['day-mark', { end: cell.mark.end, tick: cell.mark.tick }]}>
+                        {#if cell.mark.tick}
+                          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                            <path
+                              d="M3.2 8.4l3 3 6.6-6.8"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.8"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            />
+                          </svg>
+                        {:else}
+                          {cell.mark.text}
+                        {/if}
+                      </span>
+                    {/if}
                   </button>
                 </td>
               {:else}
@@ -638,15 +658,6 @@
         {/each}
       </tbody>
     </table>
-
-    <div class="legend" aria-hidden="true">
-      <span><i class="side photo"></i>Photo saved</span>
-      <span><i class="side missing"></i>No photo, noted</span>
-      <span><i class="side gap"></i>Missing</span>
-      <span><i class="side"></i>Not saved yet</span>
-      <span><i class="rest-swatch"></i>{restLabel}</span>
-      <span>Click a date for its photos</span>
-    </div>
   {:else if stock && mode === 'activity'}
     <div class="stock-summary">
       <div><strong>{activityDays.length}</strong><span>dates saved</span></div>
