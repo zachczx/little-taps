@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,10 +35,11 @@ const (
 	// kilobytes each, beside the larger ones of the day details.
 	thumbCacheEntries = 1200
 	thumbQuality      = 82
-	// Decoding a 12-megapixel JPEG takes a moment and a lot of memory, so
-	// only a few run at once.
-	thumbDecoders = 2
 )
+
+// Decoding a photo takes a moment and a lot of memory, so only a few run at
+// once, on at most half the processor so that an emulator beside it keeps up.
+var thumbDecoders = min(6, max(2, runtime.NumCPU()/2))
 
 type thumbKey struct {
 	path  string
@@ -94,8 +96,9 @@ func (c *thumbCache) put(key thumbKey, data []byte) {
 
 // thumbnail returns a JPEG of the photo at full, at most width pixels wide. It
 // gives up its place in the queue when ctx ends, so photos scrolled past do not
-// hold up the ones on screen.
-func (c *thumbCache) thumbnail(ctx context.Context, full string, width int) ([]byte, error) {
+// hold up the ones on screen. With a store, the thumbnail is read from it when
+// it can be and kept there.
+func (c *thumbCache) thumbnail(ctx context.Context, full string, width int, store *thumbStore) ([]byte, error) {
 	info, err := os.Stat(full)
 	if err != nil {
 		return nil, err
@@ -107,7 +110,16 @@ func (c *thumbCache) thumbnail(ctx context.Context, full string, width int) ([]b
 		return nil, errors.New("photo is too large to preview")
 	}
 	key := thumbKey{path: full, mod: info.ModTime(), size: info.Size(), width: width}
+	if store != nil {
+		if data, ok := store.get(key); ok {
+			c.put(key, data)
+			return data, nil
+		}
+	}
 	if data, ok := c.get(key); ok {
+		if store != nil {
+			store.put(key, data)
+		}
 		return data, nil
 	}
 	select {
@@ -134,6 +146,9 @@ func (c *thumbCache) thumbnail(ctx context.Context, full string, width int) ([]b
 		return nil, err
 	}
 	c.put(key, out.Bytes())
+	if store != nil {
+		store.put(key, out.Bytes())
+	}
 	return out.Bytes(), nil
 }
 
@@ -187,7 +202,8 @@ func shrink(img image.Image, width int) image.Image {
 }
 
 // photoHandler serves /thumb and /photo for files inside a save folder:
-// ?folder=<save folder>&path=<path inside it>[&w=<width>].
+// ?folder=<save folder>&path=<path inside it>[&w=<width>][&keep=1]. keep marks a
+// thumbnail of the stocktake, which may be stored on disk.
 func (a *App) photoHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -232,12 +248,20 @@ func (a *App) photoHandler() http.Handler {
 				width = min(parsed, maxThumbWidth)
 			}
 		}
-		data, err := a.thumbnails().thumbnail(r.Context(), full, width)
+		var store *thumbStore
+		if query.Get("keep") != "" {
+			// Without a store the thumbnail is only made again next time.
+			store, _ = a.thumbnailStore()
+		}
+		data, err := a.thumbnails().thumbnail(r.Context(), full, width, store)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
+		// The cache here is quick, and a copy in the window's own cache would stay
+		// after the stored ones are deleted.
+		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(data)
 	})
 }
