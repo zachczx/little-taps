@@ -618,10 +618,11 @@
                     title={cellLabel(cell)}
                     aria-label={cellLabel(cell)}
                     aria-pressed={cell.key === selectedDate}
+                    aria-current={cell.key === today ? 'date' : undefined}
                     onclick={() => toggleDate(cell.key)}
                   >
                     <span class="day-number">
-                      {cell.day}{#if cell.key === today}<span class="today-label">Today</span>{/if}
+                      {cell.day}
                     </span>
                     {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
                     <span class="sides" aria-hidden="true">
