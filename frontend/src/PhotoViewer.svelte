@@ -3,8 +3,9 @@
   import { useContextMenu } from './menu.js';
 
   // The one full-window image viewer. Saved photos come as photos, paths
-  // inside folder; device screenshots come as sources, { src, label } with a
-  // data URL. Arrow keys step, the wheel zooms at the pointer, a double-click
+  // inside folder; device screenshots come as sources, { src, label,
+  // overlay? } with a data URL, where overlay { width, height, targets } marks
+  // the labelled points a run taps. Arrow keys step, the wheel zooms at the pointer, a double-click
   // toggles fit and 100%, dragging pans, and Escape closes.
   let {
     folder = '',
@@ -36,6 +37,7 @@
   let src = $derived(
     isScreenshot ? (sources[index]?.src ?? '') : path ? photoURL('photo', folder, path) : ''
   );
+  let overlay = $derived(isScreenshot ? (sources[index]?.overlay ?? null) : null);
   let name = $derived(
     isScreenshot ? (sources[index]?.label ?? 'Screenshot') : path.split('/').pop()
   );
@@ -299,6 +301,25 @@
           style:transform={`translate(${position.x}px, ${position.y}px) scale(${shown})`}
           style:visibility={natural.width ? 'visible' : 'hidden'}
         />
+        {#if overlay?.targets?.length && natural.width}
+          <svg
+            class="viewer-overlay"
+            viewBox={`0 0 ${overlay.width} ${overlay.height}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            style:width={`${natural.width}px`}
+            style:height={`${natural.height}px`}
+            style:transform={`translate(${position.x}px, ${position.y}px) scale(${shown})`}
+          >
+            {#each overlay.targets as target (target.label)}
+              <g class="tap-target" transform={`translate(${target.x} ${target.y})`}>
+                <circle r="70" />
+                <path d="M-110 0h70M40 0h70M0 -110v70M0 40v70" />
+                <text class="tap-label" x="0" y="-130" text-anchor="middle">{target.label}</text>
+              </g>
+            {/each}
+          </svg>
+        {/if}
       {/key}
     </div>
     {#if count > 1}

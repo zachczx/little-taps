@@ -373,7 +373,7 @@ kbd {
   gap: 4px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--color-inset);
+  background: var(--color-rule-subtle);
   color: var(--color-muted);
   font-family: var(--font-data);
   font-size: 11px;
@@ -2144,6 +2144,29 @@ input.slider:disabled {
   box-shadow: var(--shadow-float);
   pointer-events: none;
 }
+.status-toast.working {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.toast-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: toast-spin 800ms linear infinite;
+}
+@keyframes toast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-spinner {
+    animation-duration: 2.4s;
+  }
+}
 /* Responsive rules */
 @media (max-width: 900px) {
   .topbar {
@@ -2456,8 +2479,25 @@ input.slider:disabled {
   user-select: none;
   image-rendering: auto;
 }
-.viewer-stage:not(.dragging) img {
+.viewer-stage:not(.dragging) img,
+.viewer-stage:not(.dragging) .viewer-overlay {
   transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+/* The points a run taps, drawn over an enlarged device screenshot */
+.viewer-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.tap-label {
+  fill: #ffffff;
+  stroke: #e2364a;
+  stroke-width: 12;
+  paint-order: stroke;
+  font: 600 44px var(--font-ui);
 }
 .viewer-step {
   flex: none;
@@ -2495,7 +2535,8 @@ input.slider:disabled {
   text-align: right;
 }
 @media (prefers-reduced-motion: reduce) {
-  .viewer-stage img {
+  .viewer-stage img,
+  .viewer-overlay {
     transition: none !important;
   }
 }
@@ -2654,7 +2695,23 @@ input.slider:disabled {
   font-size: 12px;
   text-align: center;
 }
-/* Recent runs, shown in a fresh window */
+/* Current run and History views of the run monitor */
+.monitor-views button {
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  font-size: 13px;
+}
+.view-count {
+  margin-left: var(--space-2);
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-rule-subtle);
+  color: var(--color-muted);
+  font-family: var(--font-data);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+/* Recent runs, in the History view and in a fresh window */
 .recent-runs h3 {
   margin: 0 0 var(--space-2);
   color: var(--color-muted);

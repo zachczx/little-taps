@@ -1,4 +1,6 @@
 <script>
+  import { untrack } from 'svelte';
+
   // A Ctrl+K list of every action in the window. commands are
   // { id, label, group, keys?, detail?, disabled?, run }. Typing filters by
   // every word, arrows move, Enter runs, Escape closes.
@@ -25,9 +27,16 @@
     }
   });
 
+  // A new query selects its first enabled match, so Enter always runs
+  // something when anything can run.
   $effect(() => {
     void query;
-    active = 0;
+    active = untrack(() =>
+      Math.max(
+        0,
+        matches.findIndex((command) => !command.disabled)
+      )
+    );
   });
 
   $effect(() => {
