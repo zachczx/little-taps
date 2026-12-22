@@ -1030,7 +1030,7 @@ func TestWindowOptionsKeepASolidWindowWithoutMica(t *testing.T) {
 		t.Fatalf("without Mica the window should be solid with a coloured title bar: %+v", solid)
 	}
 	mica := windowOptions(windows.Dark, true)
-	if !mica.WindowIsTranslucent || !mica.WebviewIsTransparent || mica.BackdropType != windows.Mica || mica.CustomTheme.DarkModeTitleBar != -1 || mica.CustomTheme.LightModeTitleBar != -1 {
+	if !mica.WindowIsTranslucent || !mica.WebviewIsTransparent || mica.BackdropType != windows.Mica || mica.CustomTheme.DarkModeTitleBar != -2 || mica.CustomTheme.LightModeTitleBar != -2 {
 		t.Fatalf("with Mica the title bar and the page should show the backdrop: %+v", mica)
 	}
 }
