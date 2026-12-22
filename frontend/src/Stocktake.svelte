@@ -7,6 +7,7 @@
 
   // refresh changes whenever the folder may have changed, such as after a save.
   // monthFolders offers to move files into month folders; busy disables mutations.
+  // photos shows the saved photos in place of plain marks.
   // skipWeekends and skipHolidays say which attendance days a run expects.
   let {
     mode,
@@ -15,6 +16,7 @@
     refresh = 0,
     monthFolders = false,
     busy = false,
+    photos = false,
     skipWeekends = true,
     skipHolidays = true,
     selectedDate = '',
@@ -328,8 +330,11 @@
 
   let activityDays = $derived([...(stock?.activity ?? [])].reverse());
   let activityTotal = $derived(activityDays.reduce((sum, day) => sum + day.photos, 0));
-  // More photos than a row has room for at any width of the pane.
-  const stripMost = 24;
+  let activityMost = $derived(Math.max(1, ...activityDays.map((day) => day.photos)));
+  // At least as many photos as a row has room for, so the rest are not loaded:
+  // 116px of the row is always taken, and a photo takes 76px with its gap.
+  let activityWidth = $state(0);
+  let stripMost = $derived(Math.max(1, Math.ceil((activityWidth - 116) / 76)));
 
   // The HH:MM of an activity photo, from a name such as
   // 2026-03-14_110005_003.jpg, or ''.
@@ -480,9 +485,9 @@
 <!-- A saved photo as a small picture. The day's label already names it, and one
      that does not load leaves the plain fill of a saved day. -->
 {#snippet photo(file, width)}
-  {#if file}
+  {#if photos && file}
     <img
-      src={photoURL('thumb', folder, file, width)}
+      src={photoURL('thumb', folder, file, width, true)}
       alt=""
       loading="lazy"
       decoding="async"
@@ -493,7 +498,7 @@
   {/if}
 {/snippet}
 
-<div class={['stocktake', mode]} aria-busy={loading}>
+<div class={['stocktake', mode, { photos }]} aria-busy={loading}>
   {#if error}
     <p class="stock-empty">{error}</p>
   {:else if stock && mode === 'attendance'}
@@ -660,7 +665,7 @@
         : 's'}
     </p>
     {#if activityDays.length}
-      <div class="activity-days" bind:this={activityListEl}>
+      <div class="activity-days" bind:this={activityListEl} bind:clientWidth={activityWidth}>
         {#each activityMonths as group (group.key)}
           <section class="activity-month" aria-label={group.label}>
             <h4>
@@ -683,11 +688,17 @@
                     onclick={() => toggleDate(day.date)}
                   >
                     <time datetime={day.date}>{dayInMonth(day.date)}</time>
-                    <span class="strip" aria-hidden="true">
-                      {#each (day.files ?? []).slice(0, stripMost) as file (file)}
-                        {@render photo(file, 96)}
-                      {/each}
-                    </span>
+                    {#if photos}
+                      <span class="strip" aria-hidden="true">
+                        {#each (day.files ?? []).slice(0, stripMost) as file (file)}
+                          {@render photo(file, 160)}
+                        {/each}
+                      </span>
+                    {:else}
+                      <span class="bar" aria-hidden="true">
+                        <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
+                      </span>
+                    {/if}
                     <span class="activity-span">{day.span}</span>
                     <strong>{day.photos}</strong>
                   </button>

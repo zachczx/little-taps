@@ -9,6 +9,7 @@
     skipHolidays = $bindable(true),
     monthFolders = $bindable(false),
     theme = $bindable('system'),
+    stocktakePhotos = false,
     pace = $bindable(1),
     alertMode = $bindable('toast'),
     stallEnabled = $bindable(true),
@@ -21,6 +22,7 @@
     testingAlert = false,
     testAlertNote = '',
     onTestAlert = () => {},
+    onStocktakePhotos = () => {},
     onClose = () => {}
   } = $props();
 
@@ -77,7 +79,7 @@
       <div class="modal-body">
         {#if busy}
           <p class="modal-busy-note" role="status">
-            A run is in progress. Theme and alert tests remain available; stop the run to edit
+            A run is in progress. Appearance and alert tests remain available; stop the run to edit
             scrape parameters.
           </p>
         {/if}
@@ -91,6 +93,24 @@
               <option value="light">Light</option>
               <option value="dark">Dark</option>
             </select>
+          </div>
+          <div class="field-group">
+            <label class="switch" for="settings-stocktake-photos">
+              <input
+                id="settings-stocktake-photos"
+                type="checkbox"
+                role="switch"
+                checked={stocktakePhotos}
+                onchange={(event) => onStocktakePhotos(event.currentTarget.checked)}
+              />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="field-label">Show photos in the stocktake</span>
+            </label>
+            <p class="help">
+              {stocktakePhotos
+                ? 'Keeps small copies of the photos on this PC so they load quickly. Turning this off deletes the copies.'
+                : 'Shows plain marks and bars. Day details still shows the photos.'}
+            </p>
           </div>
         </section>
 

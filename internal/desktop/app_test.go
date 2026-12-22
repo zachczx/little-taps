@@ -301,6 +301,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.IncludeHolidays = true
 	custom.Continue = true
 	custom.ActivityFeed = true
+	custom.StocktakePhotos = true
 	if err := app.SaveSettings(custom); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +309,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
 		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 ||
-		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue || !loaded.ActivityFeed {
+		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue || !loaded.ActivityFeed || !loaded.StocktakePhotos {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
 	}
 }
@@ -782,11 +783,11 @@ func TestThumbnailLeavesTheQueueWhenTheRequestEnds(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := cache.thumbnail(ctx, file, 20); !errors.Is(err, context.Canceled) {
+	if _, err := cache.thumbnail(ctx, file, 20, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a request that ended should leave the queue, got %v", err)
 	}
 	<-cache.decode
-	if _, err := cache.thumbnail(t.Context(), file, 20); err != nil {
+	if _, err := cache.thumbnail(t.Context(), file, 20, nil); err != nil {
 		t.Fatal(err)
 	}
 }
