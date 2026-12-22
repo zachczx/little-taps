@@ -22,6 +22,8 @@
   --color-action: #176b53; /* primary */
   --color-action-hover: #2a7761;
   --color-action-ink: #ffffff; /* on primary */
+  --color-run: #176b53; /* the run's progress card: primary, or its container in the dark */
+  --color-run-ink: #ffffff;
   --color-secondary: #4c635a; /* secondary: a control that is on */
   --color-secondary-ink: #ffffff;
   --color-tonal: #cee9dc; /* secondary container */
@@ -95,6 +97,8 @@
   --color-action: #89d6b9;
   --color-action-hover: #7ec9ae;
   --color-action-ink: #00382a;
+  --color-run: #00513e;
+  --color-run-ink: #a4f2d4;
   --color-secondary: #b2ccc0;
   --color-secondary-ink: #1e352c;
   --color-tonal: #344c42;

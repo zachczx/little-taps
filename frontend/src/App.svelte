@@ -83,10 +83,8 @@
   let stocktakeRef = $state(null);
   let repairingDates = $state(false);
   let launchingApp = $state(false);
-  // The past run whose log is open in the History view: { record, text }.
+  // The past run whose log is open in the History tab: { record, text }.
   let historyLog = $state(null);
-  // The run monitor shows the current run, or the history of past runs.
-  let monitorView = $state('current');
   // The last preflight screenshot with the points a run would tap on it.
   let preflightShot = $state(null);
   // Finished runs from earlier sessions, newest first.
@@ -281,7 +279,8 @@
 
   const sideTabs = [
     { id: 'monitor', label: 'Run monitor' },
-    { id: 'day', label: 'Day details' }
+    { id: 'day', label: 'Day details' },
+    { id: 'history', label: 'History' }
   ];
 
   // Left and Right move between the side pane's tabs, Home and End to its ends.
@@ -394,6 +393,20 @@
     stopped: 'Stopped',
     question: 'Needs you'
   };
+  // The icon for each kind, as a stroked path in a 16px box.
+  const tickIcon = 'M3.6 8.4l2.8 2.8 6-6.2';
+  const alertIcon = 'M8 3.6v5M8 12.2h.01';
+  const eventIcons = {
+    progress: 'M8 8h.01',
+    saved: tickIcon,
+    finished: tickIcon,
+    retry: 'M12.6 8a4.6 4.6 0 1 1-1.4-3.3l1.3 1.3M12.8 3.2V6H10',
+    warning: alertIcon,
+    alert: alertIcon,
+    question: alertIcon,
+    error: 'M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 6.8',
+    stopped: 'M5 5h6v6H5Z'
+  };
   // Progress lines worth keeping in the readable log.
   const readableProgress = /^(Skipped|Already|Reached|Stopped|Starting)/;
 
@@ -490,9 +503,27 @@
     return `Last progress ${sinceProgressSeconds}s ago`;
   });
 
-  function chooseLogMode(next) {
-    logMode = next;
-    saveSettingsNow();
+  // What the run log shows and the files behind it, from the button beside its
+  // heading.
+  function openLogMenu(event) {
+    const button = event.currentTarget.getBoundingClientRect();
+    const items = [
+      {
+        label: 'Verbose log',
+        checked: logMode === 'verbose',
+        action: () => {
+          logMode = logMode === 'verbose' ? 'readable' : 'verbose';
+          saveSettingsNow();
+        }
+      },
+      { separator: true },
+      { label: 'Open folder', disabled: !output.trim(), action: () => openPath(output) },
+      { label: 'Open log', disabled: !logFile, action: () => openPath(logFile) }
+    ];
+    if (diagnosticsDir) {
+      items.push({ label: 'Open diagnostics', action: () => openPath(diagnosticsDir) });
+    }
+    menu = { x: button.right - 200, y: button.bottom + 4, items };
   }
 
   // Clear stale Doctor output when device/mode/profile changes.
@@ -1057,7 +1088,6 @@
       autoCollapsedSetup = false;
     }
     sideTab = 'monitor';
-    monitorView = 'current';
     historyLog = null;
     message = '';
     current = '';
@@ -1277,7 +1307,7 @@
     try {
       const text = await callGo('ReadRunLog', record.logFile);
       historyLog = { record, text };
-      monitorView = 'history';
+      sideTab = 'history';
     } catch (error) {
       flashToast(String(error));
     }
@@ -1442,6 +1472,12 @@
         run: () => (sideTab = sideTab === 'monitor' ? 'day' : 'monitor')
       },
       {
+        id: 'history',
+        group: 'View',
+        label: 'Show past runs',
+        run: () => (sideTab = 'history')
+      },
+      {
         id: 'settings',
         group: 'View',
         label: 'Open settings',
@@ -1471,7 +1507,7 @@
         return;
       }
       if (!isEditableTarget(event.target)) {
-        if (sideTab === 'day') {
+        if (sideTab !== 'monitor') {
           event.preventDefault();
           sideTab = 'monitor';
           return;
@@ -2151,14 +2187,14 @@
     >
       {#if question && busy}
         <div
-          class="question question-pane"
+          class={['question', { 'no-shot': !question.screenshot }]}
           bind:this={questionPanel}
           role="alertdialog"
           aria-labelledby="question-title"
           aria-describedby="question-text"
         >
           <div class="question-head">
-            <strong id="question-title">Is this photo missing in the app?</strong>
+            <h2 id="question-title">Is this photo missing in the app?</h2>
             <button
               class="question-refresh"
               type="button"
@@ -2172,11 +2208,6 @@
                   : 'Capture screen'}
             </button>
           </div>
-          <p id="question-text">
-            The {question.side} photo for {shortDate(question.date)} ({question.time}) did not
-            download. Check the screen, then choose.
-          </p>
-
           {#if question.screenshot}
             <button
               class="question-shot"
@@ -2193,36 +2224,42 @@
             </button>
           {/if}
 
-          <div class="question-actions">
-            <button
-              class="button primary"
-              type="button"
-              disabled={answering}
-              onclick={() => answerQuestion('missing')}
-            >
-              Photo is missing <kbd class="key-pill on-primary">M</kbd>
-            </button>
-            <button
-              class="button secondary"
-              type="button"
-              disabled={answering}
-              onclick={() => answerQuestion('retry')}
-            >
-              Try again <kbd class="key-pill">R</kbd>
-            </button>
-            <button
-              class="button secondary"
-              type="button"
-              disabled={answering}
-              onclick={() => answerQuestion('stop')}
-            >
-              Stop run <kbd class="key-pill">S</kbd>
-            </button>
+          <div class="question-answer">
+            <p id="question-text">
+              The {question.side} photo for {shortDate(question.date)} ({question.time}) did not
+              download. Check the screen, then choose.
+            </p>
+            <div class="question-actions">
+              <button
+                class="button primary"
+                type="button"
+                disabled={answering}
+                onclick={() => answerQuestion('missing')}
+              >
+                Photo is missing <kbd class="key-pill on-primary">M</kbd>
+              </button>
+              <button
+                class="button secondary"
+                type="button"
+                disabled={answering}
+                onclick={() => answerQuestion('retry')}
+              >
+                Try again <kbd class="key-pill">R</kbd>
+              </button>
+              <button
+                class="button secondary"
+                type="button"
+                disabled={answering}
+                onclick={() => answerQuestion('stop')}
+              >
+                Stop run <kbd class="key-pill">S</kbd>
+              </button>
+            </div>
+            <p class="help">
+              "Photo is missing" saves a note with the time and carries on. "Stop run" saves
+              diagnostics, for a photo the app shows that would not download.
+            </p>
           </div>
-          <p class="help">
-            "Photo is missing" saves a note with the time and carries on. "Stop run" saves
-            diagnostics, for a photo the app shows that would not download.
-          </p>
         </div>
       {:else}
         <div class="pane-heading">
@@ -2275,7 +2312,7 @@
             tabindex={sideTab === tab.id ? 0 : -1}
             onclick={() => (sideTab = tab.id)}
             onkeydown={handleTabKey}
-            title={`${tab.label} (Ctrl+3)`}
+            title={tab.id === 'history' ? tab.label : `${tab.label} (Ctrl+3)`}
           >
             <span>{tab.label}</span>
             {#if tab.id === 'monitor' && busy}
@@ -2321,66 +2358,54 @@
       </div>
 
       <div
+        id="side-panel-history"
+        class="side-body monitor"
+        role="tabpanel"
+        aria-labelledby="side-tab-history"
+        hidden={sideTab !== 'history'}
+      >
+        {#if historyLog}
+          <div class="history-log">
+            <div class="history-log-head">
+              <button class="link-button" type="button" onclick={() => (historyLog = null)}>
+                ← All runs
+              </button>
+              <span class="recent-meta">{formatRunStart(historyLog.record.started)}</span>
+              <button
+                class="link-button"
+                type="button"
+                onclick={() => openPath(historyLog.record.logFile)}
+              >
+                Open file
+              </button>
+            </div>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <pre
+              tabindex="0"
+              aria-label="Run log"
+              {@attach (log) => void (log.scrollTop = log.scrollHeight)}>{historyLog.text}</pre>
+          </div>
+        {:else if recentRuns.length}
+          {@render recentRunList(false)}
+        {:else}
+          <div class="empty-events">
+            <strong>No runs yet</strong>
+            <p>Each run is listed here with its log once it ends.</p>
+          </div>
+        {/if}
+      </div>
+
+      <div
         id="side-panel-monitor"
         class="side-body monitor"
         role="tabpanel"
         aria-labelledby="side-tab-monitor"
         hidden={sideTab !== 'monitor'}
       >
-        <div class="pane-heading monitor-heading">
-          <div class="log-mode monitor-views" role="group" aria-label="Run monitor view">
-            <button
-              type="button"
-              aria-pressed={monitorView === 'current'}
-              onclick={() => (monitorView = 'current')}
-            >
-              Current run
-            </button>
-            <button
-              type="button"
-              aria-pressed={monitorView === 'history'}
-              onclick={() => (monitorView = 'history')}
-            >
-              History{#if recentRuns.length}<span class="view-count">{recentRuns.length}</span>{/if}
-            </button>
-          </div>
-          {#if busy}<span class="live-label"><span></span>Live</span>{/if}
-        </div>
-
-        {#if monitorView === 'history'}
-          {#if historyLog}
-            <div class="history-log">
-              <div class="history-log-head">
-                <button class="link-button" type="button" onclick={() => (historyLog = null)}>
-                  ← All runs
-                </button>
-                <span class="recent-meta">{formatRunStart(historyLog.record.started)}</span>
-                <button
-                  class="link-button"
-                  type="button"
-                  onclick={() => openPath(historyLog.record.logFile)}
-                >
-                  Open file
-                </button>
-              </div>
-              <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-              <pre
-                tabindex="0"
-                aria-label="Run log"
-                {@attach (log) => void (log.scrollTop = log.scrollHeight)}>{historyLog.text}</pre>
-            </div>
-          {:else if recentRuns.length}
-            {@render recentRunList(false)}
-          {:else}
-            <div class="empty-events">
-              <strong>No runs yet</strong>
-              <p>Each run is listed here with its log once it ends.</p>
-            </div>
-          {/if}
-        {:else}
+        <div class="run-card">
           {#if busy}
             <div class="progress">
-              <span class="progress-step" title={currentStep}>{currentStep || headerText}</span>
+              <span class="progress-step">{currentStep || headerText}</span>
               <div
                 class={['progress-track', { indeterminate: progressPercent === null }]}
                 role="progressbar"
@@ -2409,10 +2434,12 @@
                 <strong>{pagesRead}</strong>
               </div>
             {/if}
-            <div>
-              <span class="summary-label">Current date</span>
-              <strong class="summary-date">{current ? shortDate(current) : '—'}</strong>
-            </div>
+            {#if current || busy}
+              <div>
+                <span class="summary-label">Current date</span>
+                <strong>{current ? dayMonth(current) : '—'}</strong>
+              </div>
+            {/if}
             <div>
               <span class="summary-label">Elapsed</span>
               <strong class="summary-time">
@@ -2424,247 +2451,252 @@
               </strong>
             </div>
           </div>
+        </div>
 
-          {#if throughputText || heartbeatText}
-            <div class="run-pace-bar" role="status">
-              {#if throughputText}<span>{throughputText}</span>{/if}
-              {#if heartbeatText}
-                <span class={{ 'heartbeat-warn': heartbeatWarn }}>{heartbeatText}</span>
-              {/if}
-            </div>
-          {/if}
+        {#if throughputText || heartbeatText}
+          <div class="run-pace-bar" role="status">
+            {#if throughputText}<span>{throughputText}</span>{/if}
+            {#if heartbeatText}
+              <span class={{ 'heartbeat-warn': heartbeatWarn }}>{heartbeatText}</span>
+            {/if}
+          </div>
+        {/if}
 
-          {#if saved || skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
-            <div class="telemetry-strip" role="group" aria-label="Filter run log">
-              {#if logFilter !== 'all'}
-                <button
-                  class="telemetry-chip"
-                  type="button"
-                  aria-pressed={false}
-                  onclick={() => (logFilter = 'all')}
-                >
-                  All
-                </button>
-              {/if}
-              {#if saved}
-                <button
-                  class="telemetry-chip"
-                  type="button"
-                  aria-pressed={logFilter === 'saved'}
-                  onclick={() => toggleLogFilter('saved')}
-                >
-                  {saved} saved
-                </button>
-              {/if}
-              {#if skippedCount}
-                <button
-                  class="telemetry-chip"
-                  type="button"
-                  aria-pressed={logFilter === 'skipped'}
-                  onclick={() => toggleLogFilter('skipped')}
-                >
-                  {skippedCount} skipped
-                </button>
-              {/if}
-              {#if notedCount}
-                <button
-                  class="telemetry-chip"
-                  type="button"
-                  aria-pressed={logFilter === 'noted'}
-                  onclick={() => toggleLogFilter('noted')}
-                >
-                  {notedCount} noted missing
-                </button>
-              {/if}
-              {#if retryCount}
-                <button
-                  class="telemetry-chip"
-                  type="button"
-                  aria-pressed={logFilter === 'retry'}
-                  onclick={() => toggleLogFilter('retry')}
-                >
-                  {countRetries(retryCount)}
-                </button>
-              {/if}
-              {#if issueCount}
-                <button
-                  class="telemetry-chip"
-                  type="button"
-                  aria-pressed={logFilter === 'issues'}
-                  onclick={() => toggleLogFilter('issues')}
-                >
-                  {issueCount}
-                  {issueCount === 1 ? 'issue' : 'issues'}
-                </button>
-              {/if}
-            </div>
-          {/if}
-
-          {#if lastPhoto}
-            <div class="last-photo">
+        {#if saved || skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
+          <div class="telemetry-strip" role="group" aria-label="Filter run log">
+            {#if logFilter !== 'all'}
               <button
-                class="last-photo-thumb"
+                class="telemetry-chip"
                 type="button"
-                disabled={!lastPhoto.src}
-                onclick={() => viewSavedFile(lastPhoto.file, lastPhoto.src)}
-                title="Enlarge the last saved photo"
+                aria-pressed={false}
+                onclick={() => (logFilter = 'all')}
               >
-                {#if lastPhoto.src}
-                  <img src={lastPhoto.src} alt="Last saved" />
-                {:else}
-                  <span class="thumb-fallback">…</span>
-                {/if}
+                All
               </button>
-              <div>
-                <span class="summary-label">Last saved at {lastPhoto.time}</span>
-                <span class="path-text" title={lastPhoto.file}>{fileName(lastPhoto.file)}</span>
-              </div>
-            </div>
-          {/if}
+            {/if}
+            {#if saved}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'saved'}
+                onclick={() => toggleLogFilter('saved')}
+              >
+                {saved} saved
+              </button>
+            {/if}
+            {#if skippedCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'skipped'}
+                onclick={() => toggleLogFilter('skipped')}
+              >
+                {skippedCount} skipped
+              </button>
+            {/if}
+            {#if notedCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'noted'}
+                onclick={() => toggleLogFilter('noted')}
+              >
+                {notedCount} noted missing
+              </button>
+            {/if}
+            {#if retryCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'retry'}
+                onclick={() => toggleLogFilter('retry')}
+              >
+                {countRetries(retryCount)}
+              </button>
+            {/if}
+            {#if issueCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'issues'}
+                onclick={() => toggleLogFilter('issues')}
+              >
+                {issueCount}
+                {issueCount === 1 ? 'issue' : 'issues'}
+              </button>
+            {/if}
+          </div>
+        {/if}
 
-          {#if message}
-            <div
-              class={[
-                'notice',
-                {
-                  'error-message': status === 'error',
-                  'success-message': status === 'finished'
-                }
-              ]}
-              role={status === 'error' ? 'alert' : 'status'}
+        {#if lastPhoto}
+          <div class="last-photo">
+            <button
+              class="last-photo-thumb"
+              type="button"
+              disabled={!lastPhoto.src}
+              onclick={() => viewSavedFile(lastPhoto.file, lastPhoto.src)}
+              title="Enlarge the last saved photo"
             >
-              <p>{humaniseDates(message)}</p>
-              {#if resume}
-                <button
-                  class="button primary compact"
-                  type="button"
-                  disabled={!ready}
-                  onclick={resumeRun}
-                >
-                  {resume.label}
-                </button>
-                {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
+              {#if lastPhoto.src}
+                <img src={lastPhoto.src} alt="Last saved" />
+              {:else}
+                <span class="thumb-fallback">…</span>
               {/if}
-            </div>
-          {/if}
-
-          {#if failureShot && status === 'error'}
-            <figure class="failure-shot">
-              <button
-                type="button"
-                onclick={() => viewScreenshot(failureShot, 'Device screen when the run failed')}
-                title="Enlarge the device screen"
-              >
-                <img src={failureShot} alt="Device screen when the run failed" />
-              </button>
-              <figcaption>The device screen when the run failed.</figcaption>
-            </figure>
-          {/if}
-
-          <div class="event-heading">
-            <h3>Run log</h3>
-            <div class="log-mode" role="group" aria-label="Run log detail">
-              <button
-                type="button"
-                aria-pressed={logMode === 'readable'}
-                onclick={() => chooseLogMode('readable')}
-              >
-                Readable
-              </button>
-              <button
-                type="button"
-                aria-pressed={logMode === 'verbose'}
-                onclick={() => chooseLogMode('verbose')}
-              >
-                Verbose
-              </button>
-            </div>
-            <div class="event-tools">
-              <span>
-                {totalEvents
-                  ? totalEvents > events.length
-                    ? `${totalEvents} events, latest ${events.length} shown`
-                    : `${totalEvents} ${totalEvents === 1 ? 'event' : 'events'}`
-                  : 'Waiting for a run'}
-              </span>
-              {#if output.trim()}
-                <button class="link-button" type="button" onclick={() => openPath(output)}>
-                  Open folder
-                </button>
-              {/if}
-              {#if logFile}
-                <button class="link-button" type="button" onclick={() => openPath(logFile)}>
-                  Open log
-                </button>
-              {/if}
-              {#if diagnosticsDir}
-                <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
-                  Open diagnostics
-                </button>
-              {/if}
+            </button>
+            <div>
+              <span class="summary-label">Last saved at {lastPhoto.time}</span>
+              <span class="path-text" title={lastPhoto.file}>{fileName(lastPhoto.file)}</span>
             </div>
           </div>
-          {#if shownEvents.length}
-            <div
-              class="event-list-wrap"
-              role="presentation"
-              onpointerenter={() => (logHovering = true)}
-              onpointerleave={() => (logHovering = false)}
-            >
-              {#if pendingLogCount > 0}
-                <button class="log-freeze-banner" type="button" onclick={resumeLiveLog}>
-                  {pendingLogCount} new {pendingLogCount === 1 ? 'event' : 'events'} — show latest
-                </button>
-              {/if}
-              <ol
-                class={['event-list', logMode]}
-                bind:this={logListEl}
-                onscroll={handleLogScroll}
-                aria-live="polite"
-                aria-relevant="additions"
+        {/if}
+
+        {#if message}
+          <div
+            class={[
+              'notice',
+              {
+                'error-message': status === 'error',
+                'success-message': status === 'finished'
+              }
+            ]}
+            role={status === 'error' ? 'alert' : 'status'}
+          >
+            <p>{humaniseDates(message)}</p>
+            {#if resume}
+              <button
+                class="button primary compact"
+                type="button"
+                disabled={!ready}
+                onclick={resumeRun}
               >
-                {#each shownEvents as event (event.id)}
-                  <li
-                    class={`event-${event.kind}`}
-                    oncontextmenu={(menuEvent) => eventMenu(menuEvent, event)}
-                  >
-                    <time>{event.time}</time>
-                    <div>
-                      <span class="event-kind">{eventLabels[event.kind] ?? event.kind}</span>
-                      <p>{event.message}</p>
-                      {#if logMode === 'verbose' && event.file}
-                        <small title={event.file}>{event.file}</small>
-                      {:else if logMode === 'readable' && event.current && event.kind !== 'progress'}
-                        <small>{event.current}</small>
-                      {/if}
-                    </div>
-                  </li>
-                {/each}
-              </ol>
+                {resume.label}
+              </button>
+              {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
+            {/if}
+            {#if status === 'error' && diagnosticsDir}
+              <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
+                Open diagnostics
+              </button>
+            {:else if status === 'finished' && output.trim()}
+              <button class="link-button" type="button" onclick={() => openPath(output)}>
+                Open folder
+              </button>
+            {/if}
+          </div>
+        {/if}
+
+        {#if failureShot && status === 'error'}
+          <figure class="failure-shot">
+            <button
+              type="button"
+              onclick={() => viewScreenshot(failureShot, 'Device screen when the run failed')}
+              title="Enlarge the device screen"
+            >
+              <img src={failureShot} alt="Device screen when the run failed" />
+            </button>
+            <figcaption>The device screen when the run failed.</figcaption>
+          </figure>
+        {/if}
+
+        <div class="event-heading">
+          <h3>Run log</h3>
+          <span>
+            {totalEvents
+              ? totalEvents > events.length
+                ? `${totalEvents} events, latest ${events.length} shown`
+                : `${totalEvents} ${totalEvents === 1 ? 'event' : 'events'}`
+              : 'Waiting for a run'}
+          </span>
+          <button
+            class="icon-button"
+            type="button"
+            onclick={openLogMenu}
+            aria-label="Run log options"
+            aria-haspopup="menu"
+            title="Run log options"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+              <path
+                d="M10 4.5h.01M10 10h.01M10 15.5h.01"
+                stroke="currentColor"
+                stroke-width="2.6"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+        {#if shownEvents.length}
+          <div
+            class="event-list-wrap"
+            role="presentation"
+            onpointerenter={() => (logHovering = true)}
+            onpointerleave={() => (logHovering = false)}
+          >
+            {#if pendingLogCount > 0}
+              <button class="log-freeze-banner" type="button" onclick={resumeLiveLog}>
+                {pendingLogCount} new {pendingLogCount === 1 ? 'event' : 'events'} — show latest
+              </button>
+            {/if}
+            <ol
+              class="event-list"
+              bind:this={logListEl}
+              onscroll={handleLogScroll}
+              aria-live="polite"
+              aria-relevant="additions"
+            >
+              {#each shownEvents as event (event.id)}
+                <li
+                  class={`event-${event.kind}`}
+                  oncontextmenu={(menuEvent) => eventMenu(menuEvent, event)}
+                >
+                  <span class="event-icon" aria-hidden="true">
+                    <svg viewBox="0 0 16 16" width="16" height="16">
+                      <path
+                        d={eventIcons[event.kind] ?? eventIcons.progress}
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width={event.kind === 'progress' ? 4 : 1.8}
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </span>
+                  <div>
+                    <p>
+                      <span class="visually-hidden">{eventLabels[event.kind] ?? event.kind}:</span>
+                      {event.message}
+                    </p>
+                    {#if logMode === 'verbose' && event.file}
+                      <small title={event.file}>{event.file}</small>
+                    {/if}
+                  </div>
+                  <time>{event.time}</time>
+                </li>
+              {/each}
+            </ol>
+          </div>
+        {:else if !events.length && logFilter === 'all' && recentRuns.length}
+          {@render recentRunList(true)}
+        {:else}
+          <div class="empty-events">
+            <div class="empty-lines" aria-hidden="true">
+              <span></span><span></span><span></span>
             </div>
-          {:else if !events.length && logFilter === 'all' && recentRuns.length}
-            {@render recentRunList(true)}
-          {:else}
-            <div class="empty-events">
-              <div class="empty-lines" aria-hidden="true">
-                <span></span><span></span><span></span>
-              </div>
-              <strong>
-                {logFilter !== 'all'
-                  ? 'No matching events'
-                  : events.length
-                    ? 'Nothing to show yet'
-                    : 'Nothing running yet'}
-              </strong>
-              <p>
-                {logFilter !== 'all'
-                  ? 'Clear the active filter to return to the full run log.'
-                  : events.length
-                    ? 'Progress steps are hidden in the readable log. Choose Verbose to see them.'
-                    : 'Your saved photos, retries, and alerts will appear here.'}
-              </p>
-            </div>
-          {/if}
+            <strong>
+              {logFilter !== 'all'
+                ? 'No matching events'
+                : events.length
+                  ? 'Nothing to show yet'
+                  : 'Nothing running yet'}
+            </strong>
+            <p>
+              {logFilter !== 'all'
+                ? 'Clear the active filter to return to the full run log.'
+                : events.length
+                  ? 'Progress steps are hidden in the readable log. Turn on Verbose log in the menu above to see them.'
+                  : 'Your saved photos, retries, and alerts will appear here.'}
+            </p>
+          </div>
         {/if}
       </div>
     </section>
