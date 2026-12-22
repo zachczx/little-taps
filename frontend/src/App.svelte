@@ -211,12 +211,27 @@
   let elapsedSeconds = $state(0);
   // How long the run has waited for answers, which says nothing about its speed.
   let waitedSeconds = $state(0);
+  let questionSince = 0;
+  // The seconds of work up to the first date read, and up to the newest one.
+  let firstPageAt = 0;
+  let lastPageAt = $state(0);
   let pagesRead = $state(0);
   // The photos the last run saved, as paths inside the folder it saved to, newest
   // day first as the run went.
   let runPhotos = $state([]);
   let runFolder = $state('');
   let photosDismissed = $state(false);
+  // Where they are now: moving a folder's photos into month folders keeps their names.
+  let newPhotos = $derived.by(() => {
+    const base = (path) => path.split('/').pop();
+    const files = (shownStock?.attendance ?? []).flatMap(({ signIn, signOut }) => [
+      signIn?.file,
+      signOut?.file
+    ]);
+    files.push(...(shownStock?.activity ?? []).flatMap((day) => day.files ?? []));
+    const now = new Map(files.filter(Boolean).map((path) => [base(path), path]));
+    return runPhotos.map((path) => now.get(base(path)) ?? path);
+  });
 
   // Newest first, capped so very long runs stay responsive; the log file keeps every event.
   const maxShownEvents = 5000;
@@ -327,24 +342,31 @@
     busy && !question
       ? describeStep(
           events.find((event) => event.page && event.current === current)?.message ??
-            events.find((event) => event.kind === 'progress')?.message ??
+            events.find(
+              ({ kind }) => kind === 'progress' || (kind === 'saved' && runMode === 'activity')
+            )?.message ??
             ''
         )
       : ''
   );
 
-  // The progress block's first line: the time left once two days are read and the
-  // end is known, and until then what the run is doing.
+  // The time left, once two days are read and the end is known. It is worked out
+  // when a day is reached, so a slow day does not make it climb, and leaves out the
+  // walk back to the first day.
   let timeLeft = $derived.by(() => {
     const left = daysTotal - daysDone;
-    const worked = elapsedSeconds - waitedSeconds;
-    if (!busy || pagesRead < 2 || daysDone < 1 || left < 1 || worked < 1) return '';
+    const worked = lastPageAt - firstPageAt;
+    if (!busy || pagesRead < 3 || daysDone < 1 || left < 1 || worked < 1) return '';
     const minutes = Math.round(((worked / daysDone) * left) / 60);
     return minutes < 1 ? 'Under a minute left' : `About ${minutes} min left`;
   });
-  let progressLead = $derived(
-    question || status !== 'running' ? headerText : timeLeft || currentStep || headerText
-  );
+  // The progress block's first line, and what the run is doing under it. An activity
+  // run does not know its end, so it leads with the date its photos are saved for.
+  let progressLead = $derived.by(() => {
+    if (question || status !== 'running') return headerText;
+    if (runMode === 'activity' && current) return shortDate(current);
+    return timeLeft || currentStep || headerText;
+  });
   let progressDetail = $derived(
     question
       ? `${shortDate(question.date)}, ${question.side}`
@@ -429,13 +451,13 @@
       id: 'retry',
       key: 'R',
       label: 'Try again',
-      text: 'Taps the photo and downloads it once more.'
+      text: 'Taps Download once more.'
     },
     {
       id: 'stop',
       key: 'S',
       label: 'Photo is there, stop and report',
-      text: 'Ends the run and saves what the screen showed, to find out why.'
+      text: 'Ends the run and saves its log and a screenshot, to find out why.'
     }
   ];
 
@@ -598,8 +620,9 @@
 
   let throughputText = $derived.by(() => {
     const parts = [];
-    if (saved > 0 && elapsedSeconds >= 2) {
-      const rate = elapsedSeconds / saved;
+    const worked = elapsedSeconds - waitedSeconds;
+    if (saved > 0 && worked >= 2 && !question) {
+      const rate = worked / saved;
       parts.push(rate >= 10 ? `${Math.round(rate)}s / photo` : `${rate.toFixed(1)}s / photo`);
     }
     return parts.join(' · ');
@@ -686,11 +709,7 @@
         : 0;
     };
     tick();
-    const timer = setInterval(() => {
-      const before = elapsedSeconds;
-      tick();
-      if (question) waitedSeconds += elapsedSeconds - before;
-    }, 1000);
+    const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   });
 
@@ -1040,6 +1059,25 @@
     }
   }
 
+  // The seconds this run has worked, without the time it waited for answers. The
+  // clock is read here, since a hidden window's timers run late.
+  function workedSeconds() {
+    return Math.max(0, (Date.now() - runStartedAt) / 1000 - waitedSeconds);
+  }
+
+  // The heading takes the focus, so that a screen reader reads the question and no
+  // answer is chosen by a stray key. Someone typing is left alone.
+  async function focusQuestion() {
+    await tick();
+    if (overlayOpen || menu || isEditableTarget(document.activeElement)) return;
+    document.getElementById('question-title')?.focus({ preventScroll: true });
+  }
+
+  function closeQuestion() {
+    if (question) waitedSeconds += (Date.now() - questionSince) / 1000;
+    question = null;
+  }
+
   function handleEvent(event) {
     const item = {
       ...event,
@@ -1051,6 +1089,8 @@
     if (event.current) current = event.current;
     if (event.page) {
       pagesRead = event.page;
+      lastPageAt = workedSeconds();
+      if (event.page === 1) firstPageAt = lastPageAt;
       daysDone = event.daysDone ?? 0;
       daysTotal = event.daysTotal ?? 0;
       lastProgressAt = Date.now();
@@ -1079,6 +1119,8 @@
     }
     if (event.kind === 'question' && event.photo) {
       question = { runId: event.runId, message: event.message, ...event.photo };
+      questionSince = Date.now();
+      focusQuestion();
     }
     if (
       event.kind === 'saved' ||
@@ -1093,7 +1135,7 @@
       message = event.message;
     }
     if (['finished', 'stopped', 'error'].includes(event.kind)) {
-      question = null;
+      closeQuestion();
       if (viewer?.sources) viewer = null;
       if (autoCollapsedSetup) {
         setupCollapsed = false;
@@ -1288,6 +1330,8 @@
     failureShot = '';
     elapsedSeconds = 0;
     waitedSeconds = 0;
+    firstPageAt = 0;
+    lastPageAt = 0;
     pagesRead = 0;
     runPhotos = [];
     runFolder = request.output.trim();
@@ -1414,7 +1458,7 @@
     answering = true;
     try {
       await callGo('AnswerMissingPhoto', question.runId, answer);
-      question = null;
+      closeQuestion();
       if (viewer?.sources) viewer = null;
     } catch (error) {
       flashToast(String(error));
@@ -2496,7 +2540,7 @@
           aria-describedby="question-text"
         >
           <div class="question-head">
-            <h2 id="question-title">
+            <h2 id="question-title" tabindex="-1">
               Is the {shortDate(question.date)}
               {question.side} photo missing?
             </h2>
@@ -2640,8 +2684,8 @@
         {#if !busy && runPhotos.length && !photosDismissed && runFolder === output.trim() && runMode === mode}
           <NewPhotos
             folder={runFolder}
-            photos={runPhotos}
-            onView={(index) => (viewer = { photos: [...runPhotos], index })}
+            photos={newPhotos}
+            onView={(photos, index) => (viewer = { photos, index })}
             onOpenFolder={() => openPath(runFolder)}
             onClose={() => (photosDismissed = true)}
           />
