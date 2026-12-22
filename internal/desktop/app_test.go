@@ -262,7 +262,7 @@ func TestAppShutdownRejectsNewRuns(t *testing.T) {
 }
 
 func TestDesktopRejectsConsoleCommands(t *testing.T) {
-	for _, args := range [][]string{nil, {"gui"}} {
+	for _, args := range [][]string{nil, {"gui"}, {"little-taps:open"}} {
 		if err := ValidateArgs(args); err != nil {
 			t.Fatalf("desktop rejected valid arguments %v: %v", args, err)
 		}
