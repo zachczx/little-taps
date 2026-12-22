@@ -1,6 +1,8 @@
 /* A Material 3 Tonal Spot scheme generated from #1d5c49. The comments name the
-   Material role each value fills. The ambers are tones of #cf8726 harmonised
-   with the same green, since Material has no warning role. */
+   Material role each value fills. The neutrals are taken closer to grey than
+   the scheme's own, so the green that is left means something. The ambers are
+   tones of #cf8726 harmonised with the same green, since Material has no
+   warning role. */
 :root {
   color-scheme: light;
   --font-ui: 'Google Sans Flex Variable', sans-serif;
@@ -8,25 +10,24 @@
   --font-data: 'IBM Plex Mono', monospace;
   /* Surfaces, told apart by tone: the canvas behind the panes, the outer panes,
      the centre pane, menus and dialogs, and wells inside a pane. */
-  --color-canvas: #e9efea; /* surface container */
-  --color-rail: #eff5f0; /* surface container low */
+  --color-canvas: #ebedeb; /* surface container */
+  --color-rail: #f2f4f2; /* surface container low */
   --color-paper: #ffffff; /* surface container lowest */
   --color-sheet: #ffffff;
-  --color-inset: #e4eae5; /* surface container high */
-  --color-inset-hover: #dee4df; /* surface container highest */
-  --color-ink: #171d1a; /* on surface */
-  --color-muted: #404944; /* on surface variant */
-  --color-outline: #707974; /* outline: edges of controls */
-  --color-rule: #bfc9c3; /* outline variant: decorative edges */
-  --color-rule-subtle: #dee4df;
-  --color-action: #176b53; /* primary */
+  --color-inset: #e6e8e6; /* surface container high */
+  --color-inset-hover: #dfe2e0; /* surface container highest */
+  --color-ink: #1a1c1b; /* on surface */
+  --color-muted: #434846; /* on surface variant */
+  --color-outline: #747976; /* outline: edges of controls */
+  --color-rule: #c3c8c5; /* outline variant: decorative edges */
+  --color-rule-subtle: #e0e3e1;
+  --color-action: #176b53; /* primary: Start, the current date, progress and a switch that is on */
   --color-action-hover: #2a7761;
   --color-action-ink: #ffffff; /* on primary */
   --color-run: #176b53; /* the run's progress card: primary, or its container in the dark */
   --color-run-ink: #ffffff;
-  --color-secondary: #4c635a; /* secondary: a control that is on */
-  --color-secondary-ink: #ffffff;
-  --color-tonal: #cee9dc; /* secondary container */
+  --color-secondary: #4c635a; /* secondary: focus rings and the open tab */
+  --color-tonal: #cee9dc; /* secondary container: things to press */
   --color-tonal-hover: #c2ddd0;
   --color-tonal-ink: #344c42; /* on secondary container */
   /* Text on the page that needs attention, such as a hint. */
@@ -37,7 +38,6 @@
   --color-error: #ba1a1a; /* error */
   --color-on-error: #ffffff;
   --color-success: #176b53;
-  --color-on-success: #ffffff;
   /* Tonal containers for banners, warnings and questions. The soft one is for
      surfaces as large as a card. */
   --color-warn-surface: #ffdea5;
@@ -46,12 +46,10 @@
   --color-warn-muted: #5d4200;
   --color-error-surface: #ffdad6; /* error container */
   --color-error-ink: #93000a; /* on error container */
-  --color-success-surface: #cee9dc;
-  --color-success-ink: #344c42;
   --color-focus: var(--color-secondary);
   --color-scrim: #00000052;
-  --color-toast: #2c322f; /* inverse surface */
-  --color-toast-ink: #ecf2ed;
+  --color-toast: #2f3130; /* inverse surface */
+  --color-toast-ink: #f0f1ef;
   --shadow-overlay: 0 24px 56px -18px #00000059;
   --shadow-float: 0 12px 28px -10px #00000047;
   /* Five sizes: key figures, pane titles, card titles, body and labels, and
@@ -110,24 +108,23 @@
    Windows. */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-canvas: #0a0f0d; /* surface container lowest */
-  --color-rail: #171d1a;
-  --color-paper: #171d1a;
-  --color-sheet: #1b211e; /* surface container */
-  --color-inset: #252b28;
-  --color-inset-hover: #303633;
-  --color-ink: #dee4df;
-  --color-muted: #bfc9c3;
-  --color-outline: #89938d;
-  --color-rule: #404944;
-  --color-rule-subtle: #303633;
+  --color-canvas: #0d0f0e; /* surface container lowest */
+  --color-rail: #191c1b;
+  --color-paper: #191c1b;
+  --color-sheet: #1d201f; /* surface container */
+  --color-inset: #272a29;
+  --color-inset-hover: #323534;
+  --color-ink: #e1e3e1;
+  --color-muted: #c3c8c5;
+  --color-outline: #8d9290;
+  --color-rule: #434846;
+  --color-rule-subtle: #323534;
   --color-action: #89d6b9;
   --color-action-hover: #7ec9ae;
   --color-action-ink: #00382a;
   --color-run: #00513e;
   --color-run-ink: #a4f2d4;
   --color-secondary: #b2ccc0;
-  --color-secondary-ink: #1e352c;
   --color-tonal: #344c42;
   --color-tonal-hover: #40594e;
   --color-tonal-ink: #cee9dc;
@@ -137,18 +134,15 @@
   --color-error: #ffb4ab;
   --color-on-error: #690005;
   --color-success: #89d6b9;
-  --color-on-success: #00382a;
   --color-warn-surface: #5d4200;
   --color-warn-soft: #412d00;
   --color-warn-ink: #ffdea5;
   --color-warn-muted: #ffdea5;
   --color-error-surface: #93000a;
   --color-error-ink: #ffdad6;
-  --color-success-surface: #344c42;
-  --color-success-ink: #cee9dc;
   --color-scrim: #0000008c;
-  --color-toast: #dee4df;
-  --color-toast-ink: #2c322f;
+  --color-toast: #e1e3e1;
+  --color-toast-ink: #2f3130;
   --shadow-overlay: 0 26px 60px -18px #000000cc;
   --shadow-float: 0 14px 32px -10px #000000b8;
 }

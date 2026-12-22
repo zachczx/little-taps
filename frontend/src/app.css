@@ -200,17 +200,13 @@ kbd {
   font-weight: 500;
   white-space: nowrap;
 }
-.run-state.active,
-.run-state.success,
 .run-state.waiting,
 .run-state.error {
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
 }
-.run-state.active,
-.run-state.success {
-  background: var(--color-success-surface);
-  color: var(--color-success-ink);
+.run-state.active .state-dot {
+  background: var(--color-action);
 }
 .run-state.waiting {
   background: var(--color-alert-fill);
@@ -404,9 +400,8 @@ kbd {
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
 }
-.side-tab-badge.live {
-  background: var(--color-success-surface);
-  color: var(--color-success-ink);
+.side-tab-badge.live .tiny-dot {
+  background: var(--color-action);
 }
 .side-tab-badge .tiny-dot {
   margin-top: 0;
@@ -562,8 +557,14 @@ input[type='number'] {
 .mode-switch button.selected,
 .mode-switch button.selected:hover {
   border-radius: var(--radius-card);
-  background: var(--color-secondary);
-  color: var(--color-secondary-ink);
+  background: var(--color-tonal);
+  color: var(--color-tonal-ink);
+}
+.mode-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 .device-row {
   display: grid;
@@ -607,7 +608,7 @@ input.slider {
   padding: 0;
   border: 0;
   background: transparent;
-  accent-color: var(--color-secondary);
+  accent-color: var(--color-action);
   cursor: pointer;
 }
 input.slider:disabled {
@@ -677,12 +678,12 @@ input.slider:disabled {
     background-color 140ms ease;
 }
 .switch input:checked + .switch-track {
-  border-color: var(--color-secondary);
-  background: var(--color-secondary);
+  border-color: var(--color-action);
+  background: var(--color-action);
 }
 .switch input:checked + .switch-track::after {
   transform: translateX(20px) scale(1.5);
-  background: var(--color-secondary-ink);
+  background: var(--color-action-ink);
 }
 .switch input:focus-visible + .switch-track {
   outline: 2px solid var(--color-focus);
@@ -804,7 +805,7 @@ input.slider:disabled {
   margin-bottom: var(--space-2);
 }
 .device-note {
-  color: var(--color-success);
+  color: var(--color-muted);
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
@@ -812,6 +813,12 @@ input.slider:disabled {
   margin-bottom: var(--space-3);
   font-size: var(--text-caption);
   overflow-wrap: anywhere;
+}
+.device-note .tiny-dot {
+  background: var(--color-success);
+}
+.device-note.problem .tiny-dot {
+  background: currentColor;
 }
 .device-note.problem {
   color: var(--color-alert);
@@ -1311,8 +1318,8 @@ input.slider:disabled {
   font-weight: 500;
 }
 .notice.success-message {
-  background: var(--color-success-surface);
-  color: var(--color-success-ink);
+  background: var(--color-inset);
+  color: var(--color-ink);
 }
 .event-heading {
   display: flex;
@@ -1958,13 +1965,12 @@ input.slider:disabled {
 .activity-days .bar {
   height: 8px;
   border-radius: var(--radius-full);
-  background: var(--color-inset);
   overflow: hidden;
 }
 .activity-days .bar span {
   display: block;
   height: 100%;
-  background: var(--color-success);
+  background: var(--color-tonal);
 }
 .activity-days strong {
   text-align: right;
@@ -2244,6 +2250,7 @@ input.slider:disabled {
   .button,
   .mode-switch button,
   .rail-toggle,
+  .notice,
   .palette-trigger,
   .settings-trigger,
   .telemetry-chip,

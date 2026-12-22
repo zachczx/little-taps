@@ -444,9 +444,9 @@ func usesDark(theme string) bool {
 // matching the canvas behind the panes in light or dark.
 func windowBackground(dark bool) (r, g, b uint8) {
 	if dark {
-		return 10, 15, 13
+		return 13, 15, 14
 	}
-	return 233, 239, 234
+	return 235, 237, 235
 }
 
 // SetTheme applies a theme setting, system, light or dark, to the title bar
