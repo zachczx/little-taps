@@ -59,21 +59,22 @@ func Run(assets fs.FS) error {
 		},
 		Windows: &windows.Options{
 			Theme: theme,
-			// Title bar colours match the command bar rail in light and dark mode.
+			// Title bar colours match the canvas the command bar sits on, --color-canvas
+			// in frontend/src/tokens.css, in light and dark mode.
 			// Colours are 0x00BBGGRR.
 			CustomTheme: &windows.ThemeSettings{
-				LightModeTitleBar:          0x00EAF0F1,
-				LightModeTitleBarInactive:  0x00EAF0F1,
-				LightModeTitleText:         0x002B301D,
-				LightModeTitleTextInactive: 0x005F6753,
-				LightModeBorder:            0x00CFD8CD,
-				LightModeBorderInactive:    0x00CFD8CD,
-				DarkModeTitleBar:           0x00151711,
-				DarkModeTitleBarInactive:   0x00151711,
-				DarkModeTitleText:          0x00E7EBE4,
-				DarkModeTitleTextInactive:  0x00A8B09F,
-				DarkModeBorder:             0x003C4233,
-				DarkModeBorderInactive:     0x003C4233,
+				LightModeTitleBar:          0x00EAEFE9,
+				LightModeTitleBarInactive:  0x00EAEFE9,
+				LightModeTitleText:         0x001A1D17,
+				LightModeTitleTextInactive: 0x00444940,
+				LightModeBorder:            0x00C3C9BF,
+				LightModeBorderInactive:    0x00C3C9BF,
+				DarkModeTitleBar:           0x000D0F0A,
+				DarkModeTitleBarInactive:   0x000D0F0A,
+				DarkModeTitleText:          0x00DFE4DE,
+				DarkModeTitleTextInactive:  0x00C3C9BF,
+				DarkModeBorder:             0x00444940,
+				DarkModeBorderInactive:     0x00444940,
 			},
 		},
 		OnStartup:     app.startup,

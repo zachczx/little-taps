@@ -431,12 +431,12 @@ func usesDark(theme string) bool {
 }
 
 // windowBackground is the colour the window shows before the page paints,
-// matching the command bar rail colour in light or dark.
+// matching the canvas behind the panes in light or dark.
 func windowBackground(dark bool) (r, g, b uint8) {
 	if dark {
-		return 17, 23, 21
+		return 10, 15, 13
 	}
-	return 241, 240, 234
+	return 233, 239, 234
 }
 
 // SetTheme applies a theme setting, system, light or dark, to the title bar

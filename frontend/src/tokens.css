@@ -1,49 +1,67 @@
+/* A Material 3 Tonal Spot scheme generated from #1d5c49. The comments name the
+   Material role each value fills. The ambers are tones of #cf8726 harmonised
+   with the same green, since Material has no warning role. */
 :root {
   color-scheme: light;
-  --font-ui: 'IBM Plex Sans', sans-serif;
+  --font-ui: 'Google Sans Flex Variable', sans-serif;
+  /* The raw log only. */
   --font-data: 'IBM Plex Mono', monospace;
-  /* Tonal surface ramp: receding peripheral rails, base paper canvas, elevated
-     sheets/controls, and recessed wells. */
-  --color-rail: #f1f0ea;
-  --color-paper: #f7f6f2;
-  --color-sheet: #fffcf6;
-  --color-inset: #e7eae4;
-  --color-inset-hover: #dde2da;
-  --color-ink: #1d302b;
-  --color-muted: #53675f;
-  --color-rule: #cdd8cf;
-  --color-rule-subtle: #dde4dd;
-  --color-action: #1d5c49;
-  --color-action-hover: #164736;
-  --color-action-ink: #f8fff9;
+  /* Surfaces, told apart by tone: the canvas behind the panes, the outer panes,
+     the centre pane, menus and dialogs, and wells inside a pane. */
+  --color-canvas: #e9efea; /* surface container */
+  --color-rail: #eff5f0; /* surface container low */
+  --color-paper: #ffffff; /* surface container lowest */
+  --color-sheet: #ffffff;
+  --color-inset: #e4eae5; /* surface container high */
+  --color-inset-hover: #dee4df; /* surface container highest */
+  --color-ink: #171d1a; /* on surface */
+  --color-muted: #404944; /* on surface variant */
+  --color-outline: #707974; /* outline: edges of controls */
+  --color-rule: #bfc9c3; /* outline variant: decorative edges */
+  --color-rule-subtle: #dee4df;
+  --color-action: #176b53; /* primary */
+  --color-action-hover: #2a7761;
+  --color-action-ink: #ffffff; /* on primary */
+  --color-tonal: #cee9dc; /* secondary container */
+  --color-tonal-hover: #c2ddd0;
+  --color-tonal-ink: #344c42; /* on secondary container */
   /* Text on the page that needs attention, such as a hint. */
-  --color-alert: #864d0b;
-  /* High-saturation fills reserved for compact pills and status badges. */
-  --color-alert-fill: #f6c945;
-  --color-alert-fill-ink: #16140c;
-  --color-missing: #cf8726;
-  --color-missing-ink: #1a1206;
-  --color-error: #c62828;
+  --color-alert: #7b5800;
+  /* Compact pills and status badges. */
+  --color-alert-fill: #ffdea5;
+  --color-alert-fill-ink: #412d00;
+  --color-missing: #ba8810;
+  --color-missing-ink: #261900;
+  --color-error: #ba1a1a; /* error */
   --color-on-error: #ffffff;
-  --color-success: #18733e;
-  --color-on-success: #f3fff7;
-  /* Tonal semantic containers for multi-line banners, warnings, and questions. */
-  --color-warn-surface: #fbf3dc;
-  --color-warn-border: #dfb85c;
-  --color-warn-ink: #462b05;
-  --color-warn-muted: #6b4510;
-  --color-error-surface: #fbeaea;
-  --color-error-border: #e09898;
-  --color-error-ink: #6b1313;
-  --color-success-surface: #e7f4ec;
-  --color-success-border: #8ec6a4;
-  --color-success-ink: #104927;
-  --color-focus: #20785d;
-  --shadow-panel: 0 14px 34px -20px #1d302b45;
-  --shadow-overlay: 0 24px 56px -18px #1d302b66;
-  --shadow-float: 0 12px 28px -10px #1d302b4d;
+  --color-success: #176b53;
+  --color-on-success: #ffffff;
+  /* Tonal containers for banners, warnings and questions. The soft one is for
+     surfaces as large as a card. */
+  --color-warn-surface: #ffdea5;
+  --color-warn-soft: #ffefd7;
+  --color-warn-ink: #412d00;
+  --color-warn-muted: #5d4200;
+  --color-error-surface: #ffdad6; /* error container */
+  --color-error-ink: #93000a; /* on error container */
+  --color-success-surface: #cee9dc;
+  --color-success-ink: #344c42;
+  --color-focus: #4c635a; /* secondary */
+  --color-scrim: #00000052;
+  --color-toast: #2c322f; /* inverse surface */
+  --color-toast-ink: #ecf2ed;
+  --shadow-panel: 0 14px 34px -20px #00000045;
+  --shadow-overlay: 0 24px 56px -18px #00000059;
+  --shadow-float: 0 12px 28px -10px #00000047;
   /* A soft ring around the selected date. */
-  --color-selected-ring: #1d5c4933;
+  --color-selected-ring: #176b5333;
+  /* Five sizes: key figures, pane titles, card titles, body and labels, and
+     captions. */
+  --text-figure: 36px;
+  --text-title: 24px;
+  --text-card: 16px;
+  --text-body: 14px;
+  --text-caption: 12px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -52,49 +70,60 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-10: 40px;
-  --radius-panel: 14px;
-  --radius-control: 8px;
+  --radius-chip: 8px;
+  --radius-field: 12px;
+  --radius-card: 20px;
+  --radius-pane: 24px;
+  --radius-dialog: 28px;
+  --radius-full: 999px;
 }
 
-/* Dark mode keeps the same roles on deep evergreen surfaces.
+/* The same roles from the dark scheme. The canvas is the darkest surface, so
+   the panes still stand out from it.
    theme.js sets data-theme from the Theme setting and, for System, from
    Windows. */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-rail: #111715;
-  --color-paper: #151d1a;
-  --color-sheet: #1c2622;
-  --color-inset: #25312c;
-  --color-inset-hover: #2f3e38;
-  --color-ink: #e4ebe7;
-  --color-muted: #9fb0a8;
-  --color-rule: #33423c;
-  --color-rule-subtle: #283530;
-  --color-action: #5bb592;
-  --color-action-hover: #71c4a3;
-  --color-action-ink: #0c1712;
-  --color-alert: #e8b261;
-  --color-alert-fill: #e9bd45;
-  --color-alert-fill-ink: #16140c;
-  --color-missing: #d9984a;
-  --color-missing-ink: #1a1206;
-  --color-error: #cf3c3c;
-  --color-on-error: #ffffff;
-  --color-success: #2e9a5d;
-  --color-on-success: #0c1712;
-  --color-warn-surface: #282213;
-  --color-warn-border: #785d1e;
-  --color-warn-ink: #f6dda4;
-  --color-warn-muted: #dec07c;
-  --color-error-surface: #2b1719;
-  --color-error-border: #7d3337;
-  --color-error-ink: #fad0d0;
-  --color-success-surface: #15291f;
-  --color-success-border: #2c6847;
-  --color-success-ink: #c1edd3;
-  --color-focus: #6fd0a8;
+  --color-canvas: #0a0f0d; /* surface container lowest */
+  --color-rail: #171d1a;
+  --color-paper: #171d1a;
+  --color-sheet: #1b211e; /* surface container */
+  --color-inset: #252b28;
+  --color-inset-hover: #303633;
+  --color-ink: #dee4df;
+  --color-muted: #bfc9c3;
+  --color-outline: #89938d;
+  --color-rule: #404944;
+  --color-rule-subtle: #303633;
+  --color-action: #89d6b9;
+  --color-action-hover: #7ec9ae;
+  --color-action-ink: #00382a;
+  --color-tonal: #344c42;
+  --color-tonal-hover: #40594e;
+  --color-tonal-ink: #cee9dc;
+  --color-alert: #f6be48;
+  --color-alert-fill: #5d4200;
+  --color-alert-fill-ink: #ffdea5;
+  --color-missing: #d7a32f;
+  --color-missing-ink: #261900;
+  --color-error: #ffb4ab;
+  --color-on-error: #690005;
+  --color-success: #89d6b9;
+  --color-on-success: #00382a;
+  --color-warn-surface: #5d4200;
+  --color-warn-soft: #412d00;
+  --color-warn-ink: #ffdea5;
+  --color-warn-muted: #ffdea5;
+  --color-error-surface: #93000a;
+  --color-error-ink: #ffdad6;
+  --color-success-surface: #344c42;
+  --color-success-ink: #cee9dc;
+  --color-focus: #b2ccc0;
+  --color-scrim: #0000008c;
+  --color-toast: #dee4df;
+  --color-toast-ink: #2c322f;
   --shadow-panel: 0 14px 34px -20px #000000aa;
   --shadow-overlay: 0 26px 60px -18px #000000cc;
   --shadow-float: 0 14px 32px -10px #000000b8;
-  --color-selected-ring: #5bb59244;
+  --color-selected-ring: #89d6b944;
 }
