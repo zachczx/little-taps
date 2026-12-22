@@ -18,26 +18,34 @@ import (
 
 func Run(args []string) error {
 	if len(args) == 0 {
-		usage()
+		printHelp(os.Stdout)
 		return nil
 	}
+	err := run(args)
+	if errors.Is(err, flag.ErrHelp) {
+		if cmd, ok := findCommand(args[0]); ok {
+			printCommandHelp(os.Stdout, cmd)
+			return nil
+		}
+	}
+	return err
+}
+
+func run(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
 	switch args[0] {
 	case "attendance", "activity":
 		options, yes, err := ParseScrapeArgs(args)
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}
-		interaction := scraper.Interaction{Report: printCLIEvent, WaitForAlerts: true}
+		interaction := scraper.Interaction{Report: terminalPrinter().print, WaitForAlerts: true}
 		if options.Mode == scraper.ActivityMode && !options.Feed && !yes {
 			interaction.ConfirmActivity = confirmActivityStart
 		}
-		if stdinIsTerminal() {
+		if isTerminal(os.Stdin) {
 			interaction.ConfirmExifTool = confirmExifTool
 			interaction.ConfirmMissingPhoto = confirmMissingPhoto
 		}
@@ -47,8 +55,8 @@ func Run(args []string) error {
 		}
 		return scraper.Execute(ctx, plan, interaction)
 	case "retime":
-		fs := flag.NewFlagSet("retime", flag.ContinueOnError)
-		if err := fs.Parse(args[1:]); err != nil {
+		fs := newFlagSet("retime")
+		if err := parseFlags(fs, args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 1 {
@@ -56,29 +64,23 @@ func Run(args []string) error {
 		}
 		return scraper.Retime(ctx, fs.Arg(0))
 	case "stocktake":
-		fs := flag.NewFlagSet("stocktake", flag.ContinueOnError)
-		mode := fs.String("mode", string(scraper.AttendanceMode), "what the folder holds: attendance or activity")
-		if err := fs.Parse(args[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return nil
-			}
+		var mode string
+		fs := newStocktakeFlags(&mode)
+		if err := parseFlags(fs, args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 1 {
 			return errors.New("usage: stocktake [--mode attendance|activity] FOLDER")
 		}
-		stock, err := scraper.TakeStock(fs.Arg(0), scraper.Mode(*mode))
+		stock, err := scraper.TakeStock(fs.Arg(0), scraper.Mode(mode))
 		if err != nil {
 			return err
 		}
 		printStocktake(os.Stdout, stock)
 		return nil
 	case "organize":
-		fs := flag.NewFlagSet("organize", flag.ContinueOnError)
-		if err := fs.Parse(args[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return nil
-			}
+		fs := newFlagSet("organize")
+		if err := parseFlags(fs, args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 1 {
@@ -88,89 +90,100 @@ func Run(args []string) error {
 		printOrganized(os.Stdout, result)
 		return err
 	case "doctor":
-		fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-		serial := fs.String("serial", "emulator-5554", "ADB device serial")
-		adbPath := fs.String("adb", "", "path to adb executable (auto-detected if omitted)")
-		mode := fs.String("mode", string(scraper.AttendanceMode), "mode to check: attendance or activity")
-		profile := fs.String("profile", "emulator", "coordinate profile: emulator or pixel8pro")
-		if err := fs.Parse(args[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return nil
-			}
+		var options scraper.DoctorOptions
+		var mode string
+		fs := newDoctorFlags(&options, &mode)
+		if err := parseFlags(fs, args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 0 {
-			return errors.New("usage: doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
+			return errors.New("doctor accepts no positional arguments")
 		}
-		switch scraper.Mode(*mode) {
+		options.Mode = scraper.Mode(mode)
+		switch options.Mode {
 		case scraper.ActivityMode, scraper.AttendanceMode:
 		default:
-			return fmt.Errorf("invalid --mode %q: use attendance or activity", *mode)
+			return fmt.Errorf("invalid --mode %q: use attendance or activity", mode)
 		}
-		return scraper.Doctor(ctx, scraper.DoctorOptions{
-			Serial:  *serial,
-			ADBPath: *adbPath,
-			Mode:    scraper.Mode(*mode),
-			Profile: *profile,
-		}, printCLIEvent)
+		return scraper.Doctor(ctx, options, terminalPrinter().print)
 	case "alert-test":
-		fs := flag.NewFlagSet("alert-test", flag.ContinueOnError)
-		alertMode := fs.String("alert", "toast", "alert mode: toast, sound, popup, terminal, or off")
-		if err := fs.Parse(args[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return nil
-			}
+		var alertMode string
+		fs := newAlertTestFlags(&alertMode)
+		if err := parseFlags(fs, args[1:]); err != nil {
 			return err
 		}
 		if fs.NArg() != 0 {
 			return errors.New("alert-test accepts no positional arguments")
 		}
-		notify, err := alert.New(*alertMode)
+		notify, err := alert.New(alertMode)
 		if err != nil {
 			return err
 		}
 		notify.Alert("This is a test alert from Little Taps.")
 		notify.Wait()
 		return nil
-	case "help", "-h", "--help":
-		usage()
+	case "help", "-h", "-help", "--help":
+		if len(args) > 1 {
+			if _, ok := findCommand(args[1]); ok {
+				return Run([]string{args[1], "--help"})
+			}
+		}
+		printHelp(os.Stdout)
 		return nil
 	case "gui":
 		return errors.New("desktop window is not included in this CLI build; open little-taps.exe or run wails build")
 	default:
-		usage()
-		return fmt.Errorf("unknown command %q", args[0])
+		return fmt.Errorf("unknown command %q\nRun %s help to list them", args[0], programName)
 	}
 }
 
-func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
-	if len(args) == 0 {
-		return scraper.Options{}, false, errors.New("choose attendance or activity")
-	}
-	mode := scraper.Mode(args[0])
-	switch mode {
-	case scraper.ActivityMode, scraper.AttendanceMode:
-	default:
-		return scraper.Options{}, false, errors.New("choose attendance or activity")
-	}
-	options := scraper.DefaultOptions(mode)
-	fs := flag.NewFlagSet(string(options.Mode), flag.ContinueOnError)
+func newStocktakeFlags(mode *string) *flag.FlagSet {
+	fs := newFlagSet("stocktake")
+	fs.StringVar(mode, "mode", string(scraper.AttendanceMode), "what the folder holds: attendance or activity")
+	return fs
+}
+
+func newDoctorFlags(options *scraper.DoctorOptions, mode *string) *flag.FlagSet {
+	fs := newFlagSet("doctor")
+	fs.StringVar(&options.Serial, "serial", "emulator-5554", "ADB device serial")
+	fs.StringVar(&options.ADBPath, "adb", "", "path to adb executable (auto-detected if omitted)")
+	fs.StringVar(mode, "mode", string(scraper.AttendanceMode), "mode to check: attendance or activity")
+	fs.StringVar(&options.Profile, "profile", "emulator", "coordinate profile: emulator or pixel8pro")
+	return fs
+}
+
+func newAlertTestFlags(mode *string) *flag.FlagSet {
+	fs := newFlagSet("alert-test")
+	fs.StringVar(mode, "alert", "toast", "alert mode: toast, sound, popup, terminal, or off")
+	return fs
+}
+
+// scrapeFlags is a run's flag set and the values it fills in.
+type scrapeFlags struct {
+	set         *flag.FlagSet
+	options     scraper.Options
+	photoSource string
+	yes         bool
+}
+
+func newScrapeFlags(mode scraper.Mode) *scrapeFlags {
+	f := &scrapeFlags{set: newFlagSet(string(mode)), options: scraper.DefaultOptions(mode)}
+	fs, options := f.set, &f.options
 	fs.StringVar(&options.Serial, "serial", options.Serial, "ADB device serial")
 	fs.StringVar(&options.ADBPath, "adb", options.ADBPath, "path to adb executable (auto-detected if omitted)")
 	fs.StringVar(&options.Output, "output", options.Output, "output directory")
 	fs.IntVar(&options.DownloadAttempts, "download-attempts", options.DownloadAttempts, "download taps per photo before stopping (1-10)")
 	fs.Float64Var(&options.Pace, "pace", options.Pace, "scale waits for the app to settle (0.5-3; above 1 is slower, for a slow emulator)")
-	photoSource := string(options.PhotoSource)
-	fs.StringVar(&photoSource, "photo-source", photoSource, "photo to save: original (the server's file) or recompressed (the app's copy in Pictures)")
+	f.photoSource = string(options.PhotoSource)
+	fs.StringVar(&f.photoSource, "photo-source", f.photoSource, "photo to save: original (the server's file) or recompressed (the app's copy in Pictures)")
 	fs.StringVar(&options.Alert, "alert", options.Alert, "alert mode: toast, sound, popup, terminal, or off")
 	fs.DurationVar(&options.StallAfter, "stall-after", options.StallAfter, "alert after no progress for this long (0-24h; 0 disables stall alert)")
 	fs.BoolVar(&options.MonthFolders, "month-folders", options.MonthFolders, "save each photo in a subfolder of the output named for its month (01-12)")
-	yes := false
 	switch options.Mode {
 	case scraper.ActivityMode:
 		fs.StringVar(&options.StartTime, "start", options.StartTime, "first photo time in Singapore (HH:MM:SS)")
 		fs.IntVar(&options.MaxItems, "max-photos", options.MaxItems, "maximum photos to save (1-10000)")
-		fs.BoolVar(&yes, "yes", false, "start without the Enter prompt; open the first unsaved photo beforehand")
+		fs.BoolVar(&f.yes, "yes", false, "start without the Enter prompt; open the first unsaved photo beforehand")
 		fs.BoolVar(&options.Feed, "feed", options.Feed, "(beta) walk the open Activities feed and save every post of a month, given as YYYY-MM instead of a date")
 		fs.StringVar(&options.FeedFrom, "from", options.FeedFrom, "with --feed, resume at this day (YYYY-MM-DD) and go on to older ones")
 		fs.StringVar(&options.FeedUntil, "until", options.FeedUntil, "with --feed, go on to older months, up to and including this one (YYYY-MM)")
@@ -183,10 +196,26 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 		fs.BoolVar(&options.Continue, "continue", options.Continue, "go back to the earliest date already saved and carry on from there")
 		fs.BoolVar(&options.SkipHolidays, "skip-holidays", options.SkipHolidays, "go past Singapore public holidays without opening them")
 	}
-	if err := fs.Parse(args[1:]); err != nil {
+	return f
+}
+
+func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
+	if len(args) == 0 {
+		return scraper.Options{}, false, errors.New("choose attendance or activity")
+	}
+	mode := scraper.Mode(args[0])
+	switch mode {
+	case scraper.ActivityMode, scraper.AttendanceMode:
+	default:
+		return scraper.Options{}, false, errors.New("choose attendance or activity")
+	}
+	f := newScrapeFlags(mode)
+	err := parseFlags(f.set, args[1:])
+	fs, options, yes := f.set, f.options, f.yes
+	if err != nil {
 		return options, yes, err
 	}
-	options.PhotoSource = scraper.PhotoSource(photoSource)
+	options.PhotoSource = scraper.PhotoSource(f.photoSource)
 	switch options.Mode {
 	case scraper.ActivityMode:
 		if options.FeedFrom != "" && !options.Feed {
@@ -214,27 +243,6 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 	return options, yes, nil
 }
 
-func printCLIEvent(event scraper.Event) {
-	printCLIEventTo(os.Stdout, os.Stderr, event)
-}
-
-func printCLIEventTo(stdout, stderr io.Writer, event scraper.Event) {
-	output := stdout
-	if event.Kind == "alert" || event.Kind == "warning" || event.Kind == "error" {
-		output = stderr
-	}
-	message := event.Message
-	if event.Kind == "alert" {
-		message = "ALERT: " + message
-	} else if event.Kind == "warning" {
-		message = "Warning: " + message
-	}
-	if event.File != "" {
-		message += ": " + event.File
-	}
-	fmt.Fprintln(output, message)
-}
-
 // confirmActivityStart is called once by a CLI command that exits after it returns.
 // A terminal read cannot be interrupted through io.Reader. On cancellation the
 // stdin goroutine remains blocked until input, EOF, or command-process exit;
@@ -260,10 +268,10 @@ func confirmActivityStart(ctx context.Context, photo int) error {
 	}
 }
 
-// stdinIsTerminal reports whether someone can answer a prompt, so a scripted
-// run never waits on one.
-func stdinIsTerminal() bool {
-	info, err := os.Stdin.Stat()
+// isTerminal reports whether file is a terminal: one that can answer a prompt,
+// so a scripted run never waits on one, or show colours.
+func isTerminal(file *os.File) bool {
+	info, err := file.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
@@ -397,18 +405,4 @@ func printOrganized(w io.Writer, result scraper.Organized) {
 			fmt.Fprintf(w, "  %s\n", path)
 		}
 	}
-}
-
-func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: little-taps-cli [attendance|activity|stocktake|organize|doctor|retime|alert-test] [flags]")
-	fmt.Fprintln(os.Stderr, "  CLI build; open little-taps.exe for the desktop app")
-	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false] [--skip-holidays=false] [--continue] [--month-folders]")
-	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--start HH:MM:SS] [--max-photos N] [--month-folders] [--yes] YYYY-MM-DD")
-	fmt.Fprintln(os.Stderr, "  activity --feed [--serial ID] [--adb PATH] [--download-attempts N] [--alert ...] [--stall-after 1m] [--pace 1] [--photo-source ...] [--max-photos N] [--month-folders] [--from YYYY-MM-DD] YYYY-MM   (beta: walks the Activities feed)")
-	fmt.Fprintln(os.Stderr, "  activity --feed --check [--serial ID] [--adb PATH] [--output FOLDER] [--from YYYY-MM-DD] YYYY-MM   (beta: compares the app's photo counts with FOLDER, saves nothing)")
-	fmt.Fprintln(os.Stderr, "  stocktake [--mode attendance|activity] FOLDER")
-	fmt.Fprintln(os.Stderr, "  organize FOLDER")
-	fmt.Fprintln(os.Stderr, "  doctor [--serial ID] [--adb PATH] [--mode attendance|activity] [--profile emulator|pixel8pro]")
-	fmt.Fprintln(os.Stderr, "  retime FILE_OR_DIRECTORY")
-	fmt.Fprintln(os.Stderr, "  alert-test [--alert toast|sound|popup|terminal|off]")
 }

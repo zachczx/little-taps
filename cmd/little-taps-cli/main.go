@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 
 	"little-taps/internal/cli"
@@ -11,7 +10,7 @@ import (
 
 func main() {
 	if err := cli.Run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
+		cli.PrintError(err)
 		os.Exit(1)
 	}
 }
