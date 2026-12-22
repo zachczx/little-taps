@@ -27,7 +27,7 @@ just build
 
 Check before pushing with `just check` (CLI: gofmt, vet, tests and a build) or `just check-all` (adds Svelte checks, desktop-tagged tests and vet, and the Wails build). Other recipes: `just run ARGS` runs the CLI from source, `just dev` starts `wails dev`, `just fmt` formats Go and frontend sources, and `just test` and `just test-desktop` pass extra flags through to `go test`.
 
-`build.ps1` remains for CI and isolated builds: `.\build.ps1 -Target cli|app|all [-Check]` runs the same steps. It keeps disposable build/test files under the ignored `.tmp/build` directory and cleans it on completion. An exclusive `.tmp/build.lock` lease protects scratch files through cleanup; a concurrent invocation stops with retry guidance before touching them. The ignored lock file remains after the lease is released. Managed Go and pnpm caches remain separate.
+`build.ps1` remains for CI and isolated builds: `.\build.ps1 -Target cli|app|all [-Check]` runs the same steps. With `-Check`, `app` tests only the desktop packages and leaves the scraper and CLI tests to `cli`. It keeps disposable build/test files under the ignored `.tmp/build` directory and cleans it on completion. An exclusive `.tmp/build.lock` lease protects scratch files through cleanup; a concurrent invocation stops with retry guidance before touching them. The ignored lock file remains after the lease is released. Managed Go and pnpm caches remain separate.
 
 ## Requirements
 
