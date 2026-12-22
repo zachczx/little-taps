@@ -418,11 +418,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	}
 	run.monitor = newProgressMonitor(ctx, stallAfter, notify.Alert, notify.Finish)
 	defer run.monitor.Close()
-	defer func() {
-		if runErr != nil && ctx.Err() == nil {
-			run.monitor.StopAlert("Activity feed stopped: " + runErr.Error())
-		}
-	}()
+	defer func() { run.monitor.Ended(ctx, "Activity feed", runErr) }()
 	if err := run.leaveOpenViewer(ctx); err != nil {
 		return err
 	}

@@ -129,7 +129,8 @@
   // setupOpen is whether the owner left it open, and is what is saved.
   let setupCollapsed = $state(true);
   let setupOpen = $state(false);
-  let autoCollapsedSetup = false;
+  // What it was needed for when the owner closed it anyway.
+  let needDismissed = '';
   let draggingSplitter = $state('');
   let sideTab = $state('log');
   // The open context menu { x, y, items } and the viewer: { photos, index }
@@ -288,6 +289,7 @@
     if (photoSource === 'recompressed') parts.push('App copy');
     if (alertMode === 'off') parts.push('Alerts off');
     else if (alertMode !== 'toast') parts.push(`Alert: ${alertMode}`);
+    else if (alertPhoto) parts.push('Photo in toast');
     if (!parts.length) parts.push(`Max ${maxItems} · Pace 1.0× · Windows toast`);
     return parts.join(' · ');
   });
@@ -488,9 +490,12 @@
   }
 
   function toggleSetup() {
+    const inside = document.getElementById('setup-pane')?.contains(document.activeElement);
     setupCollapsed = !setupCollapsed;
-    autoCollapsedSetup = false;
-    if (!busy) setupOpen = !setupCollapsed;
+    if (setupCollapsed && inside) document.getElementById('setup-toggle')?.focus();
+    if (busy) return;
+    setupOpen = !setupCollapsed;
+    needDismissed = setupCollapsed ? optionsNeed : '';
   }
 
   function resetSplitter(which) {
@@ -610,8 +615,6 @@
     };
   });
 
-  // What stops a run from starting or going on, shown at the top of the centre
-  // pane. A missing-photo question has a screen of its own there.
   // What in Run options has to be seen to before a run, if anything: it has no save
   // folder, a device has to be picked from several, or it is an activity run, whose
   // date and time are set for each one.
@@ -623,12 +626,27 @@
       ? 'device'
       : '';
   });
-  // Opens it when that comes up. The owner can close it again, and what they last
-  // chose is still what is saved.
+  // Opens it when that comes up, but not again for something the owner closed it on.
+  // The choice of a device is only settled once one is ready.
   $effect(() => {
-    if (optionsNeed && !untrack(() => busy)) setupCollapsed = false;
+    if (!optionsNeed) {
+      if (needDismissed !== 'device' || ready) needDismissed = '';
+    } else if (optionsNeed !== needDismissed && !untrack(() => busy)) {
+      setupCollapsed = false;
+    }
   });
 
+  // What Start would do, said in the command bar while Run options is closed.
+  let startPlan = $derived.by(() => {
+    if (lead !== 'start') return '';
+    if (mode === 'activity') return feed ? feedMonths : date ? `Photos of ${shortDate(date)}` : '';
+    const back = until ? `back to ${shortDate(until)}` : '';
+    if (continueRun) return `From the oldest saved day${back && `, ${back}`}`;
+    return back && back[0].toUpperCase() + back.slice(1);
+  });
+
+  // What stops a run from starting or going on, shown at the top of the centre
+  // pane. A missing-photo question has a screen of its own there.
   let blocker = $derived.by(() => {
     if (busy) return '';
     if (status === 'error') return 'failed';
@@ -1179,10 +1197,8 @@
     if (['finished', 'stopped', 'error'].includes(event.kind)) {
       closeQuestion();
       if (viewer?.sources) viewer = null;
-      if (autoCollapsedSetup) {
-        setupCollapsed = false;
-        autoCollapsedSetup = false;
-      }
+      // The run folded Run options away. It comes back if the owner had it open.
+      if (setupOpen || (optionsNeed && optionsNeed !== needDismissed)) setupCollapsed = false;
       if (event.kind === 'error' && event.preflight) {
         setupCollapsed = false;
         queueMicrotask(runDoctor);
@@ -1339,12 +1355,7 @@
     today = todayISO();
     const request = { ...runRequest(), ...changes };
     saveSettingsNow();
-    if (!setupCollapsed) {
-      setupCollapsed = true;
-      autoCollapsedSetup = true;
-    } else {
-      autoCollapsedSetup = false;
-    }
+    setupCollapsed = true;
     sideTab = 'log';
     historyRun = null;
     message = '';
@@ -2004,6 +2015,7 @@
     <h1 class="visually-hidden">Little Taps</h1>
     <div class="topbar-left">
       <button
+        id="setup-toggle"
         class={['rail-toggle', { active: !setupCollapsed }]}
         type="button"
         aria-expanded={!setupCollapsed}
@@ -2049,6 +2061,7 @@
 
     {#if !busy && setupCollapsed && output.trim()}
       <div class="topbar-center">
+        {#if startPlan}<span class="topbar-plan">{startPlan}</span>{/if}
         <span class="path-text topbar-path keep-end" title={`Saving to ${output}`}>
           <bdi>{output}</bdi>
         </span>
@@ -2073,7 +2086,7 @@
           type="button"
           onclick={() => start()}
           disabled={!ready}
-          title="Start run (Ctrl+Enter)"
+          title={`${startPlan || startLabel} (Ctrl+Enter)`}
         >
           <Icon name="play" size={20} />
           <span>{startLabel}</span>

@@ -146,11 +146,11 @@ func TestCLIAndAppPrepareSameScrape(t *testing.T) {
 		},
 		{
 			name: "attendance in month folders",
-			args: []string{"attendance", "--output", "2026", "--month-folders", "--continue"},
+			args: []string{"attendance", "--output", "2026", "--month-folders", "--continue", "--alert-photo"},
 			request: scrapeRequest{
 				Mode: "attendance", Serial: "emulator-5554", Output: "2026", StartTime: "11:00:00",
 				Profile: "emulator", MaxItems: 100, DownloadAttempts: 3, StallMinutes: 1, Alert: "toast",
-				MonthFolders: true, Continue: true,
+				MonthFolders: true, Continue: true, AlertPhoto: true,
 			},
 		},
 	} {

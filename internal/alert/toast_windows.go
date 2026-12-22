@@ -74,7 +74,7 @@ func toastXML(message, icon, photo string, canOpen bool) string {
 		}
 	}
 	if photo != "" {
-		out.WriteString(`<image src="` + escapeXML(fileURL(photo)) + `"/>`)
+		out.WriteString(`<image alt="A photo this run saved" src="` + escapeXML(fileURL(photo)) + `"/>`)
 	}
 	if icon != "" {
 		out.WriteString(`<image placement="appLogoOverride" src="` + escapeXML(fileURL(icon)) + `"/>`)

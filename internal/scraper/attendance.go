@@ -256,11 +256,7 @@ type attendanceHooks struct {
 func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, layout saveLayout, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration, hooks attendanceHooks) (runErr error) {
 	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert, notify.Finish)
 	defer monitor.Close()
-	defer func() {
-		if runErr != nil && ctx.Err() == nil {
-			monitor.StopAlert("Attendance stopped: " + runErr.Error())
-		}
-	}()
+	defer func() { monitor.Ended(ctx, "Attendance", runErr) }()
 	if err := os.MkdirAll(layout.root, 0o700); err != nil {
 		return err
 	}

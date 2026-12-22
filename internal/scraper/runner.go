@@ -91,6 +91,14 @@ type Options struct {
 	FeedCheck bool
 }
 
+// toastPhoto is the photo event saved, if the finished toast may show it.
+func (o Options) toastPhoto(event Event) string {
+	if !o.AlertPhoto || event.Kind != "saved" {
+		return ""
+	}
+	return event.File
+}
+
 // Plan is a validated run returned by Prepare.
 type Plan struct {
 	options Options
@@ -231,9 +239,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 
 	report := func(event Event) {
 		recorder.Record(event)
-		if plan.options.AlertPhoto && event.Kind == "saved" {
-			notify.SetPhoto(event.File)
-		}
+		notify.SetPhoto(plan.options.toastPhoto(event))
 		if interaction.Report != nil {
 			interaction.Report(event)
 		}

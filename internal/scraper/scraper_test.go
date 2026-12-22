@@ -3,6 +3,7 @@ package scraper
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -389,6 +390,44 @@ func TestProgressMonitorAlertsOncePerStall(t *testing.T) {
 	monitor.FinishAlert("done")
 	if len(alerts) != 3 {
 		t.Fatalf("a run that stopped must not also finish, got %d alerts", len(alerts))
+	}
+}
+
+func TestFailedRunDoesNotFinish(t *testing.T) {
+	var stopped, finished []string
+	newMonitor := func() *progressMonitor {
+		return newProgressMonitor(context.Background(), 0,
+			func(message string) { stopped = append(stopped, message) },
+			func(message string) { finished = append(finished, message) })
+	}
+	failed := newMonitor()
+	failed.Ended(context.Background(), "Attendance", errors.New("no grid"))
+	if len(stopped) != 1 || stopped[0] != "Attendance stopped: no grid" || len(finished) != 0 {
+		t.Fatalf("a failed run alerted stopped %q, finished %q", stopped, finished)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	newMonitor().Ended(cancelled, "Attendance", context.Canceled)
+	done := newMonitor()
+	done.FinishAlert("all saved")
+	done.Ended(context.Background(), "Attendance", nil)
+	if len(stopped) != 1 || len(finished) != 1 {
+		t.Fatalf("after a cancelled and a finished run: stopped %q, finished %q", stopped, finished)
+	}
+}
+
+func TestToastPhotoNeedsTheSetting(t *testing.T) {
+	saved := Event{Kind: "saved", File: "a.jpg"}
+	options := DefaultOptions(AttendanceMode)
+	if got := options.toastPhoto(saved); got != "" {
+		t.Fatalf("the toast would show %q with the setting off", got)
+	}
+	options.AlertPhoto = true
+	if got := options.toastPhoto(saved); got != "a.jpg" {
+		t.Fatalf("the toast would show %q, want the saved photo", got)
+	}
+	if got := options.toastPhoto(Event{Kind: "warning", File: "note.txt"}); got != "" {
+		t.Fatalf("the toast would show %q, which is not a saved photo", got)
 	}
 }
 

@@ -77,6 +77,13 @@ func (m *progressMonitor) StopAlert(message string) {
 	m.endAlert(message, m.notify)
 }
 
+// Ended alerts that a run of what failed with err, unless it was cancelled.
+func (m *progressMonitor) Ended(ctx context.Context, what string, err error) {
+	if err != nil && ctx.Err() == nil {
+		m.StopAlert(what + " stopped: " + err.Error())
+	}
+}
+
 func (m *progressMonitor) FinishAlert(message string) {
 	m.endAlert(message, m.finish)
 }
