@@ -1,15 +1,9 @@
 package alert
 
 import (
-	"context"
-	"os"
-	"os/exec"
 	"runtime"
 	"syscall"
-	"time"
 	"unsafe"
-
-	"little-taps/internal/proc"
 )
 
 var (
@@ -23,39 +17,13 @@ func playAlertSound() {
 	messageBeep.Call(0x30)
 }
 
-func showAlertToast(message string) {
-	const script = `$title = 'Little Taps'
-$body = $env:LITTLE_TAPS_TOAST_MESSAGE
-[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
-[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null
-$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
-$nodes = $xml.GetElementsByTagName('text')
-$nodes.Item(0).AppendChild($xml.CreateTextNode($title)) > $null
-$nodes.Item(1).AppendChild($xml.CreateTextNode($body)) > $null
-$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
-$appId = 'LittleTaps'
-$reg = 'HKCU:\Software\Classes\AppUserModelId\' + $appId
-if (-not (Test-Path $reg)) { New-Item -Path $reg -Force > $null }
-Set-ItemProperty -Path $reg -Name 'DisplayName' -Value $title -Force
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)`
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
-	cmd.Env = append(os.Environ(), "LITTLE_TAPS_TOAST_MESSAGE="+message)
-	proc.HideWindow(cmd)
-	if err := cmd.Run(); err != nil {
-		playAlertSound()
-	}
-}
-
-// ShowPopup shows message in a blocking popup where the platform supports one.
-func ShowPopup(message string) {
+// showMessageBox is the plain popup, for a Windows without task dialogs.
+func showMessageBox(message string) {
 	text, err := syscall.UTF16PtrFromString(message)
 	if err != nil {
 		return
 	}
-	title, err := syscall.UTF16PtrFromString("Little Taps")
+	title, err := syscall.UTF16PtrFromString(appName)
 	if err != nil {
 		return
 	}
