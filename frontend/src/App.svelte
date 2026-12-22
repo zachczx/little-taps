@@ -105,7 +105,7 @@
   // The backend takes 0 minutes as off; the UI keeps a switch and remembers the minutes.
   let stallEnabled = $state(true);
   let stallValue = $state(1);
-  let stallMinutes = $derived(stallEnabled ? Number(stallValue) : 0);
+  let stallMinutes = $derived(stallEnabled ? Number(stallValue) || 1 : 0);
   let pace = $state(1);
   let photoSource = $state('original');
   let alertMode = $state('toast');

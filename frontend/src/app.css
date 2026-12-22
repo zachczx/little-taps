@@ -2535,6 +2535,9 @@ input.slider:disabled {
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
+.modal-body:focus-visible {
+  outline-offset: -3px;
+}
 .modal-busy-note {
   margin: 0 0 var(--space-4);
   padding: var(--space-3);
@@ -3234,7 +3237,11 @@ input.slider:disabled {
   .progress-track.indeterminate .progress-fill {
     animation: progress-sweep 1.8s ease-in-out infinite;
   }
-  .progress.paused .progress-fill,
+  /* The sweep moves the wave already, and rests at the start of the line. */
+  .progress-track.indeterminate .progress-fill::before,
+  .progress.paused .indeterminate .progress-fill {
+    animation: none;
+  }
   .progress.paused .progress-fill::before {
     animation-play-state: paused;
   }
