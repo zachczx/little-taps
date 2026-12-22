@@ -9,6 +9,7 @@
     describeFailure,
     describeGrid,
     describeStep,
+    countSkippedDays,
     describeEvent,
     humaniseDates,
     monthEnd,
@@ -159,6 +160,7 @@
   let message = $state('');
   let current = $state('');
   let saved = $state(0);
+  let alreadyCount = $state(0);
   let skippedCount = $state(0);
   let notedCount = $state(0);
   let retryCount = $state(0);
@@ -294,7 +296,7 @@
   let outcome = $derived.by(() => {
     if (busy || runCheck || !['finished', 'stopped'].includes(status) || !runMode) return null;
     const photos = `${saved} ${saved === 1 ? 'photo' : 'photos'} saved`;
-    const reached = runMode === 'attendance' && current ? `, back to ${shortDate(current)}` : '';
+    const reached = runMode === 'attendance' && current ? `, back to ${dayMonth(current)}` : '';
     return { title: runOutcomes[status], text: `${photos}${reached}.` };
   });
 
@@ -479,10 +481,12 @@
   // Progress lines worth keeping in the readable log.
   const readableProgress = /^(Skipped|Already|Reached|Stopped|Starting|Checked)/;
 
-  function isSkippedProgress(event) {
-    return (
-      event.kind === 'progress' && /^(Skipped|Already saved|.+already saved)/i.test(event.message)
-    );
+  function isSkippedDays(event) {
+    return event.kind === 'progress' && countSkippedDays(event.message) > 0;
+  }
+
+  function isAlreadySaved(event) {
+    return event.kind === 'progress' && /already saved/i.test(event.message);
   }
 
   function isNotedMissing(event) {
@@ -560,7 +564,8 @@
   let shownEvents = $derived.by(() => {
     const source = frozenEvents ?? events;
     if (logFilter === 'saved') return source.filter((event) => event.kind === 'saved');
-    if (logFilter === 'skipped') return source.filter(isSkippedProgress);
+    if (logFilter === 'skipped') return source.filter(isSkippedDays);
+    if (logFilter === 'already') return source.filter(isAlreadySaved);
     if (logFilter === 'noted') return source.filter(isNotedMissing);
     if (logFilter === 'retry') return source.filter((event) => event.kind === 'retry');
     if (logFilter === 'issues') {
@@ -578,6 +583,11 @@
         !(event.kind === 'question' && question)
     );
   });
+
+  // A window that has not run anything shows the last runs in place of a log.
+  let showRecent = $derived(
+    !busy && !events.length && logFilter === 'all' && recentRuns.length > 0
+  );
 
   let throughputText = $derived.by(() => {
     const parts = [];
@@ -1044,8 +1054,11 @@
     if (event.kind === 'retry') {
       retryCount += 1;
     }
-    if (isSkippedProgress(event)) {
-      skippedCount += 1;
+    if (isAlreadySaved(event)) {
+      alreadyCount += 1;
+    }
+    if (isSkippedDays(event)) {
+      skippedCount += countSkippedDays(event.message);
     }
     if (isNotedMissing(event)) {
       notedCount += 1;
@@ -1228,6 +1241,7 @@
     message = '';
     current = '';
     saved = 0;
+    alreadyCount = 0;
     skippedCount = 0;
     notedCount = 0;
     retryCount = 0;
@@ -1765,9 +1779,8 @@
 </svelte:head>
 
 <!-- Past runs, newest first, each with its log. -->
-{#snippet recentRunList(titled)}
+{#snippet recentRunList()}
   <div class="recent-runs">
-    {#if titled}<h3>Recent runs</h3>{/if}
     <ol>
       {#each recentRuns as record, index (index)}
         <li class={`recent-${record.status}`} oncontextmenu={(event) => runMenu(event, record)}>
@@ -2499,6 +2512,7 @@
                 title="Enlarge the device screen"
               >
                 <img src={failureShot} alt="Device screen when the run failed" />
+                <span>Enlarge</span>
               </button>
             {/if}
           </div>
@@ -2539,6 +2553,7 @@
           bind:this={stocktakeRef}
           onSelect={selectDate}
           onLoaded={(next) => (stock = next)}
+          stopDate={continueRun ? '' : until}
           onFillGaps={fillGaps}
           onUseDate={pickDateFromStocktake}
           onCopy={(text) => copyText(text)}
@@ -2645,7 +2660,7 @@
               {@attach (log) => void (log.scrollTop = log.scrollHeight)}>{historyLog.text}</pre>
           </div>
         {:else if recentRuns.length}
-          {@render recentRunList(false)}
+          {@render recentRunList()}
         {:else}
           <div class="empty-events">
             <strong>No runs yet</strong>
@@ -2710,9 +2725,14 @@
           {/if}
 
           {#if message && status !== 'error'}
-            <div class={['notice', { 'success-message': status === 'finished' }]} role="status">
+            <div
+              class={['notice', { 'success-message': status === 'finished', outcome }]}
+              role="status"
+            >
               <p>
-                {#if outcome}{outcome.title}: {outcome.text}{:else}{humaniseDates(message)}{/if}
+                {#if outcome}
+                  {#if status === 'finished'}<Icon name="check" size={18} />{/if}
+                  {outcome.title}: {outcome.text}{:else}{humaniseDates(message)}{/if}
               </p>
               {#if resume}
                 <button
@@ -2770,7 +2790,7 @@
           </div>
         {/if}
 
-        {#if skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
+        {#if alreadyCount || skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
           <div class="telemetry-strip" role="group" aria-label="Filter run log">
             {#if logFilter !== 'all'}
               <button
@@ -2782,6 +2802,16 @@
                 All
               </button>
             {/if}
+            {#if alreadyCount}
+              <button
+                class="telemetry-chip"
+                type="button"
+                aria-pressed={logFilter === 'already'}
+                onclick={() => toggleLogFilter('already')}
+              >
+                {alreadyCount} already saved
+              </button>
+            {/if}
             {#if skippedCount}
               <button
                 class="telemetry-chip"
@@ -2790,7 +2820,7 @@
                 onclick={() => toggleLogFilter('skipped')}
               >
                 {skippedCount}
-                {skippedCount === 1 ? 'skip' : 'skips'}
+                {skippedCount === 1 ? 'day' : 'days'} skipped
               </button>
             {/if}
             {#if notedCount}
@@ -2828,14 +2858,18 @@
         {/if}
 
         <div class="event-heading">
-          <h3>Run log</h3>
-          <span>
-            {totalEvents
-              ? totalEvents > events.length
-                ? `${totalEvents} events, latest ${events.length} shown`
-                : `${totalEvents} ${totalEvents === 1 ? 'event' : 'events'}`
-              : 'Waiting for a run'}
-          </span>
+          {#if showRecent}
+            <h3>Recent runs</h3>
+          {:else}
+            <h3>Run log</h3>
+            <span>
+              {totalEvents
+                ? totalEvents > events.length
+                  ? `${totalEvents} events, latest ${events.length} shown`
+                  : `${totalEvents} ${totalEvents === 1 ? 'event' : 'events'}`
+                : 'Waiting for a run'}
+            </span>
+          {/if}
           <button
             class="icon-button"
             type="button"
@@ -2888,8 +2922,8 @@
               {/each}
             </ol>
           </div>
-        {:else if !events.length && logFilter === 'all' && recentRuns.length}
-          {@render recentRunList(true)}
+        {:else if showRecent}
+          {@render recentRunList()}
         {:else}
           <div class="empty-events">
             <div class="empty-lines" aria-hidden="true">

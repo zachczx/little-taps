@@ -1,5 +1,5 @@
 // Dates as the window writes them for people. ISO dates stay in filenames, the
-// verbose run log and Copy date. Each function takes an ISO date such as 2026-12-10 and
+// run log and Copy date. Each function takes an ISO date such as 2026-12-10 and
 // returns anything else unchanged.
 
 function format(iso, options) {
@@ -96,11 +96,16 @@ export function describeStep(message) {
   return `${shortDate(date)}: ${signIn ? `in ${signIn}` : 'no sign-in'}, ${signOut ? `out ${signOut}` : 'no sign-out'}`;
 }
 
-// A log row for people: a saved attendance photo names its day, and other
-// messages have their dates written out. The full log keeps the message.
+// A row of the readable log. A saved attendance photo names its day, which the
+// scraper's message leaves out.
 export function describeEvent(event) {
   const read = /^Saved (sign-in|sign-out) attendance photo$/.exec(event.message);
-  if (read && event.current)
-    return `${read[1] === 'sign-in' ? 'Sign-in' : 'Sign-out'} saved, ${shortDate(event.current)}`;
-  return humaniseDates(event.message);
+  if (!read || !event.current) return event.message;
+  return `${read[1] === 'sign-in' ? 'Sign-in' : 'Sign-out'} saved, ${event.current}`;
+}
+
+// How many days a "Skipped Sat 19 Dec, Sun 20 Dec" message names.
+export function countSkippedDays(message) {
+  if (!message.startsWith('Skipped ')) return 0;
+  return message.match(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2}\b/g)?.length ?? 0;
 }

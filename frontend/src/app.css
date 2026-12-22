@@ -1267,6 +1267,13 @@ input.slider:disabled {
   display: block;
   width: 100%;
 }
+.blocker-shot span {
+  display: block;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: 24px;
+  text-align: center;
+}
 /* In a narrow pane the heading keeps the full width, over the text and the shot. */
 @container stock (max-width: 380px) {
   .blocker {
@@ -1414,6 +1421,18 @@ input.slider:disabled {
 .notice p {
   flex: 1 1 100%;
   margin: 0;
+}
+/* How a run ended is what the owner comes back for. */
+.notice.outcome p {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--text-card);
+  font-weight: 500;
+  line-height: 24px;
+}
+.notice.outcome p svg {
+  flex: none;
+  margin-top: 3px;
 }
 .notice-hint {
   font-size: var(--text-caption);
@@ -1868,13 +1887,14 @@ input.slider:disabled {
     background: none;
   }
   /* The split starts under the number, so it does not cross it. */
-  .sides:is(.worded, .open) {
-    top: 28px;
+  .sides.worded {
     bottom: 0;
+    padding-top: 28px;
+    background: var(--color-inset);
   }
-  .calendar :is(td.current, td.selected) .sides:is(.worded, .open) {
-    top: 28px;
+  .calendar :is(td.current, td.selected) .sides.worded {
     bottom: 5px;
+    padding-top: 23px;
   }
 }
 /* Gaps summary: amber while something is missing, quiet when nothing is. */
@@ -2181,7 +2201,8 @@ input.slider:disabled {
 .activity-days .bar span {
   display: block;
   height: 100%;
-  background: var(--color-tonal);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--color-outline) 55%, transparent);
 }
 .photos .activity-row-button {
   padding-block: 4px;
@@ -2386,6 +2407,23 @@ input.slider:disabled {
   }
 }
 /* Responsive rules */
+/* Beside the emulator the calendar needs the width more than the panes around it. */
+@media (max-width: 1100px) {
+  .workspace:not(.setup-collapsed) {
+    grid-template-columns:
+      minmax(264px, min(var(--setup-w, 368px), 30vw))
+      8px
+      minmax(290px, 1fr)
+      8px
+      minmax(290px, min(var(--side-w, 400px), 33.5vw));
+  }
+}
+/* Leaves room beside it for a check's button. */
+@media (min-width: 881px) and (max-width: 1100px) {
+  button.preflight-shot {
+    width: 84px;
+  }
+}
 @media (max-width: 880px) {
   .topbar {
     flex-wrap: wrap;
@@ -2399,6 +2437,7 @@ input.slider:disabled {
     display: none;
   }
   .workspace,
+  .workspace:not(.setup-collapsed),
   .workspace.setup-collapsed {
     gap: var(--space-2);
     grid-template-columns: minmax(0, 1fr);
@@ -2454,6 +2493,10 @@ input.slider:disabled {
   .event-list {
     flex: none;
     max-height: 480px;
+  }
+  /* Short enough after a run for Setup to show under it. */
+  .workspace.monitor-first:not(.setup-collapsed) .event-list {
+    max-height: 240px;
   }
   .inspector-sides {
     grid-template-columns: minmax(0, 1fr);
@@ -2625,7 +2668,7 @@ input.slider:disabled {
   z-index: 50;
   display: flex;
   flex-direction: column;
-  background: #0a0f0df5;
+  background: #0a0f0dfc;
   color: #ecf2ed;
 }
 .viewer:focus {
@@ -3083,10 +3126,10 @@ input.slider:disabled {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
-  overflow: hidden;
   cursor: zoom-in;
 }
 .preflight-shot img {
+  border-radius: var(--radius-control);
   display: block;
   width: 100%;
   height: auto;
@@ -3096,6 +3139,8 @@ input.slider:disabled {
   inset: 0;
   width: 100%;
   height: 100%;
+  /* A tap near the edge keeps its whole mark. */
+  overflow: visible;
   pointer-events: none;
 }
 .preflight-shot .tap-target :is(circle, path) {
@@ -3174,7 +3219,7 @@ input.slider:disabled {
 .recent-message {
   display: -webkit-box;
   overflow: hidden;
-  color: var(--color-error-ink);
+  color: var(--color-muted);
   font-size: var(--text-caption);
   line-height: 16px;
   -webkit-box-orient: vertical;

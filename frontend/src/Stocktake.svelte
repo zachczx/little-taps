@@ -22,6 +22,7 @@
     selectedDate = '',
     onSelect = () => {},
     onLoaded = () => {},
+    stopDate = '',
     onFillGaps = () => {},
     onUseDate = () => {},
     onCopy = () => {}
@@ -38,7 +39,6 @@
   let requestId = 0;
   let moving = $state(false);
   let moved = $state(''); // what the last move did
-  let fillNote = $state('');
   let unfiled = $derived(monthFolders ? (stock?.unfiled ?? 0) : 0);
   // The folder and mode the shown month was chosen for.
   let monthFor = '';
@@ -59,16 +59,10 @@
     load();
   });
 
-  // The note about a new stop date is for the next Start, so a run clears it.
-  $effect(() => {
-    if (busy) fillNote = '';
-  });
-
   // Reset folder-scoped messages when switching folder or mode.
   $effect(() => {
     void [mode, folder];
     moved = '';
-    fillNote = '';
   });
 
   async function moveIntoMonthFolders() {
@@ -234,6 +228,9 @@
     return dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : '';
   });
 
+  // Setup already stops there, so there is nothing left for Fill gaps to do.
+  let fillSet = $derived(Boolean(fillTarget) && stopDate === fillTarget);
+
   // The one calendar day in the Tab order: the selected date, else today,
   // else the first of the shown month.
   let focusDate = $derived.by(() => {
@@ -279,7 +276,6 @@
   function fillGaps() {
     if (!fillTarget || busy) return;
     onFillGaps(fillTarget);
-    fillNote = `Stop date set to ${shortDate(fillTarget)} and Continue turned off. Start walks back from the app's date to it, skipping photos already saved.`;
   }
 
   let shownMonth = $derived(month ? monthKey(month) : '');
@@ -517,7 +513,7 @@
             {gapCount ? `${gapCount} gap${gapCount === 1 ? '' : 's'}` : 'No gaps'}
             <span>{gapRange}</span>
           </h3>
-          {#if fillTarget}
+          {#if fillTarget && !fillSet}
             <button
               class="button secondary compact"
               type="button"
@@ -557,12 +553,15 @@
             {/if}
           </div>
         {/if}
-        {#if fillNote}
-          <p class="stock-note" role="status">{fillNote}</p>
-        {:else if fillTarget && !busy}
-          <p class="gap-hint">
-            Fill gaps sets the stop date to {shortDate(fillTarget)}. Start then saves what is
-            missing.
+        {#if fillTarget && !busy}
+          <p class="gap-hint" role="status">
+            {#if fillSet}
+              The stop date is set to {shortDate(fillTarget)}. Start walks back to it and skips
+              photos already saved.
+            {:else}
+              Fill gaps sets the stop date to {shortDate(fillTarget)}. Start then saves what is
+              missing.
+            {/if}
           </p>
         {/if}
       </div>
