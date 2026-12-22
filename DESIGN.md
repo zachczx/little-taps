@@ -8,7 +8,7 @@ The interface is set in Google Sans Flex, bundled with the app, in four sizes: 2
 
 Controls are 32px high on a 4px grid. Start is 48px, with the screen check beside it. The buttons that refresh the devices and browse for a folder sit inside their fields, and every shortcut hint has one style. Icons are Material Symbols, rounded, at weight 400, copied into `frontend/src/icons.js` and drawn by `Icon.svelte`. The palette lists its commands under one heading for each group. A click anywhere in a date or month field opens its calendar, while a click on its label only focuses it. An optional one says what leaving it empty does, such as "No stop date". Settings and the photo viewer open with the focus on their title, so no button starts with a ring. Fields, chips and switches have an outline of at least 3:1. Dates are written for people ("Thursday 10 December", or "Fri 18" under a month heading), from the helpers in `frontend/src/dates.js`. ISO dates stay in filenames, the log and Copy date.
 
-Buttons dip slightly on a press, and stay still with reduced motion.
+Motion says where something went or came from: the bar under the tabs slides to the open one, the calendar's weeks come in from the side the new month is on, the newest log line eases in, and overlays move a short way into place. Buttons dip slightly on a press. These take under a fifth of a second and stop with reduced motion.
 
 The target is a desktop window. Design for the default 1360×840 and keep half of a 1920px screen (960px) working, since the window often sits beside the emulator. There is no phone layout, because runs need ADB on a computer.
 

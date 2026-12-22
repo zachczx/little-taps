@@ -67,6 +67,8 @@
   --text-card: 16px;
   --text-body: 14px;
   --text-caption: 12px;
+  /* Quick to start and slow to settle, for something that moves across. */
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);
   /* Desktop controls are 32px high, on a 4px grid. */
   --control: 32px;
   --space-1: 4px;
