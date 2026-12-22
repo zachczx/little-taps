@@ -125,6 +125,8 @@ Press Enter at the prompt. Activity saves photos in `downloaded_messages/`, star
 
 `activity --feed YYYY-MM` (beta), or **Walk the feed** in the desktop app, starts from the open Activities feed instead and saves every post of a month, newest first. Without a date to resume from, it scrolls up to the end of the month before saving anything. To resume part-way, add `--from YYYY-MM-DD`, or fill in **Resume from date**: the run saves that day and older days of the month, skips photos already saved, and does not read newer days. Scrolling the feed to that day first saves time.
 
+The app's photos carry no date of their own, so a feed run dates each one from its post, one second apart. Photos posted after 17:00 are dated from 17:00:00 on instead, so an evening post does not make a school-day photo look like an evening one. If a day has several posts after 17:00, their photos follow one another in the order posted. Filenames keep the time of the post.
+
 For scripting, add `--yes` before the date to skip the Enter prompt. You must still open the first unsaved photo beforehand. Ctrl+C cancels a scrape, including while the CLI is waiting for confirmation, and exits the command process. The confirmation reader belongs to that process: a blocked stdin read ends on input, EOF or process exit. It is not a reusable cancellation API for a long-lived host. Flags go before the positional activity date.
 
 For example, after preparing the Android app screen:
@@ -150,7 +152,7 @@ To set capture dates and file times again from the filenames of a file or a dire
 .\build\bin\little-taps-cli.exe retime .\downloaded_photos
 ```
 
-`retime` reads the Singapore time from activity names (`YYYY-MM-DD_HHMMSS_NNN`) and attendance names (`YYYY-MM-DD_HHMM_sign-in`, `_sign-out`, or the earlier `_left` and `_right`). Older names with only a date and `left` or `right` get 08:30 or 17:00. JPEGs are written directly; PNG, GIF and other formats need ExifTool on `PATH` and are skipped without it. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Only Windows can set the file creation time.
+`retime` reads the Singapore time from activity names (`YYYY-MM-DD_HHMMSS_NNN`) and attendance names (`YYYY-MM-DD_HHMM_sign-in`, `_sign-out`, or the earlier `_left` and `_right`). Older names with only a date and `left` or `right` get 08:30 or 17:00. Activity photos named after 17:00 are dated from 17:00:00 on, as a feed run does; this includes classic activity photos saved with a `--start` after 17:00. JPEGs are written directly; PNG, GIF and other formats need ExifTool on `PATH` and are skipped without it. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Only Windows can set the file creation time.
 
 ## Operational notes
 

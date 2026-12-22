@@ -707,6 +707,15 @@ func postTime(date time.Time, clock string) (time.Time, error) {
 // closes the viewer.
 func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) error {
 	r.posts++
+	before := r.saved
+	defer func() {
+		if r.saved == before {
+			return
+		}
+		if err := r.spaceLatePhotos(date); err != nil {
+			r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not put the photos posted after %d:00 on %s in order: %v", latestPostHour, date.Format("2006-01-02"), err)})
+		}
+	}()
 	day := date.Format("2006-01-02")
 	if post.photos == 0 {
 		r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("%s on %s has no photos", post.label(), day), Current: day, Saved: r.saved})
@@ -809,7 +818,12 @@ func (r *feedRun) savePhoto(ctx context.Context, viewer feedScreen, dest string,
 	}
 	duplicate := last != nil && ((last.hasDigest && last.digest == digest) || equalImages(last.img, img))
 	final := filepath.Join(dest, feedPhotoName(stamp, ordinal, i)+photo.ext)
-	if err := finalizePhoto(r.adb, r.undated, staged, final, stamp.Add(time.Duration(i)*time.Second)); err != nil {
+	// The filename keeps the post's own time, which finds the photo again.
+	taken := stamp
+	if cutoff := lateCutoff(stamp); taken.After(cutoff) {
+		taken = cutoff
+	}
+	if err := finalizePhoto(r.adb, r.undated, staged, final, taken.Add(time.Duration(i)*time.Second)); err != nil {
 		os.Remove(staged)
 		return "", feedSaved{}, err
 	}

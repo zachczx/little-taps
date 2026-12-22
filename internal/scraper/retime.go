@@ -80,7 +80,8 @@ type RetimeResult struct {
 
 // Retime sets the capture dates and file times of a photo, or of each photo
 // in a directory and its month folders, 01 to 12, from its filename. JPEGs are written directly; other
-// formats need ExifTool on PATH. Each step is printed.
+// formats need ExifTool on PATH. Activity photos posted after 17:00 are dated
+// from 17:00 on, as in a feed run. Each step is printed.
 func Retime(ctx context.Context, target string) error {
 	result, err := RetimeWithReport(ctx, target, func(line string) { fmt.Println(line) })
 	fmt.Printf("Updated %d file(s).\n", result.Updated)
@@ -110,6 +111,18 @@ func RetimeWithReport(ctx context.Context, target string, report func(string)) (
 	} else {
 		files = []string{target}
 	}
+	// A late photo's time depends on the others from its day, so a single
+	// photo is placed among those in its folder.
+	dayFiles := files
+	if !info.IsDir() {
+		if dayFiles, err = filesIn(filepath.Dir(target)); err != nil {
+			return result, err
+		}
+	}
+	late, err := lateStamps(dayFiles)
+	if err != nil {
+		return result, err
+	}
 	exifTool := exifToolAvailable()
 	var failures []error
 	for _, file := range files {
@@ -137,6 +150,9 @@ func RetimeWithReport(ctx context.Context, target string, report func(string)) (
 			result.Skipped++
 			report(fmt.Sprintf("Skipping %s: filename has no recognised date and time", file))
 			continue
+		}
+		if capped, ok := late[filepath.Base(file)]; ok {
+			stamp = capped
 		}
 		if jpeg {
 			err = writeJPEGDates(file, stamp)
