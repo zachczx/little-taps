@@ -1,5 +1,6 @@
 <script>
   import { tick } from 'svelte';
+  import Icon from './Icon.svelte';
   import { callGo, photoURL } from './bridge.js';
   import { dayInMonth, dayMonth, longDate, monthName, shortDate } from './dates.js';
   import { useContextMenu } from './menu.js';
@@ -533,16 +534,7 @@
         onclick={() => shiftMonth(-1)}
         aria-label="Previous month"
       >
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <path
-            d="M10 3.5L5.5 8 10 12.5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="chevronLeft" size={20} />
       </button>
       <select
         aria-label="Month"
@@ -559,16 +551,7 @@
         onclick={() => shiftMonth(1)}
         aria-label="Next month"
       >
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-          <path
-            d="M6 3.5L10.5 8 6 12.5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="chevronRight" size={20} />
       </button>
       {#if shownMonth !== monthKey(defaultMonth(stock))}
         <button class="link-button" type="button" onclick={jumpToLatest}>Latest</button>
@@ -639,16 +622,7 @@
                     {#if cell.mark}
                       <span class={['day-mark', { end: cell.mark.end, tick: cell.mark.tick }]}>
                         {#if cell.mark.tick}
-                          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                            <path
-                              d="M3.2 8.4l3 3 6.6-6.8"
-                              fill="none"
-                              stroke="currentColor"
-                              stroke-width="1.8"
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
-                            />
-                          </svg>
+                          <Icon name="check" size={16} />
                         {:else}
                           {cell.mark.text}
                         {/if}

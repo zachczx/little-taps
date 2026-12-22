@@ -532,6 +532,19 @@ select:disabled {
 input:is([type='date'], [type='month']):enabled {
   cursor: pointer;
 }
+/* The calendar and clock icons, from Material Symbols, in the field's colour. */
+::-webkit-calendar-picker-indicator {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  background: var(--color-muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M180-80q-24 0-42-18t-18-42v-620q0-24 18-42t42-18h65v-28q0-13.6 9-22.8 9-9.2 23.02-9.2t23.5 9.2Q310-861.6 310-848v28h340v-28q0-13.6 9-22.8 9-9.2 23.02-9.2t23.5 9.2Q715-861.6 715-848v28h65q24 0 42 18t18 42v620q0 24-18 42t-42 18H180Zm0-60h600v-430H180v430Zm0-490h600v-130H180v130Zm0 0v-130 130Z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  cursor: pointer;
+}
+input[type='time']::-webkit-calendar-picker-indicator {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M513-492v-171q0-13-8.5-21.5T483-693q-13 0-21.5 8.5T453-663v183q0 6 2 11t6 10l144 149q9 10 22.5 9.5T650-310q9-9 9-22t-9-22L513-492ZM480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-82 31.5-155t86-127.5Q252-817 325-848.5T480-880q82 0 155 31.5t127.5 86Q817-708 848.5-635T880-480q0 82-31.5 155t-86 127.5Q708-143 635-111.5T480-80Zm0-400Zm0 340q140 0 240-100t100-240q0-140-100-240T480-820q-140 0-240 100T140-480q0 140 100 240t240 100Z'/%3E%3C/svg%3E");
+}
 /* An empty date field says what leaving it empty does. The engine's own mask
    comes back while the field has the focus, to type into. */
 .date-field {
@@ -2336,8 +2349,10 @@ input.slider:disabled {
   flex-direction: column;
   min-width: 200px;
   padding: var(--space-1);
+  border: 1px solid var(--color-rule);
   border-radius: var(--radius-control);
-  background: var(--color-sheet);
+  background: var(--color-acrylic);
+  backdrop-filter: var(--acrylic-blur);
   box-shadow: var(--shadow-float);
 }
 .context-menu button {
@@ -2598,19 +2613,19 @@ input.slider:disabled {
   select::picker-icon {
     content: '';
     flex: none;
-    width: 7px;
-    height: 7px;
-    margin: -4px 3px 0 0;
-    border: solid var(--color-muted);
-    border-width: 0 1.6px 1.6px 0;
-    transform: rotate(45deg);
+    width: 18px;
+    height: 18px;
+    background: var(--color-muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='M469-358q-5-2-10-7L261-563q-9-9-8.5-21.5T262-606q9-9 21.5-9t21.5 9l175 176 176-176q9-9 21-8.5t21 9.5q9 9 9 21.5t-9 21.5L501-365q-5 5-10 7t-11 2q-6 0-11-2Z'/%3E%3C/svg%3E")
+      center / contain no-repeat;
   }
   ::picker(select) {
     margin-block: 4px;
     padding: 4px;
     border: 1px solid var(--color-rule);
     border-radius: var(--radius-control);
-    background: var(--color-sheet);
+    background: var(--color-acrylic);
+    backdrop-filter: var(--acrylic-blur);
     color: var(--color-ink);
     box-shadow: var(--shadow-float);
     scrollbar-color: var(--color-rule) transparent;
@@ -2625,7 +2640,7 @@ input.slider:disabled {
   option:hover,
   option:focus-visible {
     outline: none;
-    background: var(--color-inset);
+    background: var(--color-hover);
   }
   option:checked {
     font-weight: 500;
@@ -2714,13 +2729,14 @@ input.slider:disabled {
   padding: 0;
   border: 1px solid var(--color-rule);
   border-radius: var(--radius-pane);
-  background: var(--color-sheet);
+  background: var(--color-acrylic);
+  backdrop-filter: var(--acrylic-blur);
   color: var(--color-ink);
   box-shadow: var(--shadow-float);
   overflow: hidden;
 }
 .palette-dialog::backdrop {
-  background: var(--color-scrim);
+  background: var(--color-scrim-light);
 }
 .palette {
   display: flex;
@@ -2754,24 +2770,38 @@ input.slider:disabled {
 }
 .palette-item {
   display: grid;
-  grid-template-columns: 92px 1fr auto;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: var(--space-3);
-  padding: 8px var(--space-3);
+  min-height: var(--control);
+  padding: 6px var(--space-3);
   border-radius: var(--radius-control);
+  /* Room for the group's heading when the list scrolls up to its first item. */
+  scroll-margin-top: 32px;
   cursor: pointer;
 }
 .palette-item.active {
-  background: var(--color-inset);
+  background: var(--color-hover);
 }
 .palette-item.disabled {
   color: var(--color-muted);
   cursor: default;
   opacity: 0.6;
 }
-.palette-group {
+.palette-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.palette-section + .palette-section {
+  margin-top: var(--space-1);
+}
+.palette-heading {
+  display: block;
+  padding: var(--space-2) var(--space-3) var(--space-1);
   color: var(--color-muted);
   font-size: var(--text-caption);
+  font-weight: 500;
   line-height: 16px;
 }
 .palette-label {
