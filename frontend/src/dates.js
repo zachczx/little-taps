@@ -1,5 +1,5 @@
 // Dates as the window writes them for people. ISO dates stay in filenames, the
-// run log and Copy date. Each function takes an ISO date such as 2026-12-10 and
+// verbose run log and Copy date. Each function takes an ISO date such as 2026-12-10 and
 // returns anything else unchanged.
 
 function format(iso, options) {
@@ -94,4 +94,13 @@ export function describeStep(message) {
   if (!read) return humaniseDates(message);
   const [, date, signIn, signOut] = read;
   return `${shortDate(date)}: ${signIn ? `in ${signIn}` : 'no sign-in'}, ${signOut ? `out ${signOut}` : 'no sign-out'}`;
+}
+
+// A log row for people: a saved attendance photo names its day, and other
+// messages have their dates written out. The full log keeps the message.
+export function describeEvent(event) {
+  const read = /^Saved (sign-in|sign-out) attendance photo$/.exec(event.message);
+  if (read && event.current)
+    return `${read[1] === 'sign-in' ? 'Sign-in' : 'Sign-out'} saved, ${shortDate(event.current)}`;
+  return humaniseDates(event.message);
 }

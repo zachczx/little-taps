@@ -469,7 +469,7 @@
   // A half with nothing beside a saved one is a gap, so it is told apart from a
   // day that has nothing yet.
   function sideState(record, side) {
-    return record && (record[side]?.status ?? 'empty');
+    return record ? (record[side]?.status ?? 'empty') : 'pending';
   }
 
   function cellLabel(cell) {
@@ -557,7 +557,14 @@
             {/if}
           </div>
         {/if}
-        {#if fillNote}<p class="stock-note" role="status">{fillNote}</p>{/if}
+        {#if fillNote}
+          <p class="stock-note" role="status">{fillNote}</p>
+        {:else if fillTarget && !busy}
+          <p class="gap-hint">
+            Fill gaps sets the stop date to {shortDate(fillTarget)}. Start then saves what is
+            missing.
+          </p>
+        {/if}
       </div>
     {/if}
 
@@ -629,6 +636,7 @@
                           'sides',
                           {
                             gap: cell.gap,
+                            open: !cell.record && !cell.gap,
                             saved: cell.mark?.tick,
                             worded: cell.record && cell.mark?.text
                           }
@@ -660,11 +668,23 @@
                     </span>
                     {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
                     {#if cell.mark}
-                      <span class={['day-mark', { end: cell.mark.end, tick: cell.mark.tick }]}>
+                      <span
+                        class={[
+                          'day-mark',
+                          {
+                            end: cell.mark.end,
+                            tick: cell.mark.tick,
+                            first: cell.record && !cell.record.signIn
+                          }
+                        ]}
+                      >
                         {#if cell.mark.tick}
                           <Icon name="check" size={16} />
                         {:else}
-                          {cell.mark.text}
+                          <span class="mark-word">{cell.mark.text}</span>
+                          {#if cell.mark.text !== 'No photo'}
+                            <Icon name="priority" size={16} />
+                          {/if}
                         {/if}
                       </span>
                     {/if}

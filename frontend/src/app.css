@@ -1016,6 +1016,9 @@ input.slider:disabled {
 /* Run Monitor */
 /* A run's step and progress are the one filled block. The figures sit under it
    on the canvas, and show alone between runs. */
+.run-card:not(:has(*)) {
+  display: none;
+}
 .run-card {
   flex: none;
   margin-bottom: var(--space-3);
@@ -1799,6 +1802,17 @@ input.slider:disabled {
 .day-mark svg {
   display: block;
 }
+/* The word says it where it fits, and this mark where it does not. */
+.mark-word ~ svg {
+  display: none;
+}
+/* A day with nothing yet is an outline, since a fill means saved. */
+.sides.open {
+  box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+.sides.open .side {
+  background: transparent;
+}
 /* A name cut to a letter says less than none; the day's tooltip has it. */
 @container (max-width: 68px) {
   .holiday-name {
@@ -1826,17 +1840,41 @@ input.slider:disabled {
   .side > svg {
     display: block;
   }
-  .day-mark:not(.tick),
+  .mark-word,
   .side img {
     display: none;
+  }
+  .mark-word ~ svg {
+    display: block;
+  }
+  /* A missing day has its mark in the middle, and a half-saved one in the half
+     that is missing. */
+  .calendar .day-mark:not(.tick) {
+    right: 0;
+    left: 0;
+    display: flex;
+    justify-content: center;
+    color: var(--color-warn-ink);
+  }
+  .calendar .sides.worded ~ .day-mark:not(.tick) {
+    left: 50%;
+  }
+  .calendar .sides.worded ~ .day-mark.first:not(.tick) {
+    right: 50%;
+    left: 0;
   }
   .sides:has(img:not([hidden])) ~ .day-number,
   .sides:has(img:not([hidden])) ~ .day-mark.tick {
     background: none;
   }
-  .sides.worded,
-  .calendar :is(td.current, td.selected) .sides.worded {
+  /* The split starts under the number, so it does not cross it. */
+  .sides:is(.worded, .open) {
+    top: 28px;
     bottom: 0;
+  }
+  .calendar :is(td.current, td.selected) .sides:is(.worded, .open) {
+    top: 28px;
+    bottom: 5px;
   }
 }
 /* Gaps summary: amber while something is missing, quiet when nothing is. */
@@ -1922,6 +1960,11 @@ input.slider:disabled {
 }
 .gap-aside:hover {
   text-decoration-color: currentColor;
+}
+.gap-hint {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: 16px;
 }
 .gap-chip strong {
   font-variant-numeric: tabular-nums;
@@ -2350,7 +2393,7 @@ input.slider:disabled {
   .topbar-center {
     order: 3;
     flex-basis: 100%;
-    padding: 0;
+    padding: 0 var(--space-3);
   }
   .pane-splitter {
     display: none;
@@ -2622,7 +2665,8 @@ input.slider:disabled {
 .viewer-zoom {
   display: inline-flex;
   align-items: center;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-control);
+  overflow: hidden;
   background: #ffffff14;
 }
 .viewer-zoom button {
@@ -2714,7 +2758,7 @@ input.slider:disabled {
   width: 44px;
   height: 64px;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-control);
   background: #ffffff14;
   color: #ecf2ed;
 }

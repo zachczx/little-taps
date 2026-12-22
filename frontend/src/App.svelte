@@ -9,6 +9,7 @@
     describeFailure,
     describeGrid,
     describeStep,
+    describeEvent,
     humaniseDates,
     monthEnd,
     monthName,
@@ -573,7 +574,8 @@
     return source.filter(
       (event) =>
         (event.kind !== 'progress' || readableProgress.test(event.message)) &&
-        !(event.kind === status && event.message === message)
+        !(event.kind === status && event.message === message) &&
+        !(event.kind === 'question' && question)
     );
   });
 
@@ -587,7 +589,7 @@
       const remainingDays = Math.max(0, daysTotal - daysDone);
       if (remainingDays > 0) {
         const eta = Math.round((elapsedSeconds / daysDone) * remainingDays);
-        parts.push(`~${formatElapsed(eta)} remaining`);
+        parts.push(eta < 60 ? 'under a minute left' : `about ${Math.round(eta / 60)} min left`);
       }
     }
     return parts.join(' · ');
@@ -1435,9 +1437,6 @@
     }
   }
 
-  // The record of the last run, shown in a fresh window before any run.
-  let lastRecord = $derived(!busy && !events.length ? (recentRuns[0] ?? null) : null);
-
   function formatRunStart(iso) {
     const when = new Date(iso);
     if (Number.isNaN(when.getTime())) return '';
@@ -2020,7 +2019,7 @@
                       ? 'Goes through the posts of these months in the Activities feed without opening them.'
                       : feed
                         ? 'Opens each post of these months in the Activities feed and saves all its photos, named by the post date and time.'
-                        : 'Saves from the photo open in the app, swiping until the photos repeat.'}
+                        : 'Off: saves from the photo open in the app, swiping until the photos repeat.'}
                   </p>
                 </div>
               {/if}
@@ -2179,7 +2178,7 @@
                   <p class="help">
                     {continueRun
                       ? 'Jumps straight back to the oldest saved date in this folder and carries on from there.'
-                      : 'Starts from the date the app shows, usually today.'}
+                      : 'Off: starts from the date the app shows, usually today.'}
                   </p>
                 </div>
               {/if}
@@ -2257,7 +2256,7 @@
                     {#if doctor.text}<p>{doctor.text}</p>{/if}
                     {#if preflightShot && doctor.ok}
                       <p class="help">
-                        The red marks are the points a run taps. Select it to enlarge.
+                        The red marks are the points a run taps. Select the picture to enlarge it.
                       </p>
                     {/if}
                     {#if doctor.problems.length}
@@ -2430,7 +2429,7 @@
             </p>
             <div class="question-actions">
               <button
-                class="button primary"
+                class="button secondary"
                 type="button"
                 disabled={answering}
                 onclick={() => answerQuestion('missing')}
@@ -2734,36 +2733,32 @@
             </div>
           {/if}
 
-          <div class="run-summary">
-            <div>
-              <span class="summary-label">{lastRecord ? 'Last run saved' : 'Saved'}</span>
-              <strong>{lastRecord ? lastRecord.saved : saved}</strong>
-            </div>
-            {#if runMode === 'attendance' && (busy || pagesRead)}
+          <!-- With nothing run yet, the recent runs below say all of this. -->
+          {#if busy || events.length || !recentRuns.length}
+            <div class="run-summary">
               <div>
-                <span class="summary-label">Dates read</span>
-                <strong>{pagesRead}</strong>
+                <span class="summary-label">Saved</span>
+                <strong>{saved}</strong>
               </div>
-            {/if}
-            {#if current || busy}
+              {#if runMode === 'attendance' && (busy || pagesRead)}
+                <div>
+                  <span class="summary-label">Dates read</span>
+                  <strong>{pagesRead}</strong>
+                </div>
+              {/if}
+              {#if current || busy}
+                <div>
+                  <span class="summary-label">{busy ? 'Current date' : 'Last date'}</span>
+                  <strong>{current ? dayMonth(current) : '—'}</strong>
+                </div>
+              {/if}
               <div>
-                <span class="summary-label">{busy ? 'Current date' : 'Last date'}</span>
-                <strong>{current ? dayMonth(current) : '—'}</strong>
+                <span class="summary-label">Elapsed</span>
+                <strong class="summary-time">
+                  {runStartedAt ? formatElapsed(elapsedSeconds) : '—'}
+                </strong>
               </div>
-            {/if}
-            <div>
-              <span class="summary-label">
-                {lastRecord && !runStartedAt ? 'Last run took' : 'Elapsed'}
-              </span>
-              <strong class="summary-time">
-                {runStartedAt
-                  ? formatElapsed(elapsedSeconds)
-                  : lastRecord
-                    ? formatElapsed(lastRecord.seconds)
-                    : '—'}
-              </strong>
-            </div>
-          </div>
+            </div>{/if}
         </div>
 
         {#if throughputText || heartbeatText}
@@ -2882,7 +2877,7 @@
                   <div>
                     <p>
                       <span class="visually-hidden">{eventLabels[event.kind] ?? event.kind}:</span>
-                      {event.message}
+                      {logMode === 'verbose' ? event.message : describeEvent(event)}
                     </p>
                     {#if logMode === 'verbose' && event.file}
                       <small title={event.file}>{event.file}</small>
