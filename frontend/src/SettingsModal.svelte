@@ -24,11 +24,14 @@
   } = $props();
 
   let dialogEl = $state(null);
+  let titleEl = $state(null);
 
   $effect(() => {
     if (!dialogEl) return;
     if (open && !dialogEl.open) {
       dialogEl.showModal();
+      // The title takes the focus, so no control opens with a ring around it.
+      titleEl?.focus();
     } else if (!open && dialogEl.open) {
       dialogEl.close();
     }
@@ -56,7 +59,7 @@
     <div class="modal">
       <div class="modal-header">
         <div>
-          <h2 id="settings-title">Settings</h2>
+          <h2 id="settings-title" tabindex="-1" bind:this={titleEl}>Settings</h2>
           <p>Saved automatically between sessions.</p>
         </div>
         <button
