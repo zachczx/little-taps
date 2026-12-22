@@ -1,4 +1,4 @@
-import '@fontsource-variable/google-sans-flex/wght.css';
+import '@fontsource-variable/google-sans-flex/rond.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import './tokens.css';
 import './app.css';

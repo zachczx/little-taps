@@ -142,7 +142,7 @@ kbd {
   height: var(--control);
   padding: 0 var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--color-muted);
   font-size: var(--text-body);
@@ -163,7 +163,7 @@ kbd {
   gap: var(--space-2);
   height: var(--control);
   border: 1px solid transparent;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   color: var(--color-muted);
   font-size: var(--text-body);
   font-weight: 500;
@@ -596,7 +596,7 @@ input[type='number'] {
   gap: 2px;
   grid-template-columns: repeat(2, minmax(104px, 1fr));
   padding: 2px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   background: var(--color-hover);
 }
 .mode-switch button {
@@ -607,7 +607,7 @@ input[type='number'] {
   min-height: 28px;
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--color-muted);
   font-weight: 500;
@@ -637,7 +637,7 @@ input[type='number'] {
   right: 2px;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-button);
 }
 .icon-button.working svg {
   animation: toast-spin 800ms linear infinite;
@@ -782,7 +782,7 @@ input.slider:disabled {
   gap: var(--space-2);
   min-height: var(--control);
   padding: 0 var(--space-4);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   border: 1px solid transparent;
   font-weight: 500;
   white-space: nowrap;
@@ -859,7 +859,7 @@ input.slider:disabled {
   width: var(--control);
   height: var(--control);
   border: 1px solid transparent;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--color-muted);
 }
@@ -1023,17 +1023,12 @@ input.slider:disabled {
   background: var(--color-hover);
   color: var(--color-ink);
 }
-.progress.paused .progress-track {
-  background: color-mix(in srgb, currentColor 20%, transparent);
-}
-.progress.paused .progress-fill {
-  background: currentColor;
-}
 /* One line, so the block keeps its height as the steps change. */
 .progress-step {
-  font-size: var(--text-card);
+  font-size: var(--text-title);
+  font-variation-settings: var(--font-round);
   font-weight: 500;
-  line-height: 24px;
+  line-height: 32px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1047,13 +1042,24 @@ input.slider:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* What is done is a wave, which moves while the run reads and holds still while it
+   waits, and what is left is a line after it. */
 .progress-track {
   position: relative;
+  display: flex;
+  align-items: center;
   flex: none;
+  gap: 4px;
+  height: 10px;
+  overflow: hidden;
+}
+.progress-track::after {
+  content: '';
+  flex: 1;
+  min-width: 0;
   height: 4px;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-run-ink) 26%, transparent);
-  overflow: hidden;
+  background: color-mix(in srgb, currentColor 30%, transparent);
 }
 .progress-text {
   display: flex;
@@ -1066,15 +1072,40 @@ input.slider:disabled {
   font-variant-numeric: tabular-nums;
 }
 .progress-fill {
-  height: 100%;
-  border-radius: var(--radius-full);
-  background: var(--color-run-ink);
-  transition: width 260ms ease;
+  flex: none;
+  height: 10px;
+  background: currentColor;
+  mask: var(--wave) 0 50% / 24px 10px repeat-x;
+  --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 10'%3E%3Cpath d='M-12 5q6 -6 12 0t12 0t12 0t12 0' fill='none' stroke='%23000' stroke-width='3'/%3E%3C/svg%3E");
+}
+.progress-track.indeterminate {
+  gap: 0;
 }
 .progress-track.indeterminate .progress-fill {
   position: absolute;
-  width: 38% !important;
-  animation: progress-sweep 1.5s ease-in-out infinite;
+  z-index: 1;
+  width: 38%;
+}
+@media (max-width: 640px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-tabs {
+    flex-direction: row;
+    padding: 0 var(--space-4) var(--space-3);
+    overflow-x: auto;
+  }
+}
+@keyframes progress-wave {
+  to {
+    mask-position: 24px 50%;
+  }
+}
+@keyframes badge-tick {
+  from {
+    scale: 0;
+  }
 }
 @keyframes progress-sweep {
   0% {
@@ -1100,6 +1131,7 @@ input.slider:disabled {
 .run-summary strong {
   display: block;
   font-size: var(--text-title);
+  font-variation-settings: var(--font-round);
   line-height: 32px;
   white-space: nowrap;
 }
@@ -1141,7 +1173,7 @@ input.slider:disabled {
   min-height: 28px;
   padding: 0 10px;
   border: 1px solid var(--color-outline);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--color-muted);
   font-weight: 500;
@@ -1254,7 +1286,7 @@ input.slider:disabled {
   width: 88px;
   padding: 0;
   border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   background: var(--color-inset);
   overflow: hidden;
   cursor: zoom-in;
@@ -1345,7 +1377,7 @@ input.slider:disabled {
   min-height: 32px;
   padding: 0 var(--space-4);
   border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   background: transparent;
   color: inherit;
   font-weight: 500;
@@ -1370,7 +1402,7 @@ input.slider:disabled {
   max-width: 100%;
   max-height: calc(100vh - 210px);
   object-fit: contain;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
 }
 .shot-zoom-label {
   position: absolute;
@@ -1471,7 +1503,7 @@ input.slider:disabled {
   height: 72px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   background: var(--color-inset);
   color: var(--color-muted);
   font-size: var(--text-caption);
@@ -1749,7 +1781,7 @@ input.slider:disabled {
   display: flex;
   align-items: center;
   gap: var(--space-2) var(--space-4);
-  min-height: 84px;
+  min-height: 96px;
   padding: var(--space-3) 0;
 }
 .headline-badge {
@@ -1757,27 +1789,33 @@ input.slider:disabled {
   align-items: center;
   justify-content: center;
   flex: none;
-  min-width: 48px;
-  height: 48px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
+  width: 64px;
+  height: 64px;
   background: var(--color-warn-surface);
   color: var(--color-warn-ink);
+  clip-path: var(--badge-gaps);
   font-size: var(--text-title);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  font-variation-settings: var(--font-round);
+  font-weight: 600;
+}
+.headline-badge.today {
+  clip-path: var(--badge-today);
 }
 .headline-badge.settled {
-  background: var(--color-saved);
-  color: var(--color-success);
+  background: var(--color-tonal);
+  color: var(--color-tonal-ink);
+}
+.headline-badge.settled:not(.today) {
+  clip-path: var(--badge-done);
 }
 .headline-text {
   flex: 1;
   min-width: 0;
 }
 .headline h2 {
-  font-size: var(--text-title);
-  line-height: 32px;
+  font-size: var(--text-hero);
+  font-variation-settings: var(--font-round);
+  line-height: 40px;
 }
 .headline p {
   margin: 0;
@@ -1834,6 +1872,10 @@ input.slider:disabled {
   }
   .headline {
     flex-wrap: wrap;
+  }
+  .headline h2 {
+    font-size: var(--text-title);
+    line-height: 32px;
   }
   .headline-text {
     flex-basis: calc(100% - 80px);
@@ -1911,7 +1953,7 @@ input.slider:disabled {
 }
 .calendar td {
   padding: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
 }
 /* The date being run and the selected date get a ring, with the fill set in
    from it. The strong green is the run's. */
@@ -1931,7 +1973,7 @@ input.slider:disabled {
   position: relative;
   display: block;
   width: 100%;
-  height: clamp(52px, calc((100vh - 244px) / var(--weeks, 5)), max(72px, 20cqi));
+  height: clamp(52px, calc((100vh - 256px) / var(--weeks, 5)), max(72px, 20cqi));
   padding: 0;
   border: 0;
   border-radius: inherit;
@@ -2279,7 +2321,7 @@ input.slider:disabled {
   margin: 0;
   padding: var(--space-4);
   border: 1px dashed var(--color-rule);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   color: var(--color-muted);
   font-size: var(--text-body);
   text-align: center;
@@ -2292,7 +2334,7 @@ input.slider:disabled {
   height: 156px;
   padding: 0;
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   background: var(--color-inset);
   overflow: hidden;
 }
@@ -2336,7 +2378,7 @@ input.slider:disabled {
   gap: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   background: var(--color-field);
 }
 /* Two slots share a narrow pane, so the button's words wrap. */
@@ -2349,7 +2391,7 @@ input.slider:disabled {
   display: inline-block;
   width: fit-content;
   padding: 2px 7px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   background: var(--color-inset);
   color: var(--color-ink);
   font-size: var(--text-caption);
@@ -2369,7 +2411,7 @@ input.slider:disabled {
   aspect-ratio: 1 / 1;
   padding: 0;
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   background: var(--color-inset);
   overflow: hidden;
   font-size: var(--text-caption);
@@ -2418,8 +2460,8 @@ input.slider:disabled {
   padding: 0;
   border: 0;
   border-radius: var(--radius-pane);
-  width: min(560px, calc(100vw - 48px));
-  max-width: 560px;
+  width: min(720px, calc(100vw - 48px));
+  max-width: none;
   max-height: min(86vh, 760px);
   background: transparent;
   color: var(--color-ink);
@@ -2457,8 +2499,40 @@ input.slider:disabled {
   color: var(--color-muted);
   font-size: var(--text-body);
 }
+/* The list of sections stays put while the open one scrolls. The height is fixed,
+   so the dialog does not jump from section to section. */
+.settings-layout {
+  display: grid;
+  flex: 0 1 min(60vh, 460px);
+  grid-template-columns: 176px minmax(0, 1fr);
+  min-height: 0;
+}
+.settings-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 0 var(--space-4) var(--space-4);
+}
+.settings-tabs button {
+  min-height: 36px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--color-muted);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+.settings-tabs button:hover {
+  background: var(--color-hover);
+}
+.settings-tabs button[aria-selected='true'] {
+  background: var(--color-tonal);
+  color: var(--color-tonal-ink);
+}
 .modal-body {
-  padding: 0 var(--space-4) var(--space-4);
+  padding: 0 var(--space-4) var(--space-6);
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
@@ -2478,24 +2552,9 @@ input.slider:disabled {
   border-radius: var(--radius-card);
   background: var(--color-sheet);
 }
-.settings-section + .settings-section,
-.settings-section + fieldset > .settings-section:first-child {
-  margin-top: var(--space-2);
-}
 .settings-section > :last-child,
 .settings-section > fieldset:last-child > :last-child {
   margin-bottom: 0;
-}
-.settings-section h3 {
-  margin: 0 0 var(--space-3);
-  font-size: var(--text-card);
-  line-height: 24px;
-}
-.modal-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: var(--space-3) var(--space-6) var(--space-5);
 }
 .status-toast {
   position: fixed;
@@ -2637,13 +2696,11 @@ input.slider:disabled {
 }
 @media (prefers-reduced-motion: reduce) {
   .switch-track,
-  .switch-track::after,
-  .progress-fill {
+  .switch-track::after {
     transition: none;
   }
   .progress-track.indeterminate .progress-fill {
-    animation: none;
-    width: 100% !important;
+    width: 100%;
   }
 }
 
@@ -2666,10 +2723,12 @@ input.slider:disabled {
   .palette-trigger,
   .settings-trigger,
   .telemetry-chip,
+  .settings-tabs button,
   .context-menu,
   .modal {
     border: 1px solid ButtonText;
   }
+  .settings-tabs button[aria-selected='true'],
   .button.primary {
     forced-color-adjust: none;
     background: Highlight;
@@ -2692,8 +2751,9 @@ input.slider:disabled {
   .switch-track::after {
     forced-color-adjust: none;
   }
-  .progress-track {
-    border: 1px solid CanvasText;
+  .progress-track::after {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
   /* These icons are a shape cut from a fill, so the fill has to stay. */
   ::-webkit-calendar-picker-indicator,
@@ -2722,8 +2782,12 @@ input.slider:disabled {
     border-left-width: 1px;
     border-left-color: CanvasText;
   }
-  .headline-badge {
+  /* Its shape would cut the border off. */
+  .headline-badge,
+  .headline-badge:is(.today, .settled) {
     border: 1px solid CanvasText;
+    border-radius: var(--radius-full);
+    clip-path: none;
   }
   .half.saved,
   .heat {
@@ -2863,7 +2927,7 @@ input.slider:disabled {
 .viewer-zoom {
   display: inline-flex;
   align-items: center;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   overflow: hidden;
   background: #ffffff14;
 }
@@ -2924,7 +2988,7 @@ input.slider:disabled {
   left: 0;
   max-width: none;
   transform-origin: 0 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   user-select: none;
   image-rendering: auto;
 }
@@ -2956,7 +3020,7 @@ input.slider:disabled {
   width: 44px;
   height: 64px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-button);
   background: #ffffff14;
   color: #ecf2ed;
 }
@@ -3132,17 +3196,44 @@ input.slider:disabled {
       background-color 140ms ease,
       border-color 140ms ease,
       color 140ms ease,
-      scale 90ms ease;
+      border-radius var(--spring-fast);
   }
+  .telemetry-chip {
+    transition: border-radius var(--spring-fast);
+  }
+  /* A button squares off while it is pressed, and springs back. */
   :is(
       .button,
+      .mode-switch button,
       .icon-button,
       .rail-toggle,
       .palette-trigger,
       .settings-trigger,
-      .question-refresh
+      .question-refresh,
+      .telemetry-chip
     ):active:not(:disabled) {
-    scale: 0.97;
+    border-radius: var(--radius-pressed);
+    transition-duration: 80ms;
+  }
+  .headline-badge {
+    transition:
+      clip-path var(--spring),
+      background-color 200ms ease;
+  }
+  .headline-badge.settled svg {
+    animation: badge-tick var(--spring);
+  }
+  .progress-fill {
+    transition: width var(--spring);
+    animation: progress-wave 1.2s linear infinite;
+  }
+  .progress-track.indeterminate .progress-fill {
+    animation:
+      progress-sweep 1.8s ease-in-out infinite,
+      progress-wave 1.2s linear infinite;
+  }
+  .progress.paused .progress-fill {
+    animation-play-state: paused;
   }
   .setup > * {
     animation: enter-left 150ms cubic-bezier(0, 0, 0, 1);
@@ -3283,7 +3374,7 @@ input.slider:disabled {
   cursor: zoom-in;
 }
 .preflight-shot img {
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   display: block;
   width: 100%;
   height: auto;
@@ -3396,7 +3487,7 @@ input.slider:disabled {
   bottom: 3px;
   left: 3px;
   padding: 1px 4px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-cell);
   background: #000000b3;
   color: #ffffff;
   font-size: var(--text-caption);

@@ -114,6 +114,7 @@
   let continueRun = $state(false);
   let monthFolders = $state(false);
   let settingsOpen = $state(false);
+  let settingsSection = $state('general');
   let theme = $state(storedTheme());
   let stocktakePhotos = $state(false);
   // Follows the setting once the app is ready to store the thumbnails.
@@ -2371,7 +2372,14 @@
 
               <div class="settings-summary-bar">
                 <span class="settings-summary-text" title={settingsSummary}>{settingsSummary}</span>
-                <button class="link-button" type="button" onclick={() => (settingsOpen = true)}>
+                <button
+                  class="link-button"
+                  type="button"
+                  onclick={() => {
+                    settingsSection = mode === 'attendance' ? 'attendance' : 'alerts';
+                    settingsOpen = true;
+                  }}
+                >
                   Configure
                 </button>
               </div>
@@ -2959,6 +2967,7 @@
 
 <SettingsModal
   open={settingsOpen}
+  bind:section={settingsSection}
   {busy}
   {outputYear}
   bind:profile
