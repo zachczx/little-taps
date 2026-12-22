@@ -18,6 +18,7 @@
     today,
     gaps,
     current = '',
+    readingSides = { signIn: true, signOut: true },
     refresh = 0,
     monthFolders = false,
     busy = false,
@@ -183,21 +184,23 @@
   // Shows the next date of a kind after the selected one, newest first,
   // wrapping to the newest.
   export function jumpToGap(kind) {
-    const dates = gaps[kind];
-    if (!dates.length) return;
+    showNext(gaps[kind]);
+  }
+
+  function showNext(dates) {
+    if (!dates.length) return false;
     const index = dates.indexOf(selectedDate);
     const next = dates[(index + 1) % dates.length];
     month = monthOf(next);
     onSelect(next);
+    return true;
   }
 
   // Actions the command palette runs. Each returns false when it does not
   // apply to what the folder holds.
   export function nextGap() {
-    const kind = ['missing', 'half'].find((key) => gaps[key].length);
-    if (mode !== 'attendance' || !kind) return false;
-    jumpToGap(kind);
-    return true;
+    if (mode !== 'attendance') return false;
+    return showNext([...gaps.missing, ...gaps.half].sort().reverse());
   }
 
   export function moveIntoMonths() {
@@ -259,7 +262,7 @@
       if (entry?.status === 'photo')
         return { side, state: 'saved', time: entry.time, file: entry.file };
       if (entry) return { side, state: 'noted', word: 'No photo' };
-      if (saving) {
+      if (saving && readingSides[side]) {
         saving = false;
         return { side, state: 'saving', word: 'Saving' };
       }
@@ -272,14 +275,19 @@
     return halves;
   }
 
+  // A day with a ring stands on its own.
+  function joins(cell, index) {
+    if (!cell || cell.key === selectedDate || (busy && cell.key === current)) return false;
+    return cell.halves?.[index].state === 'saved';
+  }
+
   // Joins each saved half to the same half of the days beside it, so a run of
   // saved days is one bar and a gap breaks it.
   function joined(week) {
     week.forEach((cell, column) => {
       cell?.halves?.forEach((half, index) => {
-        const saved = (other) => other?.halves?.[index].state === 'saved';
-        half.left = half.state === 'saved' && saved(week[column - 1]);
-        half.right = half.state === 'saved' && saved(week[column + 1]);
+        half.left = joins(cell, index) && joins(week[column - 1], index);
+        half.right = joins(cell, index) && joins(week[column + 1], index);
       });
     });
     return week;
@@ -361,11 +369,16 @@
     calendarEl?.querySelector(`[data-date="${target}"]`)?.focus();
   }
 
-  function sideLabel(name, entry) {
-    if (!entry) return `${name}: nothing saved`;
-    return entry.status === 'missing'
-      ? `${name}: no photo, noted (${entry.time})`
-      : `${name}: photo (${entry.time})`;
+  function sideLabel(half, record) {
+    const name = half.side === 'signIn' ? 'Sign-in' : 'Sign-out';
+    const says = {
+      saved: `photo (${half.time})`,
+      noted: `no photo, noted (${record?.[half.side]?.time})`,
+      save: 'to save',
+      saving: 'saving now',
+      open: 'nothing yet'
+    };
+    return `${name}: ${says[half.state]}`;
   }
 
   // What a day's cell shows, in words, for its tooltip and a screen reader.
@@ -378,11 +391,9 @@
       return `${named}: ${count ? `${count} photo${count === 1 ? '' : 's'}` : 'nothing saved'}`;
     }
     if (busy && cell.key === current) named += ', being read now';
-    if (cell.record) {
-      return `${named}. ${sideLabel('Sign-in', cell.record.signIn)}. ${sideLabel('Sign-out', cell.record.signOut)}.`;
-    }
-    if (missingSet.has(cell.key) && !cell.halves.some((half) => half.state === 'saving')) {
-      return `${named}: to save, nothing saved`;
+    if (cell.halves) {
+      if (cell.halves.every((half) => half.state === 'save')) return `${named}: to save`;
+      return `${named}. ${cell.halves.map((half) => sideLabel(half, cell.record)).join('. ')}.`;
     }
     if (cell.key > today) return `${named}: not yet`;
     if (!expects(cell.key, holidays, { skipWeekends, skipHolidays })) {

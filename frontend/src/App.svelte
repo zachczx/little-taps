@@ -81,6 +81,17 @@
   // current run started with. That run clears it when it finishes.
   let filledUntil = $state('');
   let runFilledUntil = '';
+  // What a run was started with beside the form, so Run again asks for the same,
+  // and the form's own date then, to see when the owner changes it.
+  let runChanges = {};
+  let runContinue = $state(false);
+  let formUntil = $state('');
+  // The newest day the headline's run was to save, and the older day the app was
+  // open on instead, or ''.
+  let runNewest = '';
+  let startedLate = $state('');
+  // The mode and folder whose stocktake has been read, or could not be.
+  let stockRead = $state('');
   // The day the current run goes back to, which can differ from the form's.
   let runUntil = $state('');
   let profile = $state('emulator');
@@ -302,7 +313,10 @@
     if (busy || runCheck || !['finished', 'stopped'].includes(status) || !runMode) return null;
     const photos = `${saved} ${saved === 1 ? 'photo' : 'photos'} saved`;
     const reached = runMode === 'attendance' && current ? `, back to ${dayMonth(current)}` : '';
-    return { title: runOutcomes[status], text: `${photos}${reached}.` };
+    const late = startedLate
+      ? ` The app was open on ${shortDate(startedLate)}, so newer days were not read.`
+      : '';
+    return { title: runOutcomes[status], text: `${photos}${reached}.${late}` };
   });
 
   const runOutcomes = { finished: 'Finished', stopped: 'Stopped', error: 'Failed' };
@@ -313,6 +327,14 @@
       ? describeStep(events.find((event) => event.kind === 'progress')?.message ?? '')
       : ''
   );
+
+  // The sides the day being read has a time for, so has a photo to save.
+  let readingSides = $derived.by(() => {
+    const read = events
+      .find((event) => event.page)
+      ?.message.match(/sign-in "(.*?)", sign-out "(.*?)"/);
+    return { signIn: read?.[1] !== '', signOut: read?.[2] !== '' };
+  });
 
   let inspectedRecord = $derived.by(() => {
     if (!selectedDate || !stock) return null;
@@ -329,18 +351,31 @@
   // What the headline's button would save: every gap, only today, or nothing.
   // Activity days have no gaps, since the folder cannot say which days had photos.
   let headlineAction = $derived(
-    !shownStock?.attendance.length ? '' : gaps.count ? 'gaps' : gaps.todayOpen ? 'today' : ''
+    !shownStock?.attendance.length || gaps.pastYear
+      ? ''
+      : gaps.count
+        ? 'gaps'
+        : gaps.todayOpen
+          ? 'today'
+          : ''
   );
   // A date or a starting point the owner chose for the next run.
   let ownerChose = $derived(
     mode === 'attendance' && (continueRun || (until !== '' && until !== filledUntil))
   );
+  // Until the folder is read there is no telling which button should lead.
+  let stockLoading = $derived(stockRead !== `${mode}|${output.trim()}`);
   // The one action that is strong green and that Ctrl+Enter runs: the headline's
   // button, Start under the options, Run again after a failure, or none.
   let lead = $derived.by(() => {
     if (busy) return '';
-    if (blocker === 'failed' && resume) return 'again';
-    if (mode === 'activity' || ownerChose || !shownStock?.attendance.length) return 'start';
+    // A date set after the failure is for another run, so Start leads for it.
+    if (blocker === 'failed' && resume && (mode === 'activity' || until === formUntil)) {
+      return 'again';
+    }
+    if (mode === 'activity' || ownerChose) return 'start';
+    if (stockLoading) return '';
+    if (!shownStock?.attendance.length || (gaps.pastYear && gaps.count)) return 'start';
     return headlineAction ? 'headline' : '';
   });
   let startLabel = $derived(
@@ -489,7 +524,9 @@
     } else if (mode === 'activity') parts.push(`${shortDate(date)} from ${startTime}`);
     else {
       const end = busy ? runUntil : until;
-      parts.push(continueRun ? 'from the oldest saved day' : "from the app's date");
+      parts.push(
+        (busy ? runContinue : continueRun) ? 'from the oldest saved day' : "from the app's date"
+      );
       parts.push(end ? `back to ${shortDate(end)}` : 'no set end');
     }
     return parts.join(' · ');
@@ -1084,6 +1121,7 @@
       lastProgressAt = Date.now();
       sinceProgressSeconds = 0;
     }
+    if (event.page === 1 && runNewest && event.current < runNewest) startedLate = event.current;
     if (event.logFile) logFile = event.logFile;
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
     if (event.kind === 'saved') {
@@ -1307,6 +1345,11 @@
     daysTotal = 0;
     runMode = mode;
     runUntil = mode === 'attendance' ? request.until : '';
+    runChanges = changes;
+    runContinue = request.continue;
+    formUntil = until;
+    runNewest = changes.until && !request.continue ? (gaps.newest ?? '') : '';
+    startedLate = '';
     runFilledUntil = runUntil && runUntil === filledUntil ? filledUntil : '';
     runFeedMonths = mode === 'activity' && feed ? feedMonths : '';
     runCheck = checking;
@@ -1484,7 +1527,11 @@
     const { continueRun: nextContinue, feedFrom: nextFrom } = resume;
     if (nextFrom !== undefined) feedFrom = nextFrom;
     // It goes back as far as the run it carries on from.
-    start({ continue: nextContinue, ...(mode === 'attendance' && { until: runUntil }) });
+    start({
+      ...runChanges,
+      continue: nextContinue,
+      ...(mode === 'attendance' && { until: runUntil })
+    });
   }
 
   // Saves what the headline says is left, from today back to the earliest gap. The
@@ -1496,7 +1543,8 @@
       until = reach;
       filledUntil = reach;
     }
-    start({ until: reach, continue: false });
+    // The date ends the run, so the limit for runs without one must not cut it short.
+    start({ until: reach, continue: false, maxItems: 10000 });
   }
 
   // What Ctrl+Enter does: whatever is the one strong button.
@@ -1505,6 +1553,7 @@
     if (lead === 'again') resumeRun();
     else if (lead === 'headline') saveMissing();
     else if (lead === 'start') start();
+    else if (stockLoading) flashToast('Still reading the save folder');
     else flashToast('Nothing left to save. Run with options still starts a run.');
   }
 
@@ -2573,7 +2622,7 @@
               <div class="blocker-actions">
                 {#if resume}
                   <button
-                    class="button primary"
+                    class={['button', lead === 'again' ? 'primary' : 'secondary']}
                     type="button"
                     disabled={!ready}
                     onclick={resumeRun}
@@ -2664,7 +2713,11 @@
           {selectedDate}
           bind:this={stocktakeRef}
           onSelect={selectDate}
-          onLoaded={(next) => (stock = next)}
+          {readingSides}
+          onLoaded={(next) => {
+            stock = next;
+            stockRead = `${mode}|${output.trim()}`;
+          }}
           onUseDate={pickDateFromStocktake}
           onCopy={(text) => copyText(text)}
         />

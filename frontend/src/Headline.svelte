@@ -37,7 +37,7 @@
       ? [
           { kind: 'missing', text: `${gaps.missing.length} not saved` },
           { kind: 'half', text: `${gaps.half.length} half saved` },
-          { kind: 'noted', text: `${gaps.noted.length} no photo`, aside: true }
+          { kind: 'noted', text: `${gaps.noted.length} noted`, aside: true }
         ].filter((link) => gaps[link.kind].length)
       : []
   );
@@ -62,7 +62,7 @@
             type="button"
             onclick={() => onJump(link.kind)}
             title={link.aside
-              ? 'Nothing is left to do for these. Show the next one'
+              ? 'A note says the app has no photo, so nothing is left to do. Show the next one'
               : 'Show the next of these days'}
           >
             {link.text}
@@ -87,14 +87,23 @@
         disabled={!ready}
         onclick={onSave}
         aria-describedby={action === 'gaps' ? 'headline-reach' : undefined}
-        title={leads ? 'Ctrl+Enter' : undefined}
       >
         <Icon name="play" size={20} />
         {action === 'gaps' ? 'Save missing days' : 'Save today'}
       </button>
-      {#if action === 'gaps'}
-        <span id="headline-reach">Back to {shortDate(gaps.target)}</span>
-      {/if}
+      <span class="headline-note">
+        {#if action === 'gaps'}
+          <span id="headline-reach">Back to {shortDate(gaps.target)}</span>
+        {/if}
+        {#if leads && ready}<kbd>Ctrl+Enter</kbd>{/if}
+      </span>
     </div>
+  {:else if gaps.count && gaps.pastYear && !busy}
+    <!-- The app opens on today, which is outside this folder. -->
+    <p class="headline-past">
+      This folder is for {stock.year}. Open 31 Dec in the app, then start a run back to {shortDate(
+        gaps.target
+      )}.
+    </p>
   {/if}
 </div>

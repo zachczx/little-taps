@@ -49,6 +49,10 @@ export function asSentence(text) {
 
 const failures = [
   [
+    /^the app is open on (\S+), before the requested end date \S+;.*$/,
+    'The app is open on $1, so it has no newer days to read. Go to today in it, then run again.'
+  ],
+  [
     /^attendance date (?:did not change after Previous from|stayed at) (\S+?)(?: after Previous)?;.*$/,
     'The app stayed on $1 after tapping Previous. Check the app, then run again.'
   ],

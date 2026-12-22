@@ -701,6 +701,50 @@ func TestSkippedDays(t *testing.T) {
 	}
 }
 
+func TestAttendanceStartingOutsideTheRequestFails(t *testing.T) {
+	// The app is still open on 18 Nov 2026, where an earlier run left it.
+	for _, test := range []struct {
+		name, folder, until, want string
+		months                    bool
+	}{
+		{name: "before the end date", folder: "photos", until: "2026-12-22", want: "open on 2026-11-18, before the requested end date 2026-12-22"},
+		{name: "another year's folder", folder: "2025", months: true, want: "2026-11-18 is outside the 2025 folder"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+				switch cmd := strings.Join(args, " "); cmd {
+				case "shell wm size":
+					return []byte("Physical size: 1344x2992\n"), nil
+				case "shell dumpsys window":
+					return []byte("  mCurrentFocus=Window{123 u0 " + appPackageName + "/.MainActivity}\n"), nil
+				case "shell " + uiDumpCommand():
+					return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="18 Nov 2026"/>` +
+						`<node resource-id="` + dropOffID + `" text="08:52"/><node resource-id="` + pickUpID + `" text="17:31"/></hierarchy>`), nil
+				default:
+					t.Errorf("the app must be left where it is; got %s", cmd)
+					return nil, errors.New("unexpected ADB command")
+				}
+			}}
+			profile, err := attendanceProfile("emulator")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var until time.Time
+			if test.until != "" {
+				until = mustDate(test.until)
+			}
+			notify, _ := alert.New("off")
+			synctest.Test(t, func(t *testing.T) {
+				layout := saveLayout{root: filepath.Join(t.TempDir(), test.folder), months: test.months}
+				err := runAttendance(context.Background(), adb, nil, profile, layout, 5, 1, until, notify, 0, attendanceHooks{})
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("err = %v, want %q", err, test.want)
+				}
+			})
+		})
+	}
+}
+
 func TestAttendanceWarnsWithoutHolidayList(t *testing.T) {
 	_, events := runSkipping(t, time.Date(2030, 1, 7, 0, 0, 0, 0, time.Local), attendanceHooks{skipWeekends: true, skipHolidays: true})
 	if !strings.Contains(events, "No Singapore public holiday list for 2030") {

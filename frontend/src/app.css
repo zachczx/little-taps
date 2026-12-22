@@ -630,6 +630,9 @@ input[type='number'] {
 .mode-switch button:hover:not(:disabled) {
   color: var(--color-ink);
 }
+.mode-switch button:disabled:not(.selected) {
+  opacity: 0.5;
+}
 .mode-switch button.selected,
 .mode-switch button.selected:hover {
   background: var(--color-tonal);
@@ -1648,8 +1651,30 @@ input.slider:disabled {
   flex-wrap: wrap;
   gap: 0 var(--space-3);
 }
+.headline-links .link-button {
+  min-height: 24px;
+}
 .headline-links .aside {
   color: var(--color-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--color-rule);
+  text-underline-offset: 3px;
+}
+.headline-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 var(--space-2);
+}
+.headline-note kbd {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--color-inset);
+  font: inherit;
+}
+.headline .headline-past {
+  flex: 0 1 240px;
 }
 .headline-action {
   display: flex;
@@ -1667,6 +1692,9 @@ input.slider:disabled {
   font-size: var(--text-body);
 }
 @container stock (max-width: 460px) {
+  .headline .headline-past {
+    flex-basis: 100%;
+  }
   .headline {
     flex-wrap: wrap;
   }
@@ -1731,6 +1759,11 @@ input.slider:disabled {
 /* Weekends a run skips are blank, so they give their width to the other days. */
 .calendar col.blank {
   width: 36px;
+}
+@container stock (max-width: 460px) {
+  .calendar col.blank {
+    width: 24px;
+  }
 }
 .calendar th {
   padding: 0;
@@ -1919,9 +1952,6 @@ input.slider:disabled {
 .calendar :is(td.current, td.selected) .half {
   --corner: 4px;
 }
-.calendar :is(td.current, td.selected) .half.right::after {
-  content: none;
-}
 /* With the setting that shows them, the photos stay toned down, so a month reads
    as a calendar and a gap is the strongest thing in it. The day under the pointer
    shows its own in full. */
@@ -1995,9 +2025,10 @@ input.slider:disabled {
   left: 8px;
   font-size: var(--text-caption);
   line-height: 16px;
-  white-space: nowrap;
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 /* Its place is the times' on a day that has them. The tooltip still names it. */
 :is(.halves, .heat) ~ .holiday-name {
@@ -2028,7 +2059,7 @@ input.slider:disabled {
   }
 }
 /* Not enough for a number and an icon side by side. */
-@container (max-width: 40px) {
+@container (max-width: 44px) {
   .half:first-child:is(.saved, .saving) svg,
   .half img {
     display: none;
@@ -2501,6 +2532,18 @@ input.slider:disabled {
   .context-menu,
   .modal {
     border: 1px solid ButtonText;
+  }
+  .button.primary {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .button.primary:disabled {
+    background: ButtonFace;
+    color: GrayText;
+  }
+  .button.primary:focus-visible {
+    outline-color: CanvasText;
   }
   .half,
   .heat,

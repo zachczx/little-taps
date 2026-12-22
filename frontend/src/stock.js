@@ -7,7 +7,7 @@ function pad(value) {
 }
 
 export function isoDate(date) {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 export function todayISO() {
@@ -38,10 +38,21 @@ export function expects(iso, holidays, { skipWeekends, skipHolidays }) {
 // They run from the earliest saved date to yesterday. Dates before the earliest
 // have not been reached, and today is not over, so it is told apart: todayOpen is
 // whether today still has a side to save. A folder named for a year holds only
-// that year. target is the earliest date a run from today has to reach.
+// that year, and pastYear says that the year is over: a run from today would start
+// outside it. target is the earliest date a run from today has to reach, and newest
+// the latest one it should start on or after.
 export function takeGaps(stock, today, settings) {
   const days = stock?.attendance ?? [];
-  const gaps = { missing: [], half: [], noted: [], count: 0, target: '', todayOpen: false };
+  const gaps = {
+    missing: [],
+    half: [],
+    noted: [],
+    count: 0,
+    target: '',
+    newest: '',
+    todayOpen: false
+  };
+  gaps.pastYear = Boolean(stock?.year) && today > `${stock.year}-12-31`;
   if (stock?.mode !== 'attendance') return gaps;
   const holidays = new Set((stock.holidays ?? []).map((day) => day.date));
   const byDate = new Map(days.map((day) => [day.date, day]));
@@ -50,14 +61,11 @@ export function takeGaps(stock, today, settings) {
   const now = byDate.get(today);
   gaps.todayOpen =
     inYear(today) && expects(today, holidays, settings) && !(now?.signIn && now?.signOut);
-  if (!days.length) return gaps;
+  // A misplaced file from another year says nothing about this one.
+  const first = days.find((day) => inYear(day.date))?.date;
+  if (!first) return gaps;
 
-  let first = days[0].date;
-  let last = shiftDate(today, -1);
-  if (stock.year) {
-    if (first < `${stock.year}-01-01`) first = `${stock.year}-01-01`;
-    if (last > `${stock.year}-12-31`) last = `${stock.year}-12-31`;
-  }
+  const last = gaps.pastYear ? `${stock.year}-12-31` : shiftDate(today, -1);
   for (let iso = last; iso >= first; iso = shiftDate(iso, -1)) {
     const day = byDate.get(iso);
     if (day?.signIn && day?.signOut) {
@@ -68,5 +76,6 @@ export function takeGaps(stock, today, settings) {
     }
   }
   gaps.count = gaps.missing.length + gaps.half.length;
+  gaps.newest = gaps.todayOpen ? today : [...gaps.missing, ...gaps.half].sort().at(-1);
   return gaps;
 }
