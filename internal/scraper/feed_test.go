@@ -145,6 +145,16 @@ func TestFeedPhotoName(t *testing.T) {
 type fakePost struct {
 	date, clock, title string
 	photos             int
+	// repeats lists the photos, from 0, that are the same as the one before.
+	repeats []int
+}
+
+// colour is what photo i of post n shows.
+func (p fakePost) colour(n, i int) color.RGBA {
+	for slices.Contains(p.repeats, i) {
+		i--
+	}
+	return color.RGBA{R: uint8(n * 20), G: uint8(i * 5), B: 90, A: 255}
 }
 
 // fakeFeed is an ADB stand-in for the Activities feed: it lays the posts out
@@ -170,12 +180,16 @@ type fakeFeed struct {
 	// lagEvery makes every nth viewer swipe take effect only after two more
 	// screenshots, as when the app is busy; late counts them down.
 	lagEvery, late int
-	post, photo    int
-	pictures       map[string][]byte
-	order          []string
-	downloads      int
-	saveTaps       int
-	scrollsBack    int
+	// hidePages leaves the viewer's pages out of Android's activity dump.
+	hidePages bool
+	// quiet leaves out the "saved to phone" box.
+	quiet       bool
+	post, photo int
+	pictures    map[string][]byte
+	order       []string
+	downloads   int
+	saveTaps    int
+	scrollsBack int
 	// loseScrolls drops this many feed scrolls once the feed is at or past
 	// loseFrom, as when the app is still loading posts.
 	loseScrolls, loseFrom int
@@ -265,15 +279,35 @@ func (f *fakeFeed) dump() string {
 	return `<hierarchy>` + node("rv_moment", "", image.Rect(0, fakeListTop, 1344, fakeListBottom), posts.String()) + `</hierarchy>`
 }
 
+// look lets a late swipe take effect after enough looks at the viewer.
+func (f *fakeFeed) look() {
+	if f.late > 0 {
+		if f.late--; f.late == 0 {
+			f.photo = min(f.photo+1, f.posts[f.post].photos-1)
+		}
+	}
+}
+
+// pages is the viewer's part of Android's activity dump: the photo on show and
+// its neighbours, the one swiped to last listed first.
+func (f *fakeFeed) pages() string {
+	if !f.viewer || f.hidePages {
+		return "        mRetainInstance=false mUserVisibleHint=true\n"
+	}
+	f.look()
+	var out strings.Builder
+	for i := min(f.photo+1, f.posts[f.post].photos-1); i >= max(0, f.photo-1); i-- {
+		fmt.Fprintf(&out, "        mRetainInstance=false mUserVisibleHint=%t\n", i == f.photo)
+		fmt.Fprintf(&out, "        mView=com.taidii.diibear.view.UrlTouchImageView{f87cd13 V.E....L. ........ %d,0-%d,2920 #7f090c89 app:id/urltouchiv}\n", i*1344, (i+1)*1344)
+	}
+	return out.String()
+}
+
 func (f *fakeFeed) screenshot() []byte {
 	img := image.NewRGBA(image.Rect(0, 0, 1344, 2992))
 	if f.viewer {
-		if f.late > 0 {
-			if f.late--; f.late == 0 {
-				f.photo = min(f.photo+1, f.posts[f.post].photos-1)
-			}
-		}
-		draw.Draw(img, img.Bounds(), &image.Uniform{color.RGBA{R: uint8(f.post * 20), G: uint8(f.photo * 5), B: 90, A: 255}}, image.Point{}, draw.Src)
+		f.look()
+		draw.Draw(img, img.Bounds(), &image.Uniform{f.posts[f.post].colour(f.post, f.photo)}, image.Point{}, draw.Src)
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {
 			f.t.Fatal(err)
@@ -311,10 +345,12 @@ func (f *fakeFeed) tap(x, y int) {
 		switch {
 		case x >= 1194 && x <= 1314 && y >= 2740 && y <= 2860:
 			f.saveTaps++
-			f.notice = 2
+			if !f.quiet {
+				f.notice = 2
+			}
 			f.downloads++
 			name := fmt.Sprintf("%d.jpg", 1000+f.downloads)
-			fill := color.RGBA{R: uint8(f.post * 20), G: uint8(f.photo * 5), B: 90, A: 255}
+			fill := f.posts[f.post].colour(f.post, f.photo)
 			f.pictures[path.Join(picturesDir, name)] = encodeJPEG(f.t, fill)
 			f.photoColours[name] = fill
 			f.order = append([]string{name}, f.order...)
@@ -342,6 +378,8 @@ func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
 		return []byte("mCurrentFocus=Window{1 u0 " + appPackageName + "/.MainActivity}\n"), nil
 	case strings.Contains(cmd, "uiautomator dump"):
 		return []byte(f.dump()), nil
+	case cmd == "shell "+viewerPageCommand:
+		return []byte(f.pages()), nil
 	case cmd == "exec-out screencap -p":
 		return f.screenshot(), nil
 	case strings.HasPrefix(cmd, "shell input tap "):
@@ -494,6 +532,82 @@ func TestActivityFeedSavesTheMonth(t *testing.T) {
 	events, err = runFakeFeed(t, feed, output, "2026-11", 100)
 	if err != nil || feed.saveTaps != taps {
 		t.Fatalf("rerun: %v, %d more downloads\n%v", err, feed.saveTaps-taps, events)
+	}
+}
+
+// A post can hold the same photo twice in a row. The swipe between the two
+// changes nothing on the screen, and must not be made again.
+func TestActivityFeedSavesPhotosRepeatedInAPost(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t, []fakePost{
+		{date: "2026-11-17", clock: "18:05", title: "Twins", photos: 12, repeats: []int{2, 7, 11}},
+		{date: "2026-10-30", clock: "09:00", title: "Older", photos: 1},
+	})
+	feed.loseEvery, feed.lagEvery = 5, 4
+	output := t.TempDir()
+	events, err := runFakeFeed(t, feed, output, "2026-11", 100)
+	if err != nil {
+		t.Fatalf("feed run: %v\n%v", err, events)
+	}
+	if got := savedNames(t, output); len(got) != 12 || feed.downloads != 12 {
+		t.Fatalf("saved %d photos in %d downloads, want 12: %v", len(got), feed.downloads, got)
+	}
+	for i := range 12 {
+		img, err := decodeImage(filepath.Join(output, fmt.Sprintf("2026-11-17_1805%02d_%03d.jpg", i, i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := int(feed.posts[0].colour(0, i).G)
+		if _, g, _, _ := img.At(0, 0).RGBA(); int(g>>8) < want-2 || int(g>>8) > want+2 {
+			t.Errorf("photo %d has green %d, want %d", i+1, g>>8, want)
+		}
+	}
+	for _, event := range events {
+		if event.Kind == "warning" {
+			t.Errorf("warning: %s", event.Message)
+		}
+	}
+}
+
+// Without the page numbers a run still tells photos that differ apart.
+func TestActivityFeedComparesScreenshotsWithoutPages(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t, sampleFeed())
+	feed.hidePages, feed.loseEvery, feed.lagEvery = true, 3, 4
+	output := t.TempDir()
+	events, err := runFakeFeed(t, feed, output, "2026-11", 100)
+	if err != nil {
+		t.Fatalf("feed run: %v\n%v", err, events)
+	}
+	if got := savedNames(t, output); len(got) != 17 || feed.downloads != 17 {
+		t.Fatalf("saved %d photos in %d downloads, want 17", len(got), feed.downloads)
+	}
+}
+
+func TestParseViewerPage(t *testing.T) {
+	t.Parallel()
+	page := func(visible bool, left, right int) string {
+		return fmt.Sprintf("  mRetainInstance=false mUserVisibleHint=%t\n  mView=com.taidii.diibear.view.UrlTouchImageView{ed0fd20 V.E....L. ........ %d,0-%d,2920 #7f090c89 app:id/urltouchiv}\n", visible, left, right)
+	}
+	other := "  mRetainInstance=false mUserVisibleHint=true\n"
+	for name, test := range map[string]struct {
+		dump string
+		page viewerPage
+		ok   bool
+	}{
+		"first":          {other + page(true, 0, 1344) + page(false, 1344, 2688), viewerPage{0, false}, true},
+		"out of order":   {page(false, 1344, 2688) + other + page(false, 4032, 5376) + page(true, 2688, 4032), viewerPage{2, false}, true},
+		"last of two":    {page(false, 0, 1344) + page(true, 1344, 2688), viewerPage{1, true}, true},
+		"none on show":   {other + page(false, 0, 1344), viewerPage{}, false},
+		"two on show":    {page(true, 0, 1344) + page(true, 1344, 2688), viewerPage{}, false},
+		"not laid out":   {page(true, 0, 0), viewerPage{}, false},
+		"not in a row":   {page(true, 700, 2044), viewerPage{}, false},
+		"no viewer":      {other, viewerPage{}, false},
+		"nothing at all": {"", viewerPage{}, false},
+	} {
+		if got, ok := parseViewerPage(test.dump); got != test.page || ok != test.ok {
+			t.Errorf("%s: page %+v, %t; want %+v, %t", name, got, ok, test.page, test.ok)
+		}
 	}
 }
 
