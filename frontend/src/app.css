@@ -356,6 +356,7 @@ kbd {
   padding-top: var(--space-4);
 }
 .stock-pane {
+  container: stock / inline-size;
   grid-area: stock;
   padding: var(--space-1) var(--space-4) var(--space-4);
   border-radius: var(--radius-pane);
@@ -600,6 +601,7 @@ input[type='number'] {
 }
 .path-input {
   font-size: var(--text-body);
+  text-overflow: ellipsis;
 }
 /* A choice of two: the chosen half is filled and has a tick. */
 .mode-switch {
@@ -921,25 +923,64 @@ input.slider:disabled {
   line-height: 16px;
   font-weight: 500;
 }
-.doctor-list {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-3) 0 0;
-  border-top: 1px solid var(--color-rule);
+/* The screen check: its verdict beside the device screen with the taps on it.
+   What failed is listed in full and what passed is folded away. */
+.doctor {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.doctor-list,
-.doctor-list li {
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-rule);
   scroll-margin-bottom: var(--space-4);
 }
-.doctor-list li {
+.doctor-result {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.doctor-result p {
+  margin: 0;
+}
+.doctor-title,
+.doctor-rest li {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
+}
+.doctor ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doctor-list {
+  overflow-wrap: anywhere;
+}
+.doctor-list strong {
+  display: block;
+}
+.doctor-rest {
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  line-height: 16px;
+}
+.doctor-rest summary {
+  width: fit-content;
+  color: var(--color-action);
   font-size: var(--text-body);
-  line-height: 20px;
+  font-weight: 500;
+  line-height: 24px;
+  cursor: pointer;
+}
+.doctor-rest ul {
+  margin-top: var(--space-1);
+}
+.doctor-rest .doctor-icon {
+  margin-top: 0;
 }
 .doctor-icon {
   display: inline-flex;
@@ -949,11 +990,7 @@ input.slider:disabled {
 .doctor-ok .doctor-icon {
   color: var(--color-success);
 }
-.doctor-warn .doctor-icon {
-  color: var(--color-alert);
-}
-.doctor-fail .doctor-icon,
-.doctor-fail .doctor-text {
+.doctor-fail {
   color: var(--color-error-ink);
 }
 .doctor-text {
@@ -1087,7 +1124,7 @@ input.slider:disabled {
 }
 .telemetry-chip {
   min-height: 28px;
-  padding: 0 var(--space-3);
+  padding: 0 10px;
   border: 1px solid var(--color-outline);
   border-radius: var(--radius-control);
   background: transparent;
@@ -1210,6 +1247,29 @@ input.slider:disabled {
 .blocker-shot img {
   display: block;
   width: 100%;
+}
+/* In a narrow pane the heading keeps the full width, over the text and the shot. */
+@container stock (max-width: 380px) {
+  .blocker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-3);
+  }
+  .blocker-text {
+    display: contents;
+  }
+  .blocker h2 {
+    grid-column: 1 / -1;
+  }
+  .blocker :is(p, .blocker-actions) {
+    grid-column: 1;
+  }
+  .blocker-shot {
+    grid-row: 2 / span 3;
+    grid-column: 2;
+    align-self: start;
+    width: 72px;
+  }
 }
 /* Buttons on an amber or a red surface take that surface's own colours. */
 .button.attention {
@@ -1531,8 +1591,7 @@ input.slider:disabled {
   gap: var(--space-1);
 }
 .calendar-head select {
-  width: auto;
-  min-width: 168px;
+  flex: 0 1 168px;
 }
 .calendar-head .link-button {
   margin-left: auto;
@@ -1721,6 +1780,16 @@ input.slider:disabled {
 .day-mark svg {
   display: block;
 }
+/* A name cut to a letter says less than none; the day's tooltip has it. */
+@container (max-width: 68px) {
+  .holiday-name {
+    display: none;
+  }
+  .calendar :is(td.current, td.selected) .day-mark:not(.tick) {
+    left: 6px;
+    letter-spacing: -0.02em;
+  }
+}
 /* A narrow cell has no room for a word, but keeps its tick, so a saved day still
    differs from the others by more than its fill. */
 @container (max-width: 44px) {
@@ -1804,6 +1873,22 @@ input.slider:disabled {
 }
 .gap-chip:hover {
   background: color-mix(in srgb, currentColor 8%, transparent);
+}
+/* Days a run noted as having no photo are not gaps, so they sit beside the
+   chips as words. */
+.gap-aside {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  text-underline-offset: 3px;
+}
+.gap-aside:hover {
+  text-decoration-color: currentColor;
 }
 .gap-chip strong {
   font-variant-numeric: tabular-nums;
@@ -2212,10 +2297,6 @@ input.slider:disabled {
 }
 /* Responsive rules */
 @media (max-width: 880px) {
-  .app-shell {
-    height: auto;
-    min-height: 100vh;
-  }
   .topbar {
     flex-wrap: wrap;
   }
@@ -2233,6 +2314,11 @@ input.slider:disabled {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
     grid-template-areas: 'setup' 'stock' 'side';
+    /* The panes scroll together under the command bar, which stays. */
+    grid-auto-rows: max-content;
+    align-content: start;
+    overflow-y: auto;
+    scrollbar-color: var(--color-rule) transparent;
   }
   .workspace.setup-collapsed {
     grid-template-areas: 'stock' 'side';
@@ -2478,7 +2564,10 @@ input.slider:disabled {
   background: #ffffff14;
 }
 .viewer-zoom button {
-  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
   border: 0;
   background: transparent;
   color: #ecf2ed;
@@ -2877,25 +2966,20 @@ input.slider:disabled {
 }
 /* Preflight screenshot with the points a run taps */
 .preflight-shot {
-  display: block;
-  width: min(100%, 220px);
-  margin: var(--space-3) auto 0;
+  position: relative;
+  flex: none;
+  width: 108px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
+  overflow: hidden;
   cursor: zoom-in;
 }
 .preflight-shot img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--radius-control);
-  box-shadow: 0 0 0 1px var(--color-rule-subtle);
-}
-.preflight-shot-frame {
-  position: relative;
-  display: block;
 }
 .preflight-shot svg {
   position: absolute;
@@ -2903,6 +2987,9 @@ input.slider:disabled {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+.preflight-shot .tap-target :is(circle, path) {
+  stroke-width: 30;
 }
 .tap-target circle,
 .tap-target path {
@@ -2912,14 +2999,6 @@ input.slider:disabled {
 }
 .tap-target circle {
   fill: #e2364a2e;
-}
-.preflight-shot-legend {
-  display: block;
-  margin-top: var(--space-2);
-  color: var(--color-subtle);
-  font-size: var(--text-caption);
-  line-height: 16px;
-  text-align: center;
 }
 /* Recent runs, in the History tab and in a fresh window */
 .recent-runs h3 {
@@ -2983,12 +3062,13 @@ input.slider:disabled {
   line-height: 16px;
 }
 .recent-message {
+  display: -webkit-box;
   overflow: hidden;
   color: var(--color-error-ink);
   font-size: var(--text-caption);
   line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .thumb-badge {
   position: absolute;

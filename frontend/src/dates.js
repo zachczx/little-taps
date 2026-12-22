@@ -46,6 +46,47 @@ export function humaniseDates(text) {
   return text.replace(/(?<![\w\\/.-])\d{4}-\d{2}-\d{2}(?![\w\\/-]|\.\w)/g, (iso) => shortDate(iso));
 }
 
+// A message from the Go side as a sentence. Its errors start in lower case.
+export function asSentence(text) {
+  const plain = humaniseDates(text);
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+
+const failures = [
+  [
+    /^attendance date (?:did not change after Previous from|stayed at) (\S+?)(?: after Previous)?;.*$/,
+    'The app stayed on $1 after tapping Previous. Check the app, then run again.'
+  ],
+  [
+    /^attendance grid disappeared$/,
+    'The attendance grid went off the screen. Open it in the app, then run again.'
+  ],
+  [
+    /^could not return to attendance grid;.*$/,
+    'The run could not get back to the attendance grid. Open it in the app, then run again.'
+  ]
+];
+
+// Why a run failed, in the owner's words where the scraper's are terse. One
+// that is not listed is shown as it came.
+export function describeFailure(message) {
+  const known = failures.find(([pattern]) => pattern.test(message));
+  return asSentence(known ? message.replace(...known) : message);
+}
+
+// What the preflight check read off the attendance grid, as a line of text.
+export function describeGrid(detail) {
+  const read = /^visible \(date="(.*?)", sign-in="(.*?)", sign-out="(.*?)"\)$/.exec(detail);
+  if (!read) return '';
+  const day = new Date(read[1].replaceAll('--', '-'));
+  if (Number.isNaN(day.getTime())) return read[1];
+  return shortDate(
+    [day.getFullYear(), day.getMonth() + 1, day.getDate()]
+      .map((part) => String(part).padStart(2, '0'))
+      .join('-')
+  );
+}
+
 // A run's step as a headline. The attendance step quotes the times it read, and
 // an empty one means the app shows none for that side.
 export function describeStep(message) {

@@ -4,7 +4,10 @@
   import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
   import { opensPicker } from './dateField.js';
   import {
+    asSentence,
     dayMonth,
+    describeFailure,
+    describeGrid,
     describeStep,
     humaniseDates,
     monthEnd,
@@ -398,16 +401,30 @@
       const from = reached && (!feedFrom || reached < feedFrom) ? reached : feedFrom;
       return {
         label: `Resume ${from ? `from ${shortDate(from)}` : feedMonths}`,
+        note: 'Skips the photos already saved.',
         continueRun: false,
         feedFrom: from
       };
     }
-    if (mode === 'activity') return { label: `Resume ${shortDate(date)}`, continueRun: false };
+    if (mode === 'activity')
+      return {
+        label: `Resume ${shortDate(date)}`,
+        note: 'Open the first unsaved photo in the app first.',
+        continueRun: false
+      };
     const earliest = stock?.attendance?.[0]?.date;
     if (earliest && current && earliest >= current) {
-      return { label: `Resume from ${shortDate(earliest)}`, continueRun: true };
+      return {
+        label: `Resume from ${shortDate(earliest)}`,
+        note: 'Goes straight back to that date and carries on.',
+        continueRun: true
+      };
     }
-    return { label: "Run again from the app's date", continueRun: false };
+    return {
+      label: 'Run again',
+      note: 'Starts at the date open in the app and skips the photos already saved.',
+      continueRun: false
+    };
   });
 
   let runSummary = $derived.by(() => {
@@ -490,6 +507,32 @@
   function toggleLogFilter(kind) {
     logFilter = logFilter === kind ? 'all' : kind;
   }
+
+  // The preflight check as one verdict, with what failed, what passed and the
+  // optional tools that are not installed.
+  let doctor = $derived.by(() => {
+    if (!doctorReport) return null;
+    const items = doctorReport.items.map((item) =>
+      item.status === 'ok' && /^not found; optional/.test(item.detail)
+        ? { ...item, status: 'absent' }
+        : item
+    );
+    const problems = items.filter((item) => item.status === 'fail' || item.status === 'warn');
+    const failed = problems.filter((item) => item.status === 'fail').length;
+    const grid = describeGrid(items.find((item) => item.label === 'Attendance grid')?.detail ?? '');
+    return {
+      ok: !failed,
+      title: failed ? 'Not ready to start' : 'Check passed',
+      text: failed
+        ? ''
+        : grid
+          ? `The attendance grid is open on ${grid}.`
+          : 'Small Wonder is open on the device.',
+      problems,
+      rest: items.filter((item) => !problems.includes(item)),
+      passed: items.filter((item) => item.status === 'ok').length
+    };
+  });
 
   // What stops a run from starting or going on, shown at the top of the centre
   // pane. A missing-photo question has a screen of its own there.
@@ -872,8 +915,7 @@
     }
   }
 
-  // The result can land below the fold, so the first
-  // failure is scrolled into view, or the whole list when nothing failed.
+  // The result can land below the fold, so it is scrolled into view.
   async function runDoctor() {
     if (checkingDoctor || busy) return;
     checkingDoctor = true;
@@ -892,8 +934,7 @@
       checkingDoctor = false;
     }
     await tick();
-    const target = doctorList?.querySelector('.doctor-fail') ?? doctorList;
-    target?.scrollIntoView({ block: 'nearest' });
+    doctorList?.scrollIntoView({ block: 'nearest' });
   }
 
   // Opens Small Wonder on the device, then checks the screen again once the
@@ -955,8 +996,9 @@
       lastProgressAt = Date.now();
       sinceProgressSeconds = 0;
     }
-    if (event.kind === 'error' && event.diagnosticsDir) {
-      loadFailureShot(event.diagnosticsDir);
+    // The folder comes with the warning just before the error.
+    if (event.kind === 'error' && diagnosticsDir) {
+      loadFailureShot(diagnosticsDir);
     }
     if (event.kind === 'retry') {
       retryCount += 1;
@@ -1695,7 +1737,9 @@
               )}{record.retries ? ` · ${countRetries(record.retries)}` : ''}
             </span>
             {#if record.status === 'error' && record.message}
-              <span class="recent-message" title={record.message}>{record.message}</span>
+              <span class="recent-message" title={describeFailure(record.message)}>
+                {describeFailure(record.message)}
+              </span>
             {/if}
           </div>
           {#if record.logFile}
@@ -2099,6 +2143,7 @@
                   <input
                     class="path-input"
                     id="output"
+                    title={output}
                     bind:value={output}
                     spellcheck="false"
                     required
@@ -2122,69 +2167,94 @@
                 </button>
               </div>
 
-              {#if doctorReport}
-                <ul class="doctor-list" role="status" bind:this={doctorList}>
-                  {#each doctorReport.items as item, idx (idx)}
-                    <li class={`doctor-${item.status}`}>
-                      <span class="doctor-icon" aria-hidden="true">
-                        {#if item.status === 'ok'}
-                          <Icon name="check" size={16} />
-                        {:else if item.status === 'warn'}
-                          <Icon name="priority" size={16} />
-                        {:else}
-                          <Icon name="close" size={16} />
-                        {/if}
-                      </span>
-                      <span class="doctor-text">
-                        <strong>{item.label}:</strong>
-                        {item.detail}
-                        {#if item.action === 'launch'}
-                          <button
-                            class="button secondary compact doctor-action"
-                            type="button"
-                            onclick={launchApp}
-                            disabled={launchingApp || checkingDoctor}
-                          >
-                            {launchingApp ? 'Opening…' : 'Open Small Wonder'}
-                          </button>
-                        {/if}
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-
-              {#if preflightShot}
-                <button
-                  class="preflight-shot"
-                  type="button"
-                  onclick={() =>
-                    viewScreenshot(
-                      preflightShot.src,
-                      'Device screen at the preflight check',
-                      preflightShot.overlay
-                    )}
-                  title="Enlarge the device screen"
-                >
-                  <span class="preflight-shot-frame">
-                    <img src={preflightShot.src} alt="Device screen at the preflight check" />
-                    <svg
-                      viewBox={`0 0 ${preflightShot.overlay.width} ${preflightShot.overlay.height}`}
-                      preserveAspectRatio="none"
-                      aria-hidden="true"
+              {#if doctor}
+                <div class="doctor" role="status" bind:this={doctorList}>
+                  {#if preflightShot}
+                    <button
+                      class="preflight-shot"
+                      type="button"
+                      onclick={() =>
+                        viewScreenshot(
+                          preflightShot.src,
+                          'Device screen at the preflight check',
+                          doctor.ok ? preflightShot.overlay : null
+                        )}
+                      title="Enlarge the device screen"
                     >
-                      {#each preflightShot.overlay.targets as target (target.label)}
-                        <g class="tap-target" transform={`translate(${target.x} ${target.y})`}>
-                          <circle r="70" />
-                          <path d="M-110 0h70M40 0h70M0 -110v70M0 40v70" />
-                        </g>
-                      {/each}
-                    </svg>
-                  </span>
-                  <span class="preflight-shot-legend">
-                    {preflightShot.overlay.targets.map((target) => target.label).join(' · ')}
-                  </span>
-                </button>
+                      <img src={preflightShot.src} alt="Device screen at the preflight check" />
+                      <!-- The taps mean nothing on another screen. -->
+                      {#if doctor.ok}<svg
+                          viewBox={`0 0 ${preflightShot.overlay.width} ${preflightShot.overlay.height}`}
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          {#each preflightShot.overlay.targets as target (target.label)}
+                            <g class="tap-target" transform={`translate(${target.x} ${target.y})`}>
+                              <circle r="90" />
+                              <path d="M-140 0h90M50 0h90M0 -140v90M0 50v90" />
+                            </g>
+                          {/each}
+                        </svg>{/if}
+                    </button>
+                  {/if}
+                  <div class="doctor-result">
+                    <strong class={['doctor-title', doctor.ok ? 'doctor-ok' : 'doctor-fail']}>
+                      <span class="doctor-icon" aria-hidden="true">
+                        <Icon name={doctor.ok ? 'check' : 'close'} size={16} />
+                      </span>
+                      <span class="doctor-text">{doctor.title}</span>
+                    </strong>
+                    {#if doctor.text}<p>{doctor.text}</p>{/if}
+                    {#if preflightShot && doctor.ok}
+                      <p class="help">
+                        The red marks are the points a run taps. Select it to enlarge.
+                      </p>
+                    {/if}
+                    {#if doctor.problems.length}
+                      <ul class="doctor-list">
+                        {#each doctor.problems as item, idx (idx)}
+                          <li>
+                            <strong>{item.label}</strong>
+                            {asSentence(item.detail)}
+                            {#if item.action === 'launch'}
+                              <button
+                                class="button secondary compact doctor-action"
+                                type="button"
+                                onclick={launchApp}
+                                disabled={launchingApp || checkingDoctor}
+                              >
+                                {launchingApp ? 'Opening…' : 'Open Small Wonder'}
+                              </button>
+                            {/if}
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
+                    {#if doctor.rest.length}
+                      <details class="doctor-rest">
+                        <summary>
+                          {doctor.passed}
+                          {doctor.passed === 1 ? 'check' : 'checks'} passed
+                        </summary>
+                        <ul>
+                          {#each doctor.rest as item, idx (idx)}
+                            <li class={`doctor-${item.status}`}>
+                              <span class="doctor-icon" aria-hidden="true">
+                                <Icon name={item.status === 'ok' ? 'check' : 'remove'} size={16} />
+                              </span>
+                              <span class="doctor-text">
+                                <strong>{item.label}:</strong>
+                                {describeGrid(item.detail)
+                                  ? `open on ${describeGrid(item.detail)}`
+                                  : item.detail}
+                              </span>
+                            </li>
+                          {/each}
+                        </ul>
+                      </details>
+                    {/if}
+                  </div>
+                </div>
               {/if}
             </fieldset>
           </div>
@@ -2219,7 +2289,10 @@
                 </button>
               {:else}
                 <button
-                  class="button primary primary-cta"
+                  class={[
+                    'button primary-cta',
+                    blocker === 'failed' && resume ? 'secondary' : 'primary'
+                  ]}
                   type="submit"
                   disabled={!ready}
                   aria-describedby={blocker === 'device' ? 'blocker-text' : undefined}
@@ -2327,12 +2400,12 @@
                 disabled={answering}
                 onclick={() => answerQuestion('stop')}
               >
-                Stop run <kbd>S</kbd>
+                Photo is there, stop <kbd>S</kbd>
               </button>
             </div>
             <p class="help">
-              "Photo is missing" saves a note with the time and carries on. "Stop run" saves
-              diagnostics, for a photo the app shows that would not download.
+              "Photo is missing" saves a note with the time and carries on. "Photo is there, stop"
+              ends the run and saves diagnostics, to find out why it would not download.
             </p>
           </div>
         </div>
@@ -2341,7 +2414,7 @@
           <div class="blocker failed" role="alert">
             <div class="blocker-text">
               <h2>{runMode === 'activity' ? 'The activity run' : 'The attendance run'} failed</h2>
-              <p id="blocker-text">{humaniseDates(message)}</p>
+              <p id="blocker-text">{describeFailure(message)}</p>
               <div class="blocker-actions">
                 {#if resume}
                   <button class="button danger" type="button" disabled={!ready} onclick={resumeRun}>
@@ -2359,7 +2432,9 @@
                 {/if}
                 <button class="link-button" type="button" onclick={dismissFailure}>Dismiss</button>
               </div>
-              {#if resume && !ready}<p class="blocker-hint">Connect a ready device first.</p>{/if}
+              {#if resume}
+                <p class="blocker-hint">{ready ? resume.note : 'Connect a ready device first.'}</p>
+              {/if}
             </div>
             {#if failureShot}
               <button
@@ -2443,7 +2518,7 @@
             title={tab.id === 'history' ? tab.label : `${tab.label} (Ctrl+3)`}
           >
             <span>{tab.label}</span>
-            {#if tab.id === 'monitor' && busy}
+            {#if tab.id === 'monitor' && busy && sideTab !== 'monitor'}
               <span class="side-tab-badge live"><span class="tiny-dot"></span>{saved}</span>
             {:else if tab.id === 'day' && selectedDate}
               <span class="side-tab-badge">{dayMonth(selectedDate)}</span>
@@ -2638,7 +2713,7 @@
                 aria-pressed={logFilter === 'saved'}
                 onclick={() => toggleLogFilter('saved')}
               >
-                {saved} saved
+                Saved
               </button>
             {/if}
             {#if skippedCount}

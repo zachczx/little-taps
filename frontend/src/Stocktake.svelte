@@ -57,6 +57,11 @@
     load();
   });
 
+  // The note about a new stop date is for the next Start, so a run clears it.
+  $effect(() => {
+    if (busy) fillNote = '';
+  });
+
   // Reset folder-scoped messages when switching folder or mode.
   $effect(() => {
     void [mode, folder];
@@ -218,8 +223,7 @@
       label: (n) =>
         skipWeekends ? `weekday${n === 1 ? '' : 's'} missing` : `day${n === 1 ? '' : 's'} missing`
     },
-    { key: 'oneSided', label: () => 'half saved' },
-    { key: 'noted', label: () => 'with no photo' }
+    { key: 'oneSided', label: () => 'half saved' }
   ];
 
   // The earliest date a run from today needs to reach to cover every gap.
@@ -535,6 +539,17 @@
                 </button>
               {/if}
             {/each}
+            {#if gaps.noted.length}
+              <button
+                class="gap-aside"
+                type="button"
+                onclick={() => jumpToGap('noted')}
+                title="Not counted as gaps. Show the next of these dates"
+              >
+                {gapCount ? 'and ' : ''}{gaps.noted.length} day{gaps.noted.length === 1 ? '' : 's'} with
+                no photo
+              </button>
+            {/if}
           </div>
         {/if}
         {#if fillNote}<p class="stock-note" role="status">{fillNote}</p>{/if}
