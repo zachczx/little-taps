@@ -1071,35 +1071,33 @@ input.slider:disabled {
 .progress-text strong {
   font-variant-numeric: tabular-nums;
 }
+/* The wave is a strip one wavelength longer than what shows of it, so it moves
+   without being drawn again. */
 .progress-fill {
+  position: relative;
   flex: none;
   height: 10px;
+  overflow: hidden;
+}
+.progress-fill::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 -24px;
   background: currentColor;
   mask: var(--wave) 0 50% / 24px 10px repeat-x;
   --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 10'%3E%3Cpath d='M-12 5q6 -6 12 0t12 0t12 0t12 0' fill='none' stroke='%23000' stroke-width='3'/%3E%3C/svg%3E");
-}
-.progress-track.indeterminate {
-  gap: 0;
 }
 .progress-track.indeterminate .progress-fill {
   position: absolute;
   z-index: 1;
   width: 38%;
 }
-@media (max-width: 640px) {
-  .settings-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .settings-tabs {
-    flex-direction: row;
-    padding: 0 var(--space-4) var(--space-3);
-    overflow-x: auto;
-  }
+.progress-track.indeterminate {
+  gap: 0;
 }
 @keyframes progress-wave {
   to {
-    mask-position: 24px 50%;
+    transform: translateX(24px);
   }
 }
 @keyframes badge-tick {
@@ -1107,12 +1105,13 @@ input.slider:disabled {
     scale: 0;
   }
 }
+/* In widths of the fill itself, which is 38% of the line. */
 @keyframes progress-sweep {
-  0% {
-    left: -38%;
+  from {
+    transform: translateX(-100%);
   }
-  100% {
-    left: 100%;
+  to {
+    transform: translateX(264%);
   }
 }
 .run-summary {
@@ -1796,7 +1795,7 @@ input.slider:disabled {
   clip-path: var(--badge-gaps);
   font-size: var(--text-title);
   font-variation-settings: var(--font-round);
-  font-weight: 600;
+  font-weight: 500;
 }
 .headline-badge.today {
   clip-path: var(--badge-today);
@@ -2761,7 +2760,7 @@ input.slider:disabled {
     forced-color-adjust: none;
     background: CanvasText;
   }
-  .progress-fill {
+  .progress-fill::before {
     background: Highlight;
   }
   /* A solid fill would fight the text over it, so a bar down the side of each
@@ -2784,7 +2783,8 @@ input.slider:disabled {
   }
   /* Its shape would cut the border off. */
   .headline-badge,
-  .headline-badge:is(.today, .settled) {
+  .headline-badge.today,
+  .headline-badge.settled:not(.today) {
     border: 1px solid CanvasText;
     border-radius: var(--radius-full);
     clip-path: none;
@@ -3174,7 +3174,7 @@ input.slider:disabled {
     opacity: 0;
   }
 }
-/* Controls ease between colours, and dip on a press. */
+/* Controls ease between colours, and square off on a press. */
 @media (prefers-reduced-motion: no-preference) {
   .side-tabs::after {
     transition:
@@ -3191,6 +3191,7 @@ input.slider:disabled {
   .rail-toggle,
   .palette-trigger,
   .settings-trigger,
+  .settings-tabs button,
   .question-refresh {
     transition:
       background-color 140ms ease,
@@ -3209,6 +3210,7 @@ input.slider:disabled {
       .rail-toggle,
       .palette-trigger,
       .settings-trigger,
+      .settings-tabs button,
       .question-refresh,
       .telemetry-chip
     ):active:not(:disabled) {
@@ -3225,14 +3227,15 @@ input.slider:disabled {
   }
   .progress-fill {
     transition: width var(--spring);
+  }
+  .progress-fill::before {
     animation: progress-wave 1.2s linear infinite;
   }
   .progress-track.indeterminate .progress-fill {
-    animation:
-      progress-sweep 1.8s ease-in-out infinite,
-      progress-wave 1.2s linear infinite;
+    animation: progress-sweep 1.8s ease-in-out infinite;
   }
-  .progress.paused .progress-fill {
+  .progress.paused .progress-fill,
+  .progress.paused .progress-fill::before {
     animation-play-state: paused;
   }
   .setup > * {

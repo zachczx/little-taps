@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   let {
     open = false,
@@ -69,6 +70,25 @@
     document.getElementById(`settings-tab-${section}`)?.focus();
   }
 
+  // A number left empty goes back to the usual one, and one out of range to the
+  // nearest allowed, so none is saved that a run would refuse.
+  function settle(value, min, max, usual) {
+    if (value === null || value === '' || !Number.isFinite(Number(value))) return usual;
+    return Math.min(max, Math.max(min, Math.round(Number(value))));
+  }
+
+  function settleNumbers() {
+    stallValue = settle(stallValue, 1, 1440, 1);
+    activityMax = settle(activityMax, 1, 10000, 500);
+    attendanceMax = settle(attendanceMax, 1, 10000, 100);
+    downloadAttempts = settle(downloadAttempts, 1, 10, 3);
+  }
+
+  // Esc closes the dialog without a change event from the field being typed in.
+  $effect(() => {
+    if (!open) untrack(settleNumbers);
+  });
+
   function handleDialogClose() {
     if (open) onClose();
   }
@@ -131,12 +151,13 @@
           id="settings-panel"
           class="modal-body"
           role="tabpanel"
+          tabindex={busy ? 0 : undefined}
           aria-labelledby={`settings-tab-${section}`}
         >
           {#if busy}
             <p class="modal-busy-note" role="status">
-              A run is in progress. Appearance and alert tests remain available; stop the run to
-              edit scrape parameters.
+              A run is in progress. General settings and the alert test still work; stop the run to
+              change the rest.
             </p>
           {/if}
 
@@ -252,6 +273,7 @@
                         min="1"
                         max="1440"
                         bind:value={stallValue}
+                        onchange={settleNumbers}
                         disabled={!stallEnabled}
                         required={stallEnabled}
                       />
@@ -362,6 +384,7 @@
                       min="1"
                       max="10000"
                       bind:value={activityMax}
+                      onchange={settleNumbers}
                       required
                     />
                   </label>
@@ -373,6 +396,7 @@
                       min="1"
                       max="10000"
                       bind:value={attendanceMax}
+                      onchange={settleNumbers}
                       required
                     />
                   </label>
@@ -387,6 +411,7 @@
                       min="1"
                       max="10"
                       bind:value={downloadAttempts}
+                      onchange={settleNumbers}
                       required
                     />
                   </label>

@@ -352,20 +352,20 @@
     const minutes = Math.round(((worked / daysDone) * left) / 60);
     return minutes < 1 ? 'Under a minute left' : `About ${minutes} min left`;
   });
-  // The progress block's first line, and what the run is doing under it. An activity
-  // run does not know its end, so it leads with the date its photos are saved for.
-  let progressLead = $derived.by(() => {
-    if (question || status !== 'running') return headerText;
-    if (runMode === 'activity' && current) return shortDate(current);
-    return timeLeft || currentStep || headerText;
-  });
-  let progressDetail = $derived(
-    question
-      ? `${shortDate(question.date)}, ${question.side}`
-      : progressLead === currentStep
-        ? ''
-        : currentStep
+  // The progress block's first line is short enough for its size: the time left, or
+  // the date being read. What the run is doing, which can be long, is under it.
+  let progressLead = $derived(
+    question || status !== 'running'
+      ? headerText
+      : timeLeft || (current && shortDate(current)) || headerText
   );
+  let progressDetail = $derived.by(() => {
+    if (question) return `${shortDate(question.date)}, ${question.side}`;
+    const said = `${progressLead}: `;
+    if (!currentStep.startsWith(said)) return currentStep;
+    const rest = currentStep.slice(said.length);
+    return rest[0].toUpperCase() + rest.slice(1);
+  });
 
   // The sides the day being read has a time for, so has a photo to save.
   let readingSides = $derived.by(() => {
@@ -2888,7 +2888,10 @@
                   aria-valuemin="0"
                   aria-valuemax="100"
                 >
-                  <div class="progress-fill" style:width={`${progressPercent ?? 0}%`}></div>
+                  <div
+                    class="progress-fill"
+                    style:width={progressPercent === null ? undefined : `${progressPercent}%`}
+                  ></div>
                 </div>
                 <span class="progress-text">
                   {progressText}{#if progressPercent !== null}<strong>
