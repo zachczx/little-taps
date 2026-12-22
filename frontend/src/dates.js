@@ -24,11 +24,6 @@ export function dayMonth(iso) {
   return format(iso, { day: 'numeric', month: 'short' });
 }
 
-// "Thu 10", for a row under a month heading.
-export function dayInMonth(iso) {
-  return `${format(iso, { weekday: 'short', year: undefined })} ${Number(iso.slice(8))}`;
-}
-
 // "December 2026", from a month such as 2026-12.
 export function monthName(month) {
   return month && format(`${month}-01`, { month: 'long', year: 'numeric' });

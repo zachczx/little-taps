@@ -2,16 +2,21 @@
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import { callGo, photoURL } from './bridge.js';
-  import { dayInMonth, dayMonth, longDate, monthName, shortDate } from './dates.js';
+  import { longDate, monthName, shortDate } from './dates.js';
+  import { expects, isoDate, isWeekend, shiftDate } from './stock.js';
   import { useContextMenu } from './menu.js';
 
-  // refresh changes whenever the folder may have changed, such as after a save.
-  // monthFolders offers to move files into month folders; busy disables mutations.
-  // photos shows the saved photos in place of plain marks.
-  // skipWeekends and skipHolidays say which attendance days a run expects.
+  // The calendar of what the save folder holds, for both modes. refresh changes
+  // whenever the folder may have changed, such as after a save. gaps is what
+  // takeGaps found in the same stocktake. monthFolders offers to move files into
+  // month folders; busy disables mutations. photos shows the saved photos behind
+  // the marks. skipWeekends and skipHolidays say which attendance days a run
+  // expects.
   let {
     mode,
     folder,
+    today,
+    gaps,
     current = '',
     refresh = 0,
     monthFolders = false,
@@ -22,15 +27,12 @@
     selectedDate = '',
     onSelect = () => {},
     onLoaded = () => {},
-    stopDate = '',
-    onFillGaps = () => {},
     onUseDate = () => {},
     onCopy = () => {}
   } = $props();
 
   const openMenu = useContextMenu();
   let calendarEl = $state(null);
-  let activityListEl = $state(null);
 
   let stock = $state(null);
   let error = $state('');
@@ -47,12 +49,6 @@
   function pad(value) {
     return String(value).padStart(2, '0');
   }
-
-  function isoDate(date) {
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  }
-
-  const today = isoDate(new Date());
 
   $effect(() => {
     void [mode, folder, refresh];
@@ -127,8 +123,8 @@
 
   // Opens on the month of the run's current date, else the latest saved date.
   function defaultMonth(result) {
-    const dates = (result?.attendance ?? []).map((day) => day.date);
-    return monthOf((busy && current) || dates[dates.length - 1]);
+    const days = (mode === 'activity' ? result?.activity : result?.attendance) ?? [];
+    return monthOf((busy && current) || days[days.length - 1]?.date);
   }
 
   function jumpToLatest() {
@@ -160,91 +156,33 @@
   }
 
   let holidays = $derived(new Map((stock?.holidays ?? []).map((day) => [day.date, day.name])));
-  let byDate = $derived(new Map((stock?.attendance ?? []).map((day) => [day.date, day])));
-
-  // Whether a run reads a date, given the weekend and holiday settings.
-  function expected(date) {
-    const weekday = new Date(`${date}T00:00:00`).getDay();
-    if (skipWeekends && (weekday === 0 || weekday === 6)) return false;
-    if (skipHolidays && holidays.has(date)) return false;
-    return true;
-  }
-
-  // Gaps run from the earliest saved date to yesterday: today may not be
-  // over yet, and dates before the earliest have not been reached. A folder
-  // named for a year holds only that year.
-  let gapWindow = $derived.by(() => {
-    const days = stock?.attendance ?? [];
-    if (!days.length) return null;
-    let first = days[0].date;
-    let last = isoDate(new Date(Date.now() - 86400000));
-    if (stock.year) {
-      if (first < `${stock.year}-01-01`) first = `${stock.year}-01-01`;
-      if (last > `${stock.year}-12-31`) last = `${stock.year}-12-31`;
-    }
-    return first <= last ? { first, last } : null;
-  });
-
-  // Dates by kind, newest first: expected dates with nothing saved, dates
-  // with nothing for one side, and dates settled by a note. A date with a note
-  // for one side and nothing for the other still has a side to save.
-  let gaps = $derived.by(() => {
-    const result = { missing: [], oneSided: [], noted: [] };
-    for (const day of [...(stock?.attendance ?? [])].reverse()) {
-      if (!day.signIn || !day.signOut) {
-        result.oneSided.push(day.date);
-      } else if (day.signIn.status === 'missing' || day.signOut.status === 'missing') {
-        result.noted.push(day.date);
-      }
-    }
-    if (gapWindow) {
-      const cursor = new Date(`${gapWindow.last}T00:00:00`);
-      for (;;) {
-        const key = isoDate(cursor);
-        if (key < gapWindow.first) break;
-        if (!byDate.has(key) && expected(key)) result.missing.push(key);
-        cursor.setDate(cursor.getDate() - 1);
-      }
-    }
-    return result;
-  });
-  let missingSet = $derived(new Set(gaps.missing));
-  let gapCount = $derived(gaps.missing.length + gaps.oneSided.length);
-  let gapRange = $derived(
-    gapWindow ? `${dayMonth(gapWindow.first)} to ${dayMonth(gapWindow.last)}` : ''
+  let byDate = $derived(
+    new Map(
+      ((mode === 'activity' ? stock?.activity : stock?.attendance) ?? []).map((day) => [
+        day.date,
+        day
+      ])
+    )
   );
+  let missingSet = $derived(new Set(gaps.missing));
+  let halfSet = $derived(new Set(gaps.half));
+  // The arrow keys' place in the calendar, when no day is selected.
+  let cursor = $state('');
 
-  const gapKinds = [
-    {
-      key: 'missing',
-      label: (n) =>
-        skipWeekends ? `weekday${n === 1 ? '' : 's'} missing` : `day${n === 1 ? '' : 's'} missing`
-    },
-    { key: 'oneSided', label: () => 'half saved' }
-  ];
-
-  // The earliest date a run from today needs to reach to cover every gap.
-  let fillTarget = $derived.by(() => {
-    const dates = [...gaps.missing, ...gaps.oneSided];
-    return dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : '';
-  });
-
-  // Setup already stops there, so there is nothing left for Fill gaps to do.
-  let fillSet = $derived(Boolean(fillTarget) && stopDate === fillTarget);
-
-  // The one calendar day in the Tab order: the selected date, else today,
-  // else the first of the shown month.
+  // The one calendar day in the Tab order: the selected date, else where the
+  // arrow keys left off, else today, else the first of the shown month.
   let focusDate = $derived.by(() => {
     if (!month) return '';
     const prefix = `${month.year}-${pad(month.month + 1)}-`;
     if (selectedDate.startsWith(prefix)) return selectedDate;
+    if (cursor.startsWith(prefix)) return cursor;
     if (today.startsWith(prefix)) return today;
     return `${prefix}01`;
   });
 
   // Shows the next date of a kind after the selected one, newest first,
   // wrapping to the newest.
-  function jumpToGap(kind) {
+  export function jumpToGap(kind) {
     const dates = gaps[kind];
     if (!dates.length) return;
     const index = dates.indexOf(selectedDate);
@@ -256,15 +194,9 @@
   // Actions the command palette runs. Each returns false when it does not
   // apply to what the folder holds.
   export function nextGap() {
-    const kind = ['missing', 'oneSided', 'noted'].find((key) => gaps[key].length);
+    const kind = ['missing', 'half'].find((key) => gaps[key].length);
     if (mode !== 'attendance' || !kind) return false;
     jumpToGap(kind);
-    return true;
-  }
-
-  export function fillAllGaps() {
-    if (mode !== 'attendance' || !fillTarget || busy) return false;
-    fillGaps();
     return true;
   }
 
@@ -274,17 +206,12 @@
     return true;
   }
 
-  function fillGaps() {
-    if (!fillTarget || busy) return;
-    onFillGaps(fillTarget);
-  }
-
   let shownMonth = $derived(month ? monthKey(month) : '');
 
   // The months to pick from, newest first: the first saved month to this one,
   // and the shown one when the arrows went past either end.
   let monthChoices = $derived.by(() => {
-    const ends = [today.slice(0, 7), shownMonth, stock?.attendance?.[0]?.date.slice(0, 7)];
+    const ends = [today.slice(0, 7), shownMonth, byDate.keys().next().value?.slice(0, 7)];
     const known = ends.filter(Boolean).sort();
     const list = [];
     for (let key = known[known.length - 1]; key >= known[0];) {
@@ -302,78 +229,85 @@
     const days = new Date(month.year, month.month + 1, 0).getDate();
     const cells = Array((first.getDay() + 6) % 7).fill(null);
     for (let day = 1; day <= days; day++) {
-      const key = `${month.year}-${pad(month.month + 1)}-${pad(day)}`;
-      const gap = missingSet.has(key);
+      const key = `${shownMonth}-${pad(day)}`;
       const record = byDate.get(key);
-      cells.push({
-        day,
-        key,
-        holiday: holidays.get(key),
-        expected: expected(key),
-        gap,
-        record,
-        mark: dayMark(gap, record)
-      });
+      const cell = { day, key, record, holiday: holidays.get(key) };
+      if (mode === 'attendance') cell.halves = dayHalves(key, record);
+      cells.push(cell);
     }
     while (cells.length % 7) cells.push(null);
     const rows = [];
-    for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
+    for (let i = 0; i < cells.length; i += 7) rows.push(joined(cells.slice(i, i + 7)));
     return rows;
   });
 
-  let summary = $derived.by(() => {
-    const days = stock?.attendance ?? [];
-    const both = days.filter(
-      (day) => day.signIn?.status === 'photo' && day.signOut?.status === 'photo'
-    ).length;
-    return { dates: days.length, both };
-  });
-
-  let activityDays = $derived([...(stock?.activity ?? [])].reverse());
-  let activityTotal = $derived(activityDays.reduce((sum, day) => sum + day.photos, 0));
-  let activityMost = $derived(Math.max(1, ...activityDays.map((day) => day.photos)));
-  // At least as many photos as a row has room for, so the rest are not loaded:
-  // 116px of the row is always taken, and a photo takes 76px with its gap.
-  let activityWidth = $state(0);
-  let stripMost = $derived(Math.max(1, Math.ceil((activityWidth - 116) / 76)));
-
-  // The HH:MM of an activity photo, from a name such as
-  // 2026-03-14_110005_003.jpg, or ''.
-  function photoClock(file) {
-    const match = /_(\d{2})(\d{2})\d{2}_\d+\.[a-z]+$/i.exec(file);
-    return match ? `${match[1]}:${match[2]}` : '';
-  }
-
-  // The first to last photo time of a day, such as 11:00–16:45.
-  function daySpan(day) {
-    const clocks = (day.files ?? []).map(photoClock).filter(Boolean).sort();
-    if (!clocks.length) return '';
-    const first = clocks[0];
-    const last = clocks[clocks.length - 1];
-    return first === last ? first : `${first}–${last}`;
-  }
-
-  // Activity days by month, newest first, each day keeping its place in
-  // activityDays for keyboard movement.
-  let activityMonths = $derived.by(() => {
-    const groups = [];
-    activityDays.forEach((day, index) => {
-      const key = day.date.slice(0, 7);
-      let group = groups[groups.length - 1];
-      if (!group || group.key !== key) {
-        group = { key, label: monthName(key), days: [], photos: 0 };
-        groups.push(group);
+  // The two halves of an attendance day, sign-in over sign-out, or null for a day
+  // with nothing to show. state is:
+  //   saved   a photo, with its time
+  //   noted   a note that the app has no photo
+  //   save    still to save
+  //   saving  the half a run is on
+  //   open    nothing yet, on a day that is not over or that a run is on
+  function dayHalves(key, record) {
+    const reading = busy && key === current;
+    const wanted = missingSet.has(key) || halfSet.has(key);
+    const due = key === today && expects(key, holidays, { skipWeekends, skipHolidays });
+    if (!record && !reading && !wanted && !due) return null;
+    let saving = reading;
+    const halves = ['signIn', 'signOut'].map((side) => {
+      const entry = record?.[side];
+      if (entry?.status === 'photo')
+        return { side, state: 'saved', time: entry.time, file: entry.file };
+      if (entry) return { side, state: 'noted', word: 'No photo' };
+      if (saving) {
+        saving = false;
+        return { side, state: 'saving', word: 'Saving' };
       }
-      group.days.push({ ...day, index, span: daySpan(day) });
-      group.photos += day.photos;
+      return wanted && !reading
+        ? { side, state: 'save', word: 'To save' }
+        : { side, state: 'open' };
     });
-    return groups;
+    // One word does for a whole day, and it goes under the number.
+    if (halves[0].word && halves[0].word === halves[1].word) halves[0].word = '';
+    return halves;
+  }
+
+  // Joins each saved half to the same half of the days beside it, so a run of
+  // saved days is one bar and a gap breaks it.
+  function joined(week) {
+    week.forEach((cell, column) => {
+      cell?.halves?.forEach((half, index) => {
+        const saved = (other) => other?.halves?.[index].state === 'saved';
+        half.left = half.state === 'saved' && saved(week[column - 1]);
+        half.right = half.state === 'saved' && saved(week[column + 1]);
+      });
+    });
+    return week;
+  }
+
+  // Beside the month's name, so the headline's total is not taken for the month's.
+  let monthSummary = $derived.by(() => {
+    const inMonth = (key) => key.startsWith(`${shownMonth}-`);
+    const shown = [...byDate.values()].filter((day) => inMonth(day.date));
+    const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+    if (mode === 'activity') {
+      const total = shown.reduce((sum, day) => sum + day.photos, 0);
+      return shown.length
+        ? `${plural(shown.length, 'day')}, ${plural(total, 'photo')}`
+        : 'Nothing saved';
+    }
+    const saved = shown.filter(
+      ({ signIn, signOut }) =>
+        signIn && signOut && (signIn.status === 'photo' || signOut.status === 'photo')
+    ).length;
+    const left = [...gaps.missing, ...gaps.half].filter(inMonth).length;
+    return `${plural(saved, 'day')} saved${left ? `, ${left} to save` : ''}`;
   });
-  let activityFocusDate = $derived.by(() => {
-    if (!activityDays.length) return '';
-    if (selectedDate && activityDays.some((day) => day.date === selectedDate)) return selectedDate;
-    return activityDays[0].date;
-  });
+
+  // How close an activity day comes to the busiest one in the folder, from 0 to 1.
+  let activityMost = $derived(Math.max(1, ...(stock?.activity ?? []).map((day) => day.photos)));
+
+  const halfIcons = { saved: 'check', noted: 'remove', save: 'priority', saving: 'more' };
 
   function toggleDate(dateKey) {
     onSelect(selectedDate === dateKey ? '' : dateKey);
@@ -383,7 +317,7 @@
     openMenu(event, [
       { label: 'Show photos', action: () => onSelect(dateKey) },
       {
-        label: mode === 'attendance' ? 'Use as stop date' : 'Use as photo date',
+        label: mode === 'attendance' ? 'Run back to this day' : 'Use as photo date',
         action: () => onUseDate(dateKey),
         disabled: busy
       },
@@ -396,9 +330,7 @@
     const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
     let target;
     if (event.key in steps) {
-      const next = new Date(`${dateKey}T00:00:00`);
-      next.setDate(next.getDate() + steps[event.key]);
-      target = isoDate(next);
+      target = shiftDate(dateKey, steps[event.key]);
     } else if (event.key === 'Home' || event.key === 'End') {
       const parsed = new Date(`${dateKey}T00:00:00`);
       const day =
@@ -423,25 +355,10 @@
     event.preventDefault();
     const shown = monthOf(target);
     if (shown.year !== month.year || shown.month !== month.month) month = shown;
+    cursor = target;
     if (selectedDate) onSelect(target);
     await tick();
     calendarEl?.querySelector(`[data-date="${target}"]`)?.focus();
-  }
-
-  async function handleActivityKey(event, index) {
-    if (!activityDays.length) return;
-    let nextIndex = -1;
-    if (event.key === 'ArrowDown') nextIndex = Math.min(activityDays.length - 1, index + 1);
-    else if (event.key === 'ArrowUp') nextIndex = Math.max(0, index - 1);
-    else if (event.key === 'Home') nextIndex = 0;
-    else if (event.key === 'End') nextIndex = activityDays.length - 1;
-    else return;
-    event.preventDefault();
-    const target = activityDays[nextIndex]?.date;
-    if (!target) return;
-    if (selectedDate) onSelect(target);
-    await tick();
-    activityListEl?.querySelector(`[data-date="${target}"]`)?.focus();
   }
 
   function sideLabel(name, entry) {
@@ -451,43 +368,36 @@
       : `${name}: photo (${entry.time})`;
   }
 
-  // The word or tick in a day's cell, or null when there is nothing to say. A
-  // tick goes at the end, clear of the number in a narrow cell.
-  function dayMark(gap, record) {
-    if (gap) return { text: 'Missing' };
-    if (!record) return null;
-    const { signIn, signOut } = record;
-    if (!signIn || !signOut) return { text: 'Half saved' };
-    if (signIn.status === 'missing' || signOut.status === 'missing') return { text: 'No photo' };
-    return { tick: true, end: true };
-  }
-
-  // A half with nothing beside a saved one is a gap, so it is told apart from a
-  // day that has nothing yet.
-  function sideState(record, side) {
-    return record ? (record[side]?.status ?? 'empty') : 'pending';
-  }
-
+  // What a day's cell shows, in words, for its tooltip and a screen reader.
   function cellLabel(cell) {
     const date = longDate(cell.key);
     let named = cell.holiday ? `${date} (${cell.holiday})` : date;
     if (cell.key === today) named += ', today';
-    if (!cell.record) {
-      if (cell.gap) return `${named}: missing, nothing saved`;
-      if (cell.key > today) return `${named}: not yet`;
-      if (!cell.expected) return `${named}: skipped by runs`;
-      return `${named}: nothing saved`;
+    if (mode === 'activity') {
+      const count = cell.record?.photos ?? 0;
+      return `${named}: ${count ? `${count} photo${count === 1 ? '' : 's'}` : 'nothing saved'}`;
     }
-    return `${named}. ${sideLabel('Sign-in', cell.record.signIn)}. ${sideLabel('Sign-out', cell.record.signOut)}.`;
+    if (busy && cell.key === current) named += ', being read now';
+    if (cell.record) {
+      return `${named}. ${sideLabel('Sign-in', cell.record.signIn)}. ${sideLabel('Sign-out', cell.record.signOut)}.`;
+    }
+    if (missingSet.has(cell.key) && !cell.halves.some((half) => half.state === 'saving')) {
+      return `${named}: to save, nothing saved`;
+    }
+    if (cell.key > today) return `${named}: not yet`;
+    if (!expects(cell.key, holidays, { skipWeekends, skipHolidays })) {
+      return `${named}: skipped by runs`;
+    }
+    return `${named}: nothing saved`;
   }
 </script>
 
-<!-- A saved photo as a small picture. The day's label already names it, and one
-     that does not load leaves the plain fill of a saved day. -->
-{#snippet photo(file, width)}
+<!-- A saved photo behind a mark. The day's label already names it, and one that
+     does not load leaves the plain fill of a saved day. -->
+{#snippet photo(file)}
   {#if photos && file}
     <img
-      src={photoURL('thumb', folder, file, width, true)}
+      src={photoURL('thumb', folder, file, 240, true)}
       alt=""
       loading="lazy"
       decoding="async"
@@ -501,81 +411,8 @@
 <div class={['stocktake', mode, { photos }]} aria-busy={loading}>
   {#if error}
     <p class="stock-empty">{error}</p>
-  {:else if stock && mode === 'attendance'}
-    <p class="stock-summary">
-      {summary.dates} date{summary.dates === 1 ? '' : 's'} saved, {summary.both} complete
-    </p>
-
-    {#if summary.dates}
-      <div class={['gaps', { open: gapCount }]} role="group" aria-labelledby="gaps-heading">
-        <div class="gaps-head">
-          <h3 id="gaps-heading">
-            {gapCount ? `${gapCount} gap${gapCount === 1 ? '' : 's'}` : 'No gaps'}
-            <span>{gapRange}</span>
-          </h3>
-          {#if fillTarget && !fillSet}
-            <button
-              class="button secondary compact"
-              type="button"
-              disabled={busy}
-              onclick={fillGaps}
-              title="Set the stop date to the earliest gap, so a run from today covers every gap"
-            >
-              Fill gaps
-            </button>
-          {/if}
-        </div>
-        {#if gapCount || gaps.noted.length}
-          <div class="gap-list">
-            {#each gapKinds as kind (kind.key)}
-              {#if gaps[kind.key].length}
-                <button
-                  class="gap-chip"
-                  type="button"
-                  onclick={() => jumpToGap(kind.key)}
-                  title="Show the next of these dates"
-                >
-                  <strong>{gaps[kind.key].length}</strong>
-                  {kind.label(gaps[kind.key].length)}
-                </button>
-              {/if}
-            {/each}
-            {#if gaps.noted.length}
-              <button
-                class="gap-aside"
-                type="button"
-                onclick={() => jumpToGap('noted')}
-                title="Not counted as gaps. Show the next of these dates"
-              >
-                {gapCount ? 'and ' : ''}{gaps.noted.length} day{gaps.noted.length === 1 ? '' : 's'} with
-                no photo
-              </button>
-            {/if}
-          </div>
-        {/if}
-        {#if fillTarget && !busy}
-          <p class="gap-hint" role="status">
-            {#if fillSet}
-              The stop date is set to {shortDate(fillTarget)}. Start walks back to it and skips
-              photos already saved.
-            {:else}
-              Fill gaps sets the stop date to {shortDate(fillTarget)}. Start then saves what is
-              missing.
-            {/if}
-          </p>
-        {/if}
-      </div>
-    {/if}
-
+  {:else if stock}
     <div class="calendar-head">
-      <button
-        class="icon-button"
-        type="button"
-        onclick={() => shiftMonth(-1)}
-        aria-label="Previous month"
-      >
-        <Icon name="chevronLeft" size={20} />
-      </button>
       <select
         aria-label="Month"
         value={shownMonth}
@@ -585,20 +422,38 @@
           <option value={choice}>{monthName(choice)}</option>
         {/each}
       </select>
-      <button
-        class="icon-button"
-        type="button"
-        onclick={() => shiftMonth(1)}
-        aria-label="Next month"
-      >
-        <Icon name="chevronRight" size={20} />
-      </button>
-      {#if shownMonth !== monthKey(defaultMonth(stock))}
-        <button class="link-button" type="button" onclick={jumpToLatest}>Latest</button>
-      {/if}
+      <span class="calendar-summary">{monthSummary}</span>
+      <div class="calendar-steps">
+        {#if shownMonth !== monthKey(defaultMonth(stock))}
+          <button class="link-button" type="button" onclick={jumpToLatest}>Latest</button>
+        {/if}
+        <button
+          class="icon-button"
+          type="button"
+          onclick={() => shiftMonth(-1)}
+          aria-label="Previous month"
+          title="Previous month"
+        >
+          <Icon name="chevronLeft" size={20} />
+        </button>
+        <button
+          class="icon-button"
+          type="button"
+          onclick={() => shiftMonth(1)}
+          aria-label="Next month"
+          title="Next month"
+        >
+          <Icon name="chevronRight" size={20} />
+        </button>
+      </div>
     </div>
 
     <table class="calendar" style:--weeks={weeks.length} bind:this={calendarEl}>
+      <colgroup>
+        {#each weekdays as weekday, column (weekday)}
+          <col class={{ blank: column > 4 && (mode === 'activity' || skipWeekends) }} />
+        {/each}
+      </colgroup>
       <thead>
         <tr>
           {#each weekdays as weekday}<th scope="col">{weekday}</th>{/each}
@@ -629,64 +484,37 @@
                     aria-current={cell.key === today ? 'date' : undefined}
                     onclick={() => toggleDate(cell.key)}
                   >
-                    {#if cell.record || (cell.expected && cell.key <= today)}
+                    {#if cell.halves}
+                      <span class="halves" aria-hidden="true">
+                        {#each cell.halves as half (half.side)}
+                          <span
+                            class={['half', half.state, { left: half.left, right: half.right }]}
+                          >
+                            {@render photo(half.file)}
+                            {#if half.time || half.word}
+                              <span class="half-text">{half.time ?? half.word}</span>
+                              <Icon name={halfIcons[half.state]} size={16} />
+                            {/if}
+                          </span>
+                        {/each}
+                      </span>
+                    {:else if cell.record?.photos}
                       <span
-                        class={[
-                          'sides',
-                          {
-                            gap: cell.gap,
-                            open: !cell.record && !cell.gap,
-                            saved: cell.mark?.tick,
-                            worded: cell.record && cell.mark?.text
-                          }
-                        ]}
+                        class="heat"
+                        style:--heat={cell.record.photos / activityMost}
                         aria-hidden="true"
                       >
-                        <span class={['side', sideState(cell.record, 'signIn')]}>
-                          {@render photo(
-                            cell.record?.signIn?.status === 'photo' && cell.record.signIn.file,
-                            240
-                          )}
-                          {#if cell.record?.signIn?.status === 'missing'}
-                            <Icon name="remove" size={16} />
-                          {/if}
-                        </span>
-                        <span class={['side', sideState(cell.record, 'signOut')]}>
-                          {@render photo(
-                            cell.record?.signOut?.status === 'photo' && cell.record.signOut.file,
-                            240
-                          )}
-                          {#if cell.record?.signOut?.status === 'missing'}
-                            <Icon name="remove" size={16} />
-                          {/if}
-                        </span>
+                        {#each (cell.record.files ?? []).slice(0, isWeekend(cell.key) ? 1 : 2) as file (file)}
+                          {@render photo(file)}
+                        {/each}
+                      </span>
+                      <span class="day-count">
+                        <strong>{cell.record.photos}</strong>
+                        <span>photo{cell.record.photos === 1 ? '' : 's'}</span>
                       </span>
                     {/if}
-                    <span class="day-number">
-                      {cell.day}
-                    </span>
+                    <span class="day-number">{cell.day}</span>
                     {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
-                    {#if cell.mark}
-                      <span
-                        class={[
-                          'day-mark',
-                          {
-                            end: cell.mark.end,
-                            tick: cell.mark.tick,
-                            first: cell.record && !cell.record.signIn
-                          }
-                        ]}
-                      >
-                        {#if cell.mark.tick}
-                          <Icon name="check" size={16} />
-                        {:else}
-                          <span class="mark-word">{cell.mark.text}</span>
-                          {#if cell.mark.text !== 'No photo'}
-                            <Icon name="priority" size={16} />
-                          {/if}
-                        {/if}
-                      </span>
-                    {/if}
                   </button>
                 </td>
               {:else}
@@ -697,60 +525,6 @@
         {/each}
       </tbody>
     </table>
-  {:else if stock && mode === 'activity'}
-    <p class="stock-summary">
-      {activityDays.length} date{activityDays.length === 1 ? '' : 's'} saved, {activityTotal} photo{activityTotal ===
-      1
-        ? ''
-        : 's'}
-    </p>
-    {#if activityDays.length}
-      <div class="activity-days" bind:this={activityListEl} bind:clientWidth={activityWidth}>
-        {#each activityMonths as group (group.key)}
-          <section class="activity-month" aria-label={group.label}>
-            <h4>
-              <span>{group.label}</span>
-              <small>
-                {group.days.length} date{group.days.length === 1 ? '' : 's'} · {group.photos} photos
-              </small>
-            </h4>
-            <ol>
-              {#each group.days as day (day.date)}
-                <li class={{ current: day.date === current, selected: day.date === selectedDate }}>
-                  <button
-                    class="activity-row-button"
-                    type="button"
-                    data-date={day.date}
-                    tabindex={day.date === activityFocusDate ? 0 : -1}
-                    onkeydown={(event) => handleActivityKey(event, day.index)}
-                    oncontextmenu={(event) => dayMenu(event, day.date)}
-                    aria-pressed={day.date === selectedDate}
-                    onclick={() => toggleDate(day.date)}
-                  >
-                    <time datetime={day.date}>{dayInMonth(day.date)}</time>
-                    {#if photos}
-                      <span class="strip" aria-hidden="true">
-                        {#each (day.files ?? []).slice(0, stripMost) as file (file)}
-                          {@render photo(file, 160)}
-                        {/each}
-                      </span>
-                    {:else}
-                      <span class="bar" aria-hidden="true">
-                        <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
-                      </span>
-                    {/if}
-                    <span class="activity-span">{day.span}</span>
-                    <strong>{day.photos}</strong>
-                  </button>
-                </li>
-              {/each}
-            </ol>
-          </section>
-        {/each}
-      </div>
-    {:else}
-      <p class="stock-empty">No activity photos in this folder yet.</p>
-    {/if}
   {/if}
   {#if stock?.months?.length}
     <p class="stock-note">
