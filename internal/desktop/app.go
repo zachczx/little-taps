@@ -920,7 +920,7 @@ func (a *App) ReadRunPhoto(file string) (string, error) {
 	if _, ok := previewMimeType(filepath.Ext(full)); !ok {
 		return "", fmt.Errorf("unsupported preview file type: %s", filepath.Base(full))
 	}
-	data, err := a.thumbnails().thumbnail(full, 240)
+	data, err := a.thumbnails().thumbnail(context.Background(), full, 480)
 	if err != nil {
 		return "", err
 	}

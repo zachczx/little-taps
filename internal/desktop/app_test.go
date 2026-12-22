@@ -5,9 +5,11 @@ package desktop
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
@@ -595,8 +597,8 @@ func TestAppReadRunPhotoStaysInTheRunFolder(t *testing.T) {
 		t.Fatalf("got %.40q, %v", got, err)
 	}
 	thumb, err := jpeg.DecodeConfig(base64.NewDecoder(base64.StdEncoding, strings.NewReader(strings.TrimPrefix(got, "data:image/jpeg;base64,"))))
-	if err != nil || thumb.Width != 240 || thumb.Height != 180 {
-		t.Fatalf("thumbnail should be 240x180, got %dx%d, %v", thumb.Width, thumb.Height, err)
+	if err != nil || thumb.Width != 480 || thumb.Height != 360 {
+		t.Fatalf("thumbnail should be 480x360, got %dx%d, %v", thumb.Width, thumb.Height, err)
 	}
 	if _, err := app.ReadRunPhoto(outside); err == nil {
 		t.Fatal("a photo outside the run's folder must be rejected")
@@ -740,6 +742,50 @@ func TestPhotoHandlerServesThumbnailsAndOriginalsInsideTheFolder(t *testing.T) {
 		if response := get(bad.route, bad.path, ""); response.Code == http.StatusOK {
 			t.Errorf("%s %s should be refused", bad.route, bad.path)
 		}
+	}
+}
+
+func TestShrinkAveragesYCbCrLikeAnyOtherImage(t *testing.T) {
+	src := image.NewYCbCr(image.Rect(0, 0, 64, 48), image.YCbCrSubsampleRatio420)
+	for i := range src.Y {
+		src.Y[i] = uint8(60 + i%120)
+	}
+	for i := range src.Cb {
+		src.Cb[i], src.Cr[i] = uint8(110+i%30), uint8(140-i%30)
+	}
+	plain := image.NewRGBA(src.Bounds())
+	draw.Draw(plain, plain.Bounds(), src, image.Point{}, draw.Src)
+	fast, slow := shrink(src, 16), shrink(plain, 16)
+	if fast.Bounds() != slow.Bounds() || fast.Bounds().Dx() != 16 || fast.Bounds().Dy() != 12 {
+		t.Fatalf("sizes differ: %v and %v", fast.Bounds(), slow.Bounds())
+	}
+	for y := range 12 {
+		for x := range 16 {
+			a, b := fast.At(x, y).(color.RGBA), slow.At(x, y).(color.RGBA)
+			for _, pair := range [][2]uint8{{a.R, b.R}, {a.G, b.G}, {a.B, b.B}} {
+				if diff := int(pair[0]) - int(pair[1]); diff < -4 || diff > 4 {
+					t.Fatalf("pixel %d,%d: %v and %v", x, y, a, b)
+				}
+			}
+		}
+	}
+}
+
+func TestThumbnailLeavesTheQueueWhenTheRequestEnds(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "photo.jpg")
+	writeJPEG(t, file, 40, 30)
+	cache := newThumbCache(4)
+	for range thumbDecoders {
+		cache.decode <- struct{}{}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := cache.thumbnail(ctx, file, 20); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a request that ended should leave the queue, got %v", err)
+	}
+	<-cache.decode
+	if _, err := cache.thumbnail(t.Context(), file, 20); err != nil {
+		t.Fatal(err)
 	}
 }
 

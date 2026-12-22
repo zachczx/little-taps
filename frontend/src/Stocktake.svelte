@@ -1,6 +1,6 @@
 <script>
   import { tick } from 'svelte';
-  import { callGo } from './bridge.js';
+  import { callGo, photoURL } from './bridge.js';
   import { dayInMonth, dayMonth, longDate, monthName, shortDate } from './dates.js';
   import { useContextMenu } from './menu.js';
 
@@ -313,7 +313,8 @@
 
   let activityDays = $derived([...(stock?.activity ?? [])].reverse());
   let activityTotal = $derived(activityDays.reduce((sum, day) => sum + day.photos, 0));
-  let activityMost = $derived(Math.max(1, ...activityDays.map((day) => day.photos)));
+  // More photos than a row has room for at any width of the pane.
+  const stripMost = 24;
 
   // The HH:MM of an activity photo, from a name such as
   // 2026-03-14_110005_003.jpg, or ''.
@@ -461,6 +462,22 @@
   }
 </script>
 
+<!-- A saved photo as a small picture. The day's label already names it, and one
+     that does not load leaves the plain fill of a saved day. -->
+{#snippet photo(file, width)}
+  {#if file}
+    <img
+      src={photoURL('thumb', folder, file, width)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable="false"
+      onload={(event) => (event.currentTarget.hidden = false)}
+      onerror={(event) => (event.currentTarget.hidden = true)}
+    />
+  {/if}
+{/snippet}
+
 <div class={['stocktake', mode]} aria-busy={loading}>
   {#if error}
     <p class="stock-empty">{error}</p>
@@ -601,8 +618,18 @@
                         ]}
                         aria-hidden="true"
                       >
-                        <span class={['side', sideState(cell.record, 'signIn')]}></span>
-                        <span class={['side', sideState(cell.record, 'signOut')]}></span>
+                        <span class={['side', sideState(cell.record, 'signIn')]}>
+                          {@render photo(
+                            cell.record?.signIn?.status === 'photo' && cell.record.signIn.file,
+                            240
+                          )}
+                        </span>
+                        <span class={['side', sideState(cell.record, 'signOut')]}>
+                          {@render photo(
+                            cell.record?.signOut?.status === 'photo' && cell.record.signOut.file,
+                            240
+                          )}
+                        </span>
                       </span>
                     {/if}
                     <span class="day-number">
@@ -668,8 +695,10 @@
                     onclick={() => toggleDate(day.date)}
                   >
                     <time datetime={day.date}>{dayInMonth(day.date)}</time>
-                    <span class="bar">
-                      <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
+                    <span class="strip" aria-hidden="true">
+                      {#each (day.files ?? []).slice(0, stripMost) as file (file)}
+                        {@render photo(file, 96)}
+                      {/each}
                     </span>
                     <span class="activity-span">{day.span}</span>
                     <strong>{day.photos}</strong>

@@ -2637,6 +2637,33 @@
         aria-labelledby="side-tab-monitor"
         hidden={sideTab !== 'monitor'}
       >
+        <!-- Its place is kept from the start, so nothing moves when it arrives. -->
+        {#if lastPhoto || (busy && !runCheck)}
+          <div class="last-photo">
+            <button
+              class="last-photo-thumb"
+              type="button"
+              disabled={!lastPhoto?.src}
+              onclick={() => viewSavedFile(lastPhoto.file, lastPhoto.src)}
+              title="Enlarge the last saved photo"
+            >
+              {#if lastPhoto?.src}
+                <img src={lastPhoto.src} alt="Last saved" />
+              {:else}
+                <span class="thumb-fallback">{lastPhoto ? 'Loading…' : 'Nothing saved yet'}</span>
+              {/if}
+            </button>
+            <div>
+              {#if lastPhoto}
+                <span class="path-text" title={lastPhoto.file}>{fileName(lastPhoto.file)}</span>
+                <span class="summary-label">{lastPhoto.time}</span>
+              {:else}
+                <span class="summary-label">The last photo saved shows here.</span>
+              {/if}
+            </div>
+          </div>
+        {/if}
+
         <div class="run-card">
           {#if busy}
             <div class="progress">
@@ -2762,28 +2789,6 @@
                 {issueCount === 1 ? 'issue' : 'issues'}
               </button>
             {/if}
-          </div>
-        {/if}
-
-        {#if lastPhoto}
-          <div class="last-photo">
-            <button
-              class="last-photo-thumb"
-              type="button"
-              disabled={!lastPhoto.src}
-              onclick={() => viewSavedFile(lastPhoto.file, lastPhoto.src)}
-              title="Enlarge the last saved photo"
-            >
-              {#if lastPhoto.src}
-                <img src={lastPhoto.src} alt="Last saved" />
-              {:else}
-                <span class="thumb-fallback">…</span>
-              {/if}
-            </button>
-            <div>
-              <span class="summary-label">Last saved at {lastPhoto.time}</span>
-              <span class="path-text" title={lastPhoto.file}>{fileName(lastPhoto.file)}</span>
-            </div>
           </div>
         {/if}
 
