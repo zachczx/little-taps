@@ -1291,7 +1291,7 @@ input.slider:disabled {
     grid-column: 1;
   }
   .blocker-shot {
-    grid-row: 2 / span 2;
+    grid-row: 2 / span 3;
     grid-column: 2;
     align-self: start;
     width: 72px;
