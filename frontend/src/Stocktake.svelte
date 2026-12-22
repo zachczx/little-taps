@@ -479,16 +479,15 @@
   {#if error}
     <p class="stock-empty">{error}</p>
   {:else if stock && mode === 'attendance'}
-    <div class="stock-summary">
-      <div><strong>{summary.dates}</strong><span>dates saved</span></div>
-      <div><strong>{summary.both}</strong><span>with both photos</span></div>
-    </div>
+    <p class="stock-summary">
+      {summary.dates} date{summary.dates === 1 ? '' : 's'} saved, {summary.both} with both photos
+    </p>
 
     {#if summary.dates}
       <div class={['gaps', { open: gapCount }]} role="group" aria-labelledby="gaps-heading">
         <div class="gaps-head">
           <h3 id="gaps-heading">
-            {gapCount ? 'Gaps' : 'No gaps'}
+            {gapCount ? `${gapCount} gap${gapCount === 1 ? '' : 's'}` : 'No gaps'}
             <span>{gapRange}</span>
           </h3>
           {#if fillTarget}
@@ -659,10 +658,12 @@
       </tbody>
     </table>
   {:else if stock && mode === 'activity'}
-    <div class="stock-summary">
-      <div><strong>{activityDays.length}</strong><span>dates saved</span></div>
-      <div><strong>{activityTotal}</strong><span>photos</span></div>
-    </div>
+    <p class="stock-summary">
+      {activityDays.length} date{activityDays.length === 1 ? '' : 's'} saved, {activityTotal} photo{activityTotal ===
+      1
+        ? ''
+        : 's'}
+    </p>
     {#if activityDays.length}
       <div class="activity-days" bind:this={activityListEl}>
         {#each activityMonths as group (group.key)}

@@ -943,11 +943,6 @@ input.slider:disabled {
   background: linear-gradient(to top, var(--color-rail), transparent);
   pointer-events: none;
 }
-.start-hint {
-  color: var(--color-alert);
-  font-size: var(--text-caption);
-  text-align: center;
-}
 /* Run Monitor */
 /* One card for the run: the filled part says what it is doing and how far it
    is, and the figures sit attached below. Between runs only the figures show. */
@@ -1111,41 +1106,11 @@ input.slider:disabled {
   overflow: hidden;
   cursor: zoom-in;
 }
-.last-photo-thumb img,
-.failure-shot img {
+.last-photo-thumb img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-.failure-shot {
-  flex: none;
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-5);
-}
-.failure-shot button {
-  flex: none;
-  width: 88px;
-  height: auto;
-  padding: 0;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-field);
-  background: var(--color-inset);
-  overflow: hidden;
-  cursor: zoom-in;
-}
-.failure-shot img {
-  object-fit: contain;
-}
-.failure-shot figcaption {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  color: var(--color-muted);
-  font-size: var(--text-caption);
 }
 .help.forecast {
   margin: calc(-1 * var(--space-2)) 0 var(--space-4);
@@ -1153,6 +1118,76 @@ input.slider:disabled {
 .help.forecast.problem {
   color: var(--color-alert);
   font-weight: 500;
+}
+/* What stops a run from starting or going on: a failed run, or no device. It
+   sits above the stocktake, as a question the run asks does. */
+.blocker {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--color-warn-surface);
+  color: var(--color-warn-ink);
+}
+.blocker.failed {
+  background: var(--color-error-surface);
+  color: var(--color-error-ink);
+}
+.blocker-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.blocker p {
+  margin: 0;
+}
+.blocker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-4);
+}
+.blocker .blocker-hint {
+  margin-top: var(--space-2);
+  font-size: var(--text-caption);
+}
+.blocker .link-button,
+.blocker .link-button:hover {
+  color: inherit;
+}
+.blocker-shot {
+  flex: none;
+  width: 88px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: var(--radius-field);
+  background: var(--color-inset);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.blocker-shot img {
+  display: block;
+  width: 100%;
+}
+/* Buttons on an amber or a red surface take that surface's own colours. */
+.button.attention {
+  background: var(--color-warn-ink);
+  color: var(--color-warn-surface);
+}
+.button.danger {
+  background: var(--color-error);
+  color: var(--color-on-error);
+}
+:is(.button.attention, .button.danger):hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+:is(.button.attention, .button.danger):disabled {
+  opacity: 0.55;
 }
 /* A question the run is waiting on owns the centre pane: amber on the heading
    only, then the screenshot beside the text and its three answers. */
@@ -1279,10 +1314,6 @@ input.slider:disabled {
   background: var(--color-success-surface);
   color: var(--color-success-ink);
 }
-.notice.error-message {
-  background: var(--color-error-surface);
-  color: var(--color-error-ink);
-}
 .event-heading {
   display: flex;
   align-items: center;
@@ -1352,8 +1383,8 @@ input.slider:disabled {
   gap: var(--space-3);
   padding: 6px 0;
 }
-/* The icon carries the kind of event, in the same colours as the rest of the
-   window. A hidden word says it to a screen reader. */
+/* The icon carries the kind of event. Only one that needs a look is filled; a
+   saved photo is a bare tick. A hidden word says it to a screen reader. */
 .event-icon {
   display: flex;
   align-items: center;
@@ -1363,12 +1394,6 @@ input.slider:disabled {
   height: 28px;
   border: 1px solid transparent;
   border-radius: 50%;
-  background: var(--color-success-surface);
-  color: var(--color-success-ink);
-}
-.event-progress .event-icon,
-.event-stopped .event-icon {
-  background: transparent;
   color: var(--color-muted);
 }
 .event-question .event-icon,
@@ -1459,21 +1484,7 @@ input.slider:disabled {
   font-size: var(--text-body);
 }
 .stock-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-8);
-}
-.stock-summary div {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-.stock-summary strong {
-  display: block;
-  font-size: var(--text-figure);
-  line-height: 1.1;
-}
-.stock-summary span {
+  margin: 0;
   color: var(--color-muted);
 }
 /* The month and year, then the buttons that move through the months, which wrap
@@ -1599,9 +1610,6 @@ input.slider:disabled {
 .side {
   background: var(--color-inset);
 }
-.side.photo {
-  background: var(--color-success-surface);
-}
 .side.missing,
 .sides.gap .side {
   background: var(--color-warn-surface);
@@ -1631,20 +1639,20 @@ input.slider:disabled {
   color: var(--color-ink);
   font-weight: 500;
 }
-.sides.saved ~ :is(.day-number, .day-mark) {
-  color: var(--color-success-ink);
+/* A saved day is the ordinary case, so its tick is quiet. */
+.day-mark.tick {
+  color: var(--color-muted);
 }
 .sides.gap ~ :is(.day-number, .day-mark) {
   color: var(--color-warn-ink);
 }
-/* Today is a filled pill around the number, which fits a cell of any width. */
+/* Today is an outlined pill around the number, which fits a cell of any width. */
 .calendar td.today .day-number {
   width: fit-content;
   margin-left: -5px;
   padding: 0 5px;
   border-radius: var(--radius-full);
-  background: var(--color-action);
-  color: var(--color-action-ink);
+  box-shadow: inset 0 0 0 1px var(--color-outline);
   font-weight: 500;
 }
 .holiday-name {
@@ -1704,7 +1712,8 @@ input.slider:disabled {
   align-items: baseline;
   gap: 0 var(--space-2);
   margin: 0;
-  font-size: var(--text-card);
+  font-size: var(--text-title);
+  line-height: 32px;
 }
 .gaps-head h3 span {
   color: var(--color-muted);
@@ -2225,9 +2234,7 @@ input.slider:disabled {
    that carry data, such as calendar bars and run state, visible. */
 @media (forced-colors: active) {
   .calendar td.today .day-number {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
+    outline: 1px solid CanvasText;
   }
   .setup,
   .stock-pane,

@@ -39,6 +39,8 @@
   let devices = $state([]);
   let deviceError = $state('');
   let refreshing = $state(false);
+  // Whether the first look for devices is over, so its answer can be shown.
+  let devicesChecked = $state(false);
   let activityOutput = $state('');
   let attendanceOutput = $state('');
   let output = $state('');
@@ -218,7 +220,6 @@
   let showDeviceInput = $derived(manualDevice || !devices.length || !selectedDevice);
   let deviceNote = $derived.by(() => {
     if (deviceError) return deviceError;
-    if (ready) return 'Device connected and ready';
     if (selectedDevice) return describeState(selectedDevice.state);
     if (devices.length) return 'This device is not connected. Pick a detected device or refresh.';
     return 'No connected device found. Start your emulator, then refresh.';
@@ -485,8 +486,16 @@
     logFilter = logFilter === kind ? 'all' : kind;
   }
 
-  // The readable log leaves out progress steps, and the error the banner
-  // above it already shows. Explicit telemetry filters search all events.
+  // What stops a run from starting or going on, shown at the top of the centre
+  // pane. A missing-photo question has a screen of its own there.
+  let blocker = $derived.by(() => {
+    if (busy) return '';
+    if (status === 'error') return 'failed';
+    return devicesChecked && !ready ? 'device' : '';
+  });
+
+  // The readable log leaves out progress steps, and the last message when it is
+  // already shown: an error in the centre pane, a result above the log. Explicit telemetry filters search all events.
   let shownEvents = $derived.by(() => {
     const source = frozenEvents ?? events;
     if (logFilter === 'saved') return source.filter((event) => event.kind === 'saved');
@@ -504,7 +513,7 @@
     return source.filter(
       (event) =>
         (event.kind !== 'progress' || readableProgress.test(event.message)) &&
-        !(event.kind === 'error' && status === 'error' && event.message === message)
+        !(event.kind === status && event.message === message)
     );
   });
 
@@ -854,6 +863,7 @@
       deviceError = String(error);
     } finally {
       refreshing = false;
+      devicesChecked = true;
     }
   }
 
@@ -1097,6 +1107,11 @@
 
   function fileName(path) {
     return path.split(/[\\/]/).pop();
+  }
+
+  function dismissFailure() {
+    status = 'idle';
+    message = '';
   }
 
   function dismissTip() {
@@ -1930,8 +1945,13 @@
                 </svg>
               </button>
             </div>
-            <div class={['device-note', { problem: !ready }]} role="status">
-              <span class="tiny-dot"></span>{deviceNote}
+            <div class={['device-note', { problem: devicesChecked && !ready }]} role="status">
+              <span class="tiny-dot"></span>
+              {ready
+                ? 'Device connected and ready'
+                : devicesChecked
+                  ? 'No device ready'
+                  : 'Looking for a device'}
             </div>
 
             {#if mode === 'activity'}
@@ -2272,7 +2292,7 @@
                 class="button primary primary-cta"
                 type="submit"
                 disabled={!ready}
-                aria-describedby={!ready ? 'start-hint' : undefined}
+                aria-describedby={blocker === 'device' ? 'blocker-text' : undefined}
               >
                 <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
                   <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
@@ -2286,9 +2306,6 @@
                   <kbd class="cta-kbd">Ctrl+Enter</kbd>
                 {/if}
               </button>
-              {#if !ready}
-                <span class="start-hint" id="start-hint">Connect a ready device to start.</span>
-              {/if}
             {/if}
           </div>
         </form>
@@ -2388,6 +2405,59 @@
           </div>
         </div>
       {:else}
+        {#if blocker === 'failed'}
+          <div class="blocker failed" role="alert">
+            <div class="blocker-text">
+              <h2>{runMode === 'activity' ? 'The activity run' : 'The attendance run'} failed</h2>
+              <p id="blocker-text">{humaniseDates(message)}</p>
+              <div class="blocker-actions">
+                {#if resume}
+                  <button class="button danger" type="button" disabled={!ready} onclick={resumeRun}>
+                    {resume.label}
+                  </button>
+                {/if}
+                {#if diagnosticsDir}
+                  <button
+                    class="link-button"
+                    type="button"
+                    onclick={() => openPath(diagnosticsDir)}
+                  >
+                    Open diagnostics
+                  </button>
+                {/if}
+                <button class="link-button" type="button" onclick={dismissFailure}>Dismiss</button>
+              </div>
+              {#if resume && !ready}<p class="blocker-hint">Connect a ready device first.</p>{/if}
+            </div>
+            {#if failureShot}
+              <button
+                class="blocker-shot"
+                type="button"
+                onclick={() => viewScreenshot(failureShot, 'Device screen when the run failed')}
+                title="Enlarge the device screen"
+              >
+                <img src={failureShot} alt="Device screen when the run failed" />
+              </button>
+            {/if}
+          </div>
+        {:else if blocker === 'device'}
+          <div class="blocker" role="status">
+            <div class="blocker-text">
+              <h2>No device ready</h2>
+              <p id="blocker-text">{deviceNote}</p>
+              <div class="blocker-actions">
+                <button
+                  class="button attention"
+                  type="button"
+                  disabled={refreshing}
+                  onclick={refreshDevices}
+                >
+                  {refreshing ? 'Looking…' : 'Refresh devices'}
+                </button>
+              </div>
+            </div>
+          </div>
+        {/if}
         <div class="pane-heading">
           <h2 id="stock-heading">Stocktake</h2>
         </div>
@@ -2676,17 +2746,8 @@
           </div>
         {/if}
 
-        {#if message}
-          <div
-            class={[
-              'notice',
-              {
-                'error-message': status === 'error',
-                'success-message': status === 'finished'
-              }
-            ]}
-            role={status === 'error' ? 'alert' : 'status'}
-          >
+        {#if message && status !== 'error'}
+          <div class={['notice', { 'success-message': status === 'finished' }]} role="status">
             <p>{humaniseDates(message)}</p>
             {#if resume}
               <button
@@ -2699,29 +2760,12 @@
               </button>
               {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
             {/if}
-            {#if status === 'error' && diagnosticsDir}
-              <button class="link-button" type="button" onclick={() => openPath(diagnosticsDir)}>
-                Open diagnostics
-              </button>
-            {:else if status === 'finished' && output.trim()}
+            {#if status === 'finished' && output.trim()}
               <button class="link-button" type="button" onclick={() => openPath(output)}>
                 Open folder
               </button>
             {/if}
           </div>
-        {/if}
-
-        {#if failureShot && status === 'error'}
-          <figure class="failure-shot">
-            <button
-              type="button"
-              onclick={() => viewScreenshot(failureShot, 'Device screen when the run failed')}
-              title="Enlarge the device screen"
-            >
-              <img src={failureShot} alt="Device screen when the run failed" />
-            </button>
-            <figcaption>The device screen when the run failed.</figcaption>
-          </figure>
         {/if}
 
         <div class="event-heading">
