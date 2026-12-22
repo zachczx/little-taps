@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -261,6 +263,43 @@ func TestOfferExifTool(t *testing.T) {
 			t.Fatalf("events=%v err=%v", events, err)
 		}
 	})
+}
+
+func TestReadCaptureTimeFromPNG(t *testing.T) {
+	stamp, err := ParseActivityStart("2025-12-19", "11:00:05")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tiff, err := setTIFFDates([]byte{'I', 'I', 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0}, stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := func(kind string, content []byte) []byte {
+		out := binary.BigEndian.AppendUint32(nil, uint32(len(content)))
+		out = append(append(out, kind...), content...)
+		return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(out[4:]))
+	}
+	header, exif, pixels := chunk("IHDR", make([]byte, 13)), chunk("eXIf", tiff), chunk("IDAT", []byte{1, 2, 3})
+	for name, test := range map[string]struct {
+		data []byte
+		ok   bool
+	}{
+		"dated":     {slices.Concat(pngHeader, header, exif, pixels), true},
+		"undated":   {slices.Concat(pngHeader, header, pixels), false},
+		"cut short": {slices.Concat(pngHeader, header, exif[:len(exif)-20]), false},
+		"huge size": {slices.Concat(pngHeader, []byte("\xff\xff\xff\xffeXIf")), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "photo.png")
+			if err := os.WriteFile(file, test.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, ok, err := ReadCaptureTime(file)
+			if err != nil || ok != test.ok || (ok && !got.Equal(stamp)) {
+				t.Fatalf("ReadCaptureTime = %v, %v, %v; want ok=%v", got, ok, err, test.ok)
+			}
+		})
+	}
 }
 
 func TestReadCaptureTimeRoundTrips(t *testing.T) {
