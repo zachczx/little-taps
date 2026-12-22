@@ -21,8 +21,8 @@ var activityCoordinates = struct {
 }{
 	download:  coordinate{1263, 2810},
 	close:     coordinate{112, 253},
-	swipeFrom: coordinate{1000, 1600},
-	swipeTo:   coordinate{300, 1600},
+	swipeFrom: coordinate{1200, 1600},
+	swipeTo:   coordinate{100, 1600},
 }
 
 // activityPhoto is the last saved photo, kept in memory so each new download is
@@ -224,9 +224,12 @@ func collectActivitySequence(output, date string, start time.Time, files map[int
 }
 
 // activitySwipe is how long the swipe to the next photo takes. The viewer
-// turns the page on a quick flick: on the emulator a 150 ms swipe moved it 20
-// times out of 20, a 400 ms one missed 3 of 20, and a 1 s one never moved it.
-const activitySwipe = 150 * time.Millisecond
+// turns the page on a fast flick, or on a drag past 60% of the screen width at
+// any speed. A busy emulator can make a flick look slow, so the swipe goes far
+// enough not to need the speed: on the emulator a drag over 82% of the width
+// turned the page every time at 300 ms and at 1 s, while one over 52% never did
+// at 1 s.
+const activitySwipe = 300 * time.Millisecond
 
 func swipeActivity(ctx context.Context, adb *adbClient) error {
 	if err := adb.swipe(ctx, activityCoordinates.swipeFrom, activityCoordinates.swipeTo, activitySwipe); err != nil {

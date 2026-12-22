@@ -689,3 +689,13 @@ func TestSavedFeedPhotosAreInOrder(t *testing.T) {
 		}
 	}
 }
+
+// The photo viewer turns the page at any swipe speed only when the drag passes
+// 60% of the screen width; a shorter one snaps back when the emulator is slow.
+func TestViewerSwipeTurnsThePageAtAnySpeed(t *testing.T) {
+	t.Parallel()
+	drag := activityCoordinates.swipeFrom.x - activityCoordinates.swipeTo.x
+	if least := activityScreenSize.width * 70 / 100; drag < least {
+		t.Fatalf("the viewer swipe drags %d px, want at least %d", drag, least)
+	}
+}
