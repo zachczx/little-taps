@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
-  import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
+  import { callGo, onFolderDrop, onScrapeEvent, openWebPage } from './bridge.js';
   import { opensPicker } from './dateField.js';
   import {
     dayMonth,
@@ -19,6 +19,8 @@
   import PhotoViewer from './PhotoViewer.svelte';
   import { provideContextMenu } from './menu.js';
   import { applyTheme, storedTheme } from './theme.js';
+
+  const SETUP_GUIDE = 'https://github.com/zachczx/little-taps/blob/main/docs/emulator-setup.md';
 
   function todayLocalISO() {
     const now = new Date();
@@ -2419,6 +2421,15 @@
                 >
                   {refreshing ? 'Looking…' : 'Refresh devices'}
                 </button>
+                {#if !devices.length}
+                  <button
+                    class="link-button"
+                    type="button"
+                    onclick={() => openWebPage(SETUP_GUIDE)}
+                  >
+                    How to set up an emulator
+                  </button>
+                {/if}
               </div>
             </div>
           </div>

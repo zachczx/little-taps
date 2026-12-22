@@ -6,6 +6,11 @@ export function callGo(method, ...args) {
   return fn(...args);
 }
 
+// Opens a web page in the user's own browser.
+export function openWebPage(url) {
+  window.runtime?.BrowserOpenURL?.(url);
+}
+
 export function onScrapeEvent(callback) {
   const runtime = window.runtime;
   if (!runtime?.EventsOnMultiple) return () => {};
