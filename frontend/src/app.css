@@ -2625,6 +2625,9 @@ input.slider:disabled {
   .topbar:has(.topbar-plan) {
     flex-wrap: wrap;
   }
+  .topbar:has(.topbar-plan) .topbar-actions {
+    margin-left: auto;
+  }
   .topbar-center:has(.topbar-plan) {
     order: 3;
     flex-basis: 100%;

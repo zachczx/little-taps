@@ -489,6 +489,11 @@
     document.getElementById(`side-tab-${sideTab}`)?.focus();
   }
 
+  // A run folds Run options away. After it, it comes back if the owner had it open.
+  function unfoldSetup() {
+    if (setupOpen || (optionsNeed && optionsNeed !== needDismissed)) setupCollapsed = false;
+  }
+
   function toggleSetup() {
     const inside = document.getElementById('setup-pane')?.contains(document.activeElement);
     setupCollapsed = !setupCollapsed;
@@ -639,7 +644,9 @@
   // What Start would do, said in the command bar while Run options is closed.
   let startPlan = $derived.by(() => {
     if (lead !== 'start') return '';
-    if (mode === 'activity') return feed ? feedMonths : date ? `Photos of ${shortDate(date)}` : '';
+    if (mode === 'activity' && feed)
+      return feedFrom ? `${feedMonths}, from ${shortDate(feedFrom)}` : feedMonths;
+    if (mode === 'activity') return date ? `Photos of ${shortDate(date)}` : '';
     const back = until ? `back to ${shortDate(until)}` : '';
     if (continueRun) return `From the oldest saved day${back && `, ${back}`}`;
     return back && back[0].toUpperCase() + back.slice(1);
@@ -1197,8 +1204,7 @@
     if (['finished', 'stopped', 'error'].includes(event.kind)) {
       closeQuestion();
       if (viewer?.sources) viewer = null;
-      // The run folded Run options away. It comes back if the owner had it open.
-      if (setupOpen || (optionsNeed && optionsNeed !== needDismissed)) setupCollapsed = false;
+      unfoldSetup();
       if (event.kind === 'error' && event.preflight) {
         setupCollapsed = false;
         queueMicrotask(runDoctor);
@@ -1404,6 +1410,7 @@
       await callGo('Start', request);
       if (status === 'starting') status = 'running';
     } catch (error) {
+      unfoldSetup();
       status = 'error';
       message = String(error);
     }

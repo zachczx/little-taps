@@ -239,7 +239,10 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 
 	report := func(event Event) {
 		recorder.Record(event)
-		notify.SetPhoto(plan.options.toastPhoto(event))
+		// The notifier reports its own alerts through here while it is locked.
+		if photo := plan.options.toastPhoto(event); photo != "" {
+			notify.SetPhoto(photo)
+		}
 		if interaction.Report != nil {
 			interaction.Report(event)
 		}

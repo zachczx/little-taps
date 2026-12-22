@@ -128,7 +128,8 @@ func TestExecuteScrapeWithFakeADB(t *testing.T) {
 			options := DefaultOptions(mode)
 			options.Serial, options.ADBPath, options.Output = "test-device", executable, output
 			options.Date, options.Until, options.MaxItems = "2025-12-19", "2025-12-19", 1
-			options.StallAfter, options.Alert = 0, "off"
+			// With alerts on, since each is also reported as an event of the run.
+			options.StallAfter, options.Alert, options.AlertPhoto = 0, "terminal", true
 			if mode == ActivityMode {
 				if err := os.WriteFile(filepath.Join(output, "2025-12-19_110000_000.png"), nil, 0o600); err != nil {
 					t.Fatal(err)
