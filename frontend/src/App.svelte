@@ -1877,6 +1877,18 @@
                   onclick={() => chooseMode('activity')}
                   title="Activity photos (Ctrl+1)"
                 >
+                  {#if mode === 'activity'}
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                      <path
+                        d={tickIcon}
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  {/if}
                   Activity photos
                 </button>
                 <button
@@ -1886,6 +1898,18 @@
                   onclick={() => chooseMode('attendance')}
                   title="Attendance (Ctrl+2)"
                 >
+                  {#if mode === 'attendance'}
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                      <path
+                        d={tickIcon}
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  {/if}
                   Attendance
                 </button>
               </div>
