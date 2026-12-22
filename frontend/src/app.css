@@ -204,7 +204,7 @@ kbd {
 .run-state.active,
 .run-state.success {
   background: var(--color-success);
-  color: var(--color-success-ink);
+  color: var(--color-on-success);
 }
 .run-state.waiting {
   background: var(--color-alert-fill);
@@ -212,7 +212,7 @@ kbd {
 }
 .run-state.error {
   background: var(--color-error);
-  color: var(--color-error-ink);
+  color: var(--color-on-error);
 }
 .state-dot,
 .tiny-dot,
@@ -707,7 +707,7 @@ input.slider:disabled {
 }
 .button.stop {
   background: var(--color-error);
-  color: var(--color-error-ink);
+  color: var(--color-on-error);
 }
 .button.stop:hover:not(:disabled) {
   background: color-mix(in srgb, var(--color-error), var(--color-ink) 15%);
@@ -1360,7 +1360,7 @@ input.slider:disabled {
 .event-list li.event-saved .event-kind,
 .event-list li.event-finished .event-kind {
   background: var(--color-success);
-  color: var(--color-success-ink);
+  color: var(--color-on-success);
 }
 .event-list li.event-progress .event-kind,
 .event-list li.event-stopped .event-kind {
@@ -1375,7 +1375,7 @@ input.slider:disabled {
 }
 .event-list li.event-error .event-kind {
   background: var(--color-error);
-  color: var(--color-error-ink);
+  color: var(--color-on-error);
 }
 .event-list p {
   margin: var(--space-1) 0 0;
