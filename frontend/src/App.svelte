@@ -49,6 +49,10 @@
   let feedMonth = $state(todayLocalISO().slice(0, 7));
   // The day of feedMonth a feed run resumes at, or empty for the whole month.
   let feedFrom = $state('');
+  // Makes a feed run compare photo counts with the save folder and save
+  // nothing. It is not kept between sessions, so a run saves by default.
+  let feedCheck = $state(false);
+  let checking = $derived(mode === 'activity' && feed && feedCheck);
   let until = $state('');
   let profile = $state('emulator');
   let activityMax = $state(500);
@@ -156,6 +160,8 @@
   let runMode = $state('');
   // The month of the last run when it walked the feed, or empty.
   let runFeedMonth = $state('');
+  // Whether the last run only checked the saved photos.
+  let runCheck = $state(false);
   // The date inspected in the side pane, and the latest stocktake of the folder.
   let selectedDate = $state('');
   let stock = $state(null);
@@ -256,6 +262,7 @@
         ? 'Measuring once the first date is read'
         : 'No stop date set, so the end is not known';
     }
+    if (runCheck) return 'Counting the photos of each post; nothing is saved';
     return 'The number of photos in the app is not known in advance';
   });
 
@@ -366,7 +373,9 @@
     if (mode === 'activity' && feed) {
       // The run goes from new to old, so days newer than the one it stopped
       // on are done. It can stop while still passing days newer than feedFrom.
-      const reached = runFeedMonth === feedMonth && current.startsWith(feedMonth) ? current : '';
+      // A check and a run that saves do not carry on from each other.
+      const sameRun = runFeedMonth === feedMonth && runCheck === feedCheck;
+      const reached = sameRun && current.startsWith(feedMonth) ? current : '';
       const from = reached && (!feedFrom || reached < feedFrom) ? reached : feedFrom;
       return {
         label: `Resume ${from ? `from ${shortDate(from)}` : monthName(feedMonth)}`,
@@ -384,13 +393,12 @@
 
   let runSummary = $derived.by(() => {
     const parts = [serial.trim()];
-    if (mode === 'activity' && feed)
-      parts.push(
-        feedFrom
-          ? `${monthName(feedMonth)} back from ${shortDate(feedFrom)} (beta)`
-          : `every post of ${monthName(feedMonth)} (beta)`
-      );
-    else if (mode === 'activity') parts.push(`${shortDate(date)} from ${startTime}`);
+    if (mode === 'activity' && feed) {
+      const range = feedFrom
+        ? `${monthName(feedMonth)} back from ${shortDate(feedFrom)} (beta)`
+        : `every post of ${monthName(feedMonth)} (beta)`;
+      parts.push(checking ? `check ${range}` : range);
+    } else if (mode === 'activity') parts.push(`${shortDate(date)} from ${startTime}`);
     else {
       parts.push(continueRun ? 'from the earliest saved date' : "from the app's date");
       parts.push(until ? `back to ${shortDate(until)}` : 'no stop date');
@@ -424,7 +432,7 @@
     stopped: 'M5 5h6v6H5Z'
   };
   // Progress lines worth keeping in the readable log.
-  const readableProgress = /^(Skipped|Already|Reached|Stopped|Starting)/;
+  const readableProgress = /^(Skipped|Already|Reached|Stopped|Starting|Checked)/;
 
   function isSkippedProgress(event) {
     return (
@@ -1117,6 +1125,7 @@
     daysTotal = 0;
     runMode = mode;
     runFeedMonth = mode === 'activity' && feed ? feedMonth : '';
+    runCheck = checking;
     if (lastPhotoTimer) {
       clearTimeout(lastPhotoTimer);
       lastPhotoTimer = null;
@@ -1171,7 +1180,8 @@
       monthFolders,
       feed: mode === 'activity' && feed,
       month: feedMonth,
-      feedFrom
+      feedFrom,
+      feedCheck: checking
     };
   }
 
@@ -1357,7 +1367,7 @@
         : {
             id: 'start',
             group: 'Run',
-            label: `Start ${mode} run`,
+            label: checking ? 'Check saved photos' : `Start ${mode} run`,
             keys: 'Ctrl+Enter',
             disabled: !ready,
             detail: ready ? '' : 'Connect a ready device first',
@@ -1745,7 +1755,7 @@
           <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
             <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
           </svg>
-          <span>Start run</span>
+          <span>{checking ? 'Check photos' : 'Start run'}</span>
         </button>
       {/if}
       <button
@@ -1918,13 +1928,27 @@
                   <span class="field-label">Walk the feed <span class="optional">beta</span></span>
                 </label>
                 <p class="help">
-                  {feed
-                    ? 'Opens each post of the month in the Activities feed and saves all its photos, named by the post date and time.'
-                    : 'Saves from the photo open in the app, swiping until the photos repeat.'}
+                  {checking
+                    ? 'Goes through the posts of the month in the Activities feed without opening them.'
+                    : feed
+                      ? 'Opens each post of the month in the Activities feed and saves all its photos, named by the post date and time.'
+                      : 'Saves from the photo open in the app, swiping until the photos repeat.'}
                 </p>
               </div>
             {/if}
             {#if mode === 'activity' && feed}
+              <div class="field-group">
+                <label class="switch" for="feed-check">
+                  <input id="feed-check" type="checkbox" role="switch" bind:checked={feedCheck} />
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="field-label">Only check saved photos</span>
+                </label>
+                <p class="help">
+                  {feedCheck
+                    ? 'Compares how many photos each day has in the app with the save folder. Saves nothing.'
+                    : 'Turn on to find days with missing photos, without saving any.'}
+                </p>
+              </div>
               <label class="field-group" for="feed-month">
                 <span class="field-label">Month</span>
                 <input
@@ -1955,7 +1979,7 @@
                 />
                 <p class="help">
                   {feedFrom
-                    ? 'Saves this day and older days of the month. Scroll the feed to this day first to save time.'
+                    ? `${feedCheck ? 'Checks' : 'Saves'} this day and older days of the month. Scroll the feed to this day first to save time.`
                     : 'Reads the whole month from its newest post.'}
                 </p>
               </div>
@@ -2206,7 +2230,9 @@
                   <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
                 </svg>
                 <span>
-                  Start {mode === 'activity' ? 'activity' : 'attendance'} run
+                  {checking
+                    ? 'Check saved photos'
+                    : `Start ${mode === 'activity' ? 'activity' : 'attendance'} run`}
                 </span>
                 {#if ready}
                   <kbd class="cta-kbd">Ctrl+Enter</kbd>

@@ -79,6 +79,9 @@ type Options struct {
 	// saves it and older days of the month, and does not read newer ones.
 	// Empty means the whole month.
 	FeedFrom string
+	// FeedCheck makes a feed run save nothing: it reads how many photos the
+	// month's posts have and compares each day with the photos in Output.
+	FeedCheck bool
 }
 
 // Plan is a validated run returned by Prepare.
@@ -160,6 +163,9 @@ func Prepare(options Options) (Plan, error) {
 	}
 	switch options.Mode {
 	case ActivityMode:
+		if options.FeedCheck && !options.Feed {
+			return Plan{}, errors.New("checking saved photos needs a feed run")
+		}
 		if options.Feed {
 			first, _, err := feedRange(options.Month, options.FeedFrom)
 			if err != nil {
@@ -243,6 +249,11 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	notify.SetReport(func(message string) {
 		report(Event{Kind: "alert", Message: message})
 	})
+	if plan.options.Feed && plan.options.FeedCheck {
+		if err := checkFolder(plan.options.Output); err != nil {
+			return err
+		}
+	}
 	release, err := acquireRunLocks(plan.options.Output, plan.options.Serial)
 	if err != nil {
 		return err
@@ -272,7 +283,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	switch plan.options.Mode {
 	case ActivityMode:
 		if plan.options.Feed {
-			return runActivityFeed(ctx, adb, undated, plan.layout(), plan.options.Month, plan.options.FeedFrom, plan.options.MaxItems,
+			return runActivityFeed(ctx, adb, undated, plan.layout(), plan.options.Month, plan.options.FeedFrom, plan.options.FeedCheck, plan.options.MaxItems,
 				plan.options.DownloadAttempts, notify, plan.options.StallAfter)
 		}
 		return runActivity(ctx, adb, undated, plan.layout(), plan.start, plan.options.MaxItems,

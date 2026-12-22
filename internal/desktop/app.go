@@ -50,6 +50,8 @@ type scrapeRequest struct {
 	Month string `json:"month"`
 	// FeedFrom is the day of Month a feed run resumes at, or empty for all of it.
 	FeedFrom string `json:"feedFrom"`
+	// FeedCheck makes a feed run compare photo counts instead of saving.
+	FeedCheck bool `json:"feedCheck"`
 }
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
@@ -88,6 +90,7 @@ func (r scrapeRequest) options() (scraper.Options, error) {
 		Feed:         scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed,
 		Month:        r.Month,
 		FeedFrom:     r.FeedFrom,
+		FeedCheck:    scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed && r.FeedCheck,
 	}, nil
 }
 

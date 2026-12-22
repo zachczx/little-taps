@@ -404,7 +404,7 @@ func runFakeFeedFrom(t *testing.T, feed *fakeFeed, output, month, from string, m
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(*testing.T) {
-		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, from, maxPhotos, 1, notify, 0)
+		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, from, false, maxPhotos, 1, notify, 0)
 	})
 	return events, err
 }

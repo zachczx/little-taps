@@ -19,6 +19,8 @@ import (
 // A feed run (beta) walks the Activities feed instead of starting from an
 // open photo. For each post dated in the chosen month it opens the post's
 // first photo, saves as many photos as the post has, and closes the viewer.
+// A check walks the same posts but opens none: it compares how many photos
+// they have with the save folder.
 //
 // The feed lists posts newest first. Above the first post of each day the app
 // draws the date onto the screen, so the UI dump shows that band only as a
@@ -333,6 +335,8 @@ type feedRun struct {
 	// which ordinal each post got.
 	minuteUse map[string]int
 	ordinals  map[string]int
+	// check is set for a run that counts photos instead of saving them.
+	check *feedCheck
 }
 
 // feedAnchor is the post the run follows across scrolls: the last post it
@@ -343,7 +347,7 @@ type feedAnchor struct {
 	handled bool
 }
 
-func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month, from string, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
+func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month, from string, check bool, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
 	first, last, err := feedRange(month, from)
 	if err != nil {
 		return err
@@ -355,6 +359,11 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 		adb: adb, undated: undated, layout: layout, first: first, last: last,
 		maxPhotos: maxPhotos, attempts: attempts,
 		minuteUse: map[string]int{}, ordinals: map[string]int{},
+	}
+	if check {
+		if run.check, err = newFeedCheck(layout.root, first, last, adb.emit); err != nil {
+			return err
+		}
 	}
 	run.monitor = newProgressMonitor(ctx, stallAfter, notify.Alert)
 	defer run.monitor.Close()
@@ -378,6 +387,12 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	message, err := run.walk(ctx, anchor)
 	if err != nil {
 		return err
+	}
+	if run.check != nil {
+		message = run.check.summary()
+		adb.emit(Event{Kind: "progress", Message: message})
+		run.monitor.StopAlert(message)
+		return nil
 	}
 	adb.emit(Event{Kind: "progress", Message: message, Saved: run.saved})
 	run.monitor.StopAlert(fmt.Sprintf("Activity feed finished %s: %d photos saved. %s", first.Format("January 2006"), run.saved, message))
@@ -522,7 +537,7 @@ func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
 // errFeedLimit stops a feed run at its photo limit.
 var errFeedLimit = errors.New("photo limit reached")
 
-// walk goes down the feed from anchor, saving each post of the month, and
+// walk goes down the feed from anchor, saving or checking each post of the month, and
 // returns why it stopped.
 func (r *feedRun) walk(ctx context.Context, anchor feedAnchor) (string, error) {
 	// lost counts the times the run lost the anchor; reach shortens scrolls
@@ -540,6 +555,17 @@ walking:
 			return "", err
 		}
 		if previous != "" && screen.signature() == previous {
+			if !anchor.handled {
+				r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("The feed ended before the last post on %s was all on screen, so its photos were not read", anchor.date.Format("2006-01-02"))})
+			}
+			if r.check != nil {
+				// The last day read is complete unless a post of it was not.
+				oldest := anchor.date
+				if anchor.handled {
+					oldest = oldest.AddDate(0, 0, -1)
+				}
+				r.check.reportAfter(oldest)
+			}
 			return "Reached the end of the feed", nil
 		}
 		previous = ""
@@ -589,10 +615,19 @@ walking:
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
 				continue
 			case date.Before(r.first):
+				if r.check != nil {
+					r.check.reportAfter(date)
+				}
 				return fmt.Sprintf("Reached posts from %s, before %s; saved %d photos from %d posts", date.Format("2006-01-02"), r.first.Format("January 2006"), r.saved, r.posts), nil
 			case !post.complete || (post.photos > 0 && !post.hasFirst):
 				// Bring the post up the screen to see all of it.
 				anchor = feedAnchor{key: post.key(), date: date}
+			case r.check != nil:
+				r.check.add(date, post.photos)
+				r.posts++
+				r.monitor.Progress()
+				anchor = feedAnchor{key: post.key(), date: date, handled: true}
+				continue
 			default:
 				if err := r.savePost(ctx, post, date); errors.Is(err, errFeedLimit) {
 					return fmt.Sprintf("Stopped at the %d-photo limit", r.maxPhotos), nil
