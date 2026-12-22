@@ -15,13 +15,14 @@
   const most = 40;
   let shown = $derived(there.slice(0, most));
 
-  // "Tue 22 Dec sign-in", or "Tue 22 Dec, photo 3" for an activity, from its name.
-  function named(path) {
+  // "Tue 22 Dec sign-in", or "Tue 22 Dec, photo 3 of 30" for an activity, whose own
+  // numbers start again for each post.
+  function named(path, index) {
     const file = path.split('/').pop();
     const [, date, side] = /^(\d{4}-\d{2}-\d{2})_\d+_(sign-in|sign-out|\d+)\./.exec(file) ?? [];
     if (!date) return file;
     return /^\d+$/.test(side)
-      ? `${shortDate(date)}, photo ${Number(side)}`
+      ? `${shortDate(date)}, photo ${index + 1} of ${there.length}`
       : `${shortDate(date)} ${side}`;
   }
 </script>
@@ -44,10 +45,10 @@
     </div>
     <div class="new-photos-strip">
       {#each shown as path, index (path)}
-        <button type="button" onclick={() => onView(there, index)} title={named(path)}>
+        <button type="button" onclick={() => onView(there, index)} title={named(path, index)}>
           <img
             src={photoURL('thumb', folder, path, 160)}
-            alt={named(path)}
+            alt={named(path, index)}
             loading="lazy"
             decoding="async"
             draggable="false"

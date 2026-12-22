@@ -221,17 +221,8 @@
   let runPhotos = $state([]);
   let runFolder = $state('');
   let photosDismissed = $state(false);
-  // Where they are now: moving a folder's photos into month folders keeps their names.
-  let newPhotos = $derived.by(() => {
-    const base = (path) => path.split('/').pop();
-    const files = (shownStock?.attendance ?? []).flatMap(({ signIn, signOut }) => [
-      signIn?.file,
-      signOut?.file
-    ]);
-    files.push(...(shownStock?.activity ?? []).flatMap((day) => day.files ?? []));
-    const now = new Map(files.filter(Boolean).map((path) => [base(path), path]));
-    return runPhotos.map((path) => now.get(base(path)) ?? path);
-  });
+  // Their filenames that a stocktake has held. One it no longer holds was deleted.
+  let placedPhotos = new Set();
 
   // Newest first, capped so very long runs stay responsive; the log file keeps every event.
   const maxShownEvents = 5000;
@@ -983,6 +974,8 @@
     today = todayISO();
     callGo('ClearTaskbarAlert').catch(() => {});
     if (settingsLoaded && !busy && !refreshing) refreshDevices();
+    // The new photos may have been moved or deleted in Explorer.
+    if (!busy && runPhotos.length) stockRefresh += 1;
   }
 
   async function refreshDevices() {
@@ -1071,6 +1064,21 @@
     await tick();
     if (overlayOpen || menu || isEditableTarget(document.activeElement)) return;
     document.getElementById('question-title')?.focus({ preventScroll: true });
+  }
+
+  // Follows the run's photos to where a stocktake finds them, since moving them into
+  // month folders keeps their names, and drops those deleted since the last one.
+  function placeRunPhotos(taken) {
+    if (!taken || taken.folder !== runFolder || taken.mode !== runMode) return;
+    const base = (path) => path.split('/').pop();
+    const files = [
+      ...(taken.attendance ?? []).flatMap((day) => [day.signIn?.file, day.signOut?.file]),
+      ...(taken.activity ?? []).flatMap((day) => day.files ?? [])
+    ];
+    const now = new Map(files.filter(Boolean).map((path) => [base(path), path]));
+    const kept = runPhotos.filter((path) => now.has(base(path)) || !placedPhotos.has(base(path)));
+    runPhotos = kept.map((path) => now.get(base(path)) ?? path);
+    for (const path of runPhotos) if (now.has(base(path))) placedPhotos.add(base(path));
   }
 
   function closeQuestion() {
@@ -1334,6 +1342,7 @@
     lastPageAt = 0;
     pagesRead = 0;
     runPhotos = [];
+    placedPhotos = new Set();
     runFolder = request.output.trim();
     photosDismissed = false;
     sinceProgressSeconds = 0;
@@ -2684,7 +2693,7 @@
         {#if !busy && runPhotos.length && !photosDismissed && runFolder === output.trim() && runMode === mode}
           <NewPhotos
             folder={runFolder}
-            photos={newPhotos}
+            photos={runPhotos}
             onView={(photos, index) => (viewer = { photos, index })}
             onOpenFolder={() => openPath(runFolder)}
             onClose={() => (photosDismissed = true)}
@@ -2710,6 +2719,7 @@
           {readingSides}
           onLoaded={(next) => {
             stock = next;
+            placeRunPhotos(next);
             stockRead = `${mode}|${output.trim()}`;
           }}
           onUseDate={pickDateFromStocktake}

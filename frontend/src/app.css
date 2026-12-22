@@ -1446,6 +1446,15 @@ input.slider:disabled {
   font-size: var(--text-card);
   line-height: 24px;
 }
+/* Too narrow for one row: the links go under the heading. */
+@container stock (max-width: 360px) {
+  .new-photos-head h3 {
+    flex-basis: calc(100% - var(--control) - var(--space-3));
+  }
+  .new-photos-head .link-button {
+    order: 1;
+  }
+}
 .new-photos-strip {
   display: flex;
   gap: var(--space-2);
