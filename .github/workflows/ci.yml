@@ -50,11 +50,22 @@ jobs:
           node-version: lts/*
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - name: Install Wails CLI (version from go.mod)
+      - name: Read the Wails version from go.mod
+        id: wails
         shell: pwsh
         run: |
           $version = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2
-          go install "github.com/wailsapp/wails/v2/cmd/wails@$version"
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Cache the Wails CLI
+        id: wails-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin/wails.exe
+          key: wails-${{ runner.os }}-${{ runner.arch }}-${{ steps.wails.outputs.version }}
+      - name: Install the Wails CLI
+        if: steps.wails-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: go install "github.com/wailsapp/wails/v2/cmd/wails@${{ steps.wails.outputs.version }}"
       # The cli job runs the scraper and CLI tests.
       - name: Build and check desktop app
         shell: pwsh
