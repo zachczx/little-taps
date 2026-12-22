@@ -173,6 +173,10 @@ func checkPreflight(ctx context.Context, adb *adbClient, mode Mode, profile atte
 	return nil
 }
 
+// WrongAppPrefix starts every message saying another app is on screen, which
+// opening Small Wonder fixes, so an interface can offer to do it.
+const WrongAppPrefix = "Small Wonder isn't open on the device"
+
 // wrongAppError explains, in words a parent can act on, that Small Wonder is
 // not the app on screen.
 func wrongAppError(pkg string, mode Mode) error {
@@ -180,7 +184,7 @@ func wrongAppError(pkg string, mode Mode) error {
 	if mode == AttendanceMode {
 		screen = "the attendance page"
 	}
-	return fmt.Errorf("Small Wonder isn't open on the device; it is showing %s. Open Small Wonder at %s, then start again", describeForegroundApp(pkg), screen)
+	return fmt.Errorf("%s; it is showing %s. Open Small Wonder at %s, then start again", WrongAppPrefix, describeForegroundApp(pkg), screen)
 }
 
 // describeForegroundApp names the app on screen without Android package jargon

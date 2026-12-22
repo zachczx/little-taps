@@ -148,42 +148,52 @@ kbd {
   border-color: var(--color-rule);
   color: var(--color-ink);
 }
+.palette-trigger,
 .settings-trigger {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   height: 32px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--color-rule);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--color-sheet);
-  color: var(--color-ink);
+  color: var(--color-muted);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   transition:
     background-color 140ms ease,
-    border-color 140ms ease,
     color 140ms ease;
 }
-.settings-trigger:hover:not(:disabled) {
-  border-color: var(--color-muted);
-  background: var(--color-paper);
+/* Looks like a search field, so it reads as a place to type and not as
+   another action beside Start and Stop. */
+.palette-trigger {
+  min-width: 190px;
+  padding: 0 6px 0 var(--space-3);
+  background: var(--color-inset);
 }
-.settings-trigger:disabled {
-  color: var(--color-muted);
-  opacity: 0.7;
+.palette-trigger .trigger-kbd {
+  margin-left: auto;
 }
-.settings-trigger.copied {
-  border-color: var(--color-success-border);
-  background: var(--color-success-surface);
-  color: var(--color-success-ink);
+.settings-trigger {
+  position: relative;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+  background: transparent;
+}
+.palette-trigger:hover,
+.settings-trigger:hover {
+  background: var(--color-inset-hover);
+  color: var(--color-ink);
 }
 .settings-dot {
-  width: 6px;
-  height: 6px;
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--color-action);
+  box-shadow: 0 0 0 2px var(--color-rail);
 }
 .run-state {
   display: flex;
@@ -918,6 +928,13 @@ input.slider:disabled {
   border-radius: 999px;
   background: var(--color-inset);
   overflow: hidden;
+}
+.progress-step {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .progress-text {
   display: flex;
@@ -2289,6 +2306,7 @@ input.slider:disabled {
   .mode-switch button,
   .rail-toggle,
   .side-tab,
+  .palette-trigger,
   .settings-trigger,
   .telemetry-chip,
   .month-step,
@@ -2547,6 +2565,142 @@ input.slider:disabled {
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
+}
+
+.doctor-action {
+  display: block;
+  margin-top: var(--space-2);
+}
+/* A past run's log, opened from the History view */
+.history-log {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+}
+.history-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.history-log pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--color-inset);
+  font-family: var(--font-data);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  scrollbar-color: var(--color-rule) transparent;
+}
+/* Dropdowns drawn by the page, not by Windows. A WebView2 without
+   base-select keeps the native list. */
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  select::picker-icon {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: -4px 3px 0 0;
+    border: solid var(--color-muted);
+    border-width: 0 1.6px 1.6px 0;
+    transform: rotate(45deg);
+  }
+  ::picker(select) {
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-control);
+    background: var(--color-sheet);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-float);
+    scrollbar-color: var(--color-rule) transparent;
+  }
+  option {
+    gap: var(--space-2);
+    min-height: 30px;
+    padding: 0 var(--space-3) 0 var(--space-2);
+    border-radius: 5px;
+    font-weight: 400;
+  }
+  option:hover,
+  option:focus-visible {
+    outline: none;
+    background: var(--color-inset);
+  }
+  option:checked {
+    font-weight: 600;
+  }
+  option::checkmark {
+    color: var(--color-action);
+  }
+}
+/* Panes and overlays move a short way into place, so it is clear where each
+   came from. translate leaves the toast's own transform alone. */
+@keyframes enter-left {
+  from {
+    opacity: 0;
+    translate: -14px 0;
+  }
+}
+@keyframes enter-down {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+@keyframes enter-up {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes enter-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .setup > * {
+    animation: enter-left 150ms cubic-bezier(0, 0, 0, 1);
+  }
+  .palette-dialog,
+  .context-menu {
+    animation: enter-down 130ms cubic-bezier(0, 0, 0, 1);
+  }
+  select::picker(select) {
+    animation: enter-down 130ms cubic-bezier(0, 0, 0, 1);
+  }
+  .modal-dialog,
+  .status-toast {
+    animation: enter-up 150ms cubic-bezier(0, 0, 0, 1);
+  }
+  .palette-dialog::backdrop,
+  .modal-dialog::backdrop,
+  .viewer,
+  .side-body {
+    animation: enter-fade 130ms ease-out;
+  }
 }
 
 /* Command palette (Ctrl+K) */

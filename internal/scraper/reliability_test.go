@@ -788,3 +788,26 @@ func TestRunPreflightFailuresMatchErrPreflight(t *testing.T) {
 		t.Fatalf("a cancelled run is not a preflight failure, got %v", err)
 	}
 }
+
+func TestLaunchAppOpensTheLauncherActivity(t *testing.T) {
+	var command string
+	var failure error
+	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+		command = strings.Join(args, " ")
+		return nil, failure
+	}}
+	if err := adb.launchApp(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if want := "shell monkey -p " + appPackageName + " -c android.intent.category.LAUNCHER 1"; command != want {
+		t.Fatalf("command = %q, want %q", command, want)
+	}
+	failure = errors.New("exit status 252: ** No activities found to run, monkey aborted.")
+	if err := adb.launchApp(context.Background()); err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("missing app: %v", err)
+	}
+	failure = errors.New("device offline")
+	if err := adb.launchApp(context.Background()); !errors.Is(err, failure) {
+		t.Fatalf("other failures should keep their cause: %v", err)
+	}
+}

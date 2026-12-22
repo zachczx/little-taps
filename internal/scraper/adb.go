@@ -180,6 +180,33 @@ func CaptureScreen(ctx context.Context, serial, adbPath string) ([]byte, error) 
 	return adb.screencap(ctx)
 }
 
+// LaunchApp opens Small Wonder on the given Android device, as tapping its
+// icon would.
+func LaunchApp(ctx context.Context, serial, adbPath string) error {
+	serial = strings.TrimSpace(serial)
+	if serial == "" {
+		return errors.New("ADB serial cannot be empty")
+	}
+	executable, err := ResolveADB(strings.TrimSpace(adbPath))
+	if err != nil {
+		return err
+	}
+	return newADB(serial, executable).launchApp(ctx)
+}
+
+// launchApp starts the app's launcher activity. monkey finds that activity
+// itself, so its name does not have to be known here.
+func (a *adbClient) launchApp(ctx context.Context) error {
+	output, err := a.shell(ctx, "monkey -p "+appPackageName+" -c android.intent.category.LAUNCHER 1")
+	if strings.Contains(string(output), "No activities found") || (err != nil && strings.Contains(err.Error(), "No activities found")) {
+		return errors.New("Small Wonder is not installed on the device")
+	}
+	if err != nil {
+		return fmt.Errorf("could not open Small Wonder: %w", err)
+	}
+	return nil
+}
+
 func (a *adbClient) screenSize(ctx context.Context) (screenDimensions, error) {
 	output, err := a.shellRead(ctx, "wm size")
 	if err != nil {
