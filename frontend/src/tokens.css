@@ -75,6 +75,33 @@
   --radius-pane: 24px;
   --radius-dialog: 28px;
   --radius-full: 999px;
+  /* Material's standard fast spatial spring, which settles without a bounce. */
+  --spring: linear(
+    0,
+    0.029,
+    0.1,
+    0.192,
+    0.291,
+    0.389,
+    0.48,
+    0.562,
+    0.634,
+    0.697,
+    0.75,
+    0.796,
+    0.834,
+    0.866,
+    0.893,
+    0.915,
+    0.933,
+    0.947,
+    0.959,
+    0.968,
+    0.976,
+    0.982,
+    0.99,
+    1
+  );
 }
 
 /* The same roles from the dark scheme. The canvas is the darkest surface, so

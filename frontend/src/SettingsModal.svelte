@@ -339,13 +339,6 @@
       </div>
 
       <div class="modal-footer">
-        <span class="shortcut-hint">
-          <kbd>Ctrl</kbd>+<kbd>K</kbd> commands · <kbd>Ctrl</kbd>+<kbd>B</kbd> setup ·
-          <kbd>Ctrl</kbd>+<kbd>3</kbd> monitor/day ·
-          <kbd>Ctrl</kbd>+<kbd>,</kbd> settings · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> start ·
-          <kbd>Ctrl</kbd>+<kbd>.</kbd> stop · <kbd>Ctrl</kbd>+<kbd>1</kbd>/<kbd>2</kbd> mode ·
-          <kbd>F5</kbd> devices
-        </span>
         <button class="button secondary" type="button" onclick={onClose}>Done</button>
       </div>
     </div>
