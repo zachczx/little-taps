@@ -103,9 +103,13 @@ const betweenDays =
 function isAboutRun(event) {
   if (['error', 'finished', 'stopped', 'info'].includes(event.kind)) return true;
   if (event.kind === 'progress') {
-    return betweenDays.test(event.message) || (!event.current && closing.test(event.message));
+    return (
+      betweenDays.test(event.message) ||
+      /ExifTool/.test(event.message) ||
+      (!event.current && closing.test(event.message))
+    );
   }
-  return isDiagnosticsNote(event) || isClosing(event) || /PNG or GIF/.test(event.message);
+  return isDiagnosticsNote(event) || isClosing(event) || /PNG or GIF|ExifTool/.test(event.message);
 }
 
 // Whether a line outside any day is worth a row in the readable log.
@@ -123,19 +127,21 @@ function isReadable(event) {
 export function groupByDay(events) {
   const rows = [];
   let day = null;
+  let last = null; // the newest day, also once the run has said it is over
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     if (event.kind === 'timing') continue;
     if (isAboutRun(event) || (!event.current && !day)) {
       if (isReadable(event)) rows.push({ id: event.id, event });
       // The day it failed on is where to look.
-      if (event.kind === 'error' && day) day.failed = true;
+      if (event.kind === 'error' && last) last.failed = true;
       // What comes after the end is not about the last day.
       if (isClosing(event)) day = null;
       continue;
     }
     if (event.current && event.current !== day?.date) {
       day = { id: event.id, date: event.current, steps: [] };
+      last = day;
       rows.push(day);
     }
     day.steps.unshift(event);
@@ -191,7 +197,8 @@ function photoOutcome(steps) {
   if (saved) return `${saved} photo${saved === 1 ? '' : 's'} saved`;
   if (steps.some(isAlreadySaved)) return 'already saved';
   if (steps.some((step) => / has no photos$/.test(step.message))) return 'no photos in the app';
-  return steps.every((step) => step.message.startsWith('Passing ')) ? 'passed' : '';
+  const others = steps.filter((step) => !logFilters.retry(step));
+  return others.every((step) => step.message.startsWith('Passing ')) ? 'passed' : '';
 }
 
 // A day's row as one line of text.

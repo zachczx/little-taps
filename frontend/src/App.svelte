@@ -1173,7 +1173,7 @@
       recentRuns = [];
     }
     runsLoaded = true;
-    if (recentRuns.length && !busy && !events.length) lastRun = await readRun(recentRuns[0]);
+    if (recentRuns.length) lastRun = await readRun(recentRuns[0]);
   }
 
   // A past run with the lines of its log, or why they cannot be read.
@@ -1337,10 +1337,13 @@
     menuEvent.preventDefault();
     const items = [{ label: 'Copy message', action: () => copyText(event.message) }];
     if (event.file) {
-      items.push(
-        { label: 'Copy path', action: () => copyText(event.file) },
-        { label: 'Reveal in Explorer', action: () => revealRunFile(event.file, past) }
-      );
+      items.push({ label: 'Copy path', action: () => copyText(event.file) });
+      if (!past || insideFolder(event.file, past.output)) {
+        items.push({
+          label: 'Reveal in Explorer',
+          action: () => revealRunFile(event.file, past)
+        });
+      }
     }
     if (event.current) {
       items.push({

@@ -1,7 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
-  import { asSentence, describeEvent, describeStep, shortDate } from './dates.js';
+  import { asSentence, describeEvent, describeStep, humaniseDates, shortDate } from './dates.js';
   import { dayTitle, groupByDay, isClosing, isDiagnosticsNote, logFilters } from './log.js';
 
   // One run's log, live or read from its file. events are newest first. The
@@ -82,7 +82,9 @@
   // Under a day's own line, a step leaves the day out.
   function words(event, day = '') {
     if (verbose) return event.message;
-    if (event.kind !== 'progress') return describeEvent(day ? { ...event, current: '' } : event);
+    if (event.kind !== 'progress') {
+      return humaniseDates(describeEvent(day ? { ...event, current: '' } : event));
+    }
     const step = describeStep(event.message);
     return day && step.startsWith(`${shortDate(day)}: `)
       ? asSentence(step.slice(shortDate(day).length + 2))
