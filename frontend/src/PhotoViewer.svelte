@@ -21,7 +21,7 @@
 
   const openMenu = useContextMenu();
   const maxScale = 8;
-  let closeButton = $state(null);
+  let nameEl = $state(null);
   let stage = $state(null);
   let stageWidth = $state(0);
   let stageHeight = $state(0);
@@ -66,7 +66,8 @@
   });
 
   $effect(() => {
-    closeButton?.focus();
+    // The bar's name takes the focus, so no control opens with a ring around it.
+    nameEl?.focus();
   });
 
   // Each new image starts fitted, with its file details loading beside it.
@@ -205,7 +206,9 @@
 >
   <div class="viewer-bar">
     {#if count > 1}<span class="viewer-count">{index + 1} / {count}</span>{/if}
-    <span class="path-text viewer-name" title={path || name}>{name}</span>
+    <span class="path-text viewer-name" title={path || name} tabindex="-1" bind:this={nameEl}>
+      {name}
+    </span>
     <div class="viewer-zoom" role="group" aria-label="Zoom">
       <button
         class="viewer-zoom-button"
@@ -244,7 +247,6 @@
       <button
         class="icon-button"
         type="button"
-        bind:this={closeButton}
         onclick={onClose}
         aria-label="Close the viewer"
         title="Close (Esc)"

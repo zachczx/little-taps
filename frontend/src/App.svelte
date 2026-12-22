@@ -1,6 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
+  import { opensPicker } from './dateField.js';
   import {
     dayMonth,
     describeStep,
@@ -2017,6 +2018,7 @@
                     <input
                       id="feed-month"
                       type="month"
+                      {@attach opensPicker}
                       bind:value={feedMonth}
                       oninput={() => {
                         feedFrom = '';
@@ -2043,13 +2045,16 @@
                         </button>
                       {/if}
                     </div>
-                    <input
-                      id="feed-until"
-                      type="month"
-                      max={feedMonth}
-                      bind:value={feedUntil}
-                      oninput={() => (feedFrom = '')}
-                    />
+                    <div class="date-field" data-empty={feedUntil ? undefined : 'This month only'}>
+                      <input
+                        id="feed-until"
+                        type="month"
+                        {@attach opensPicker}
+                        max={feedMonth}
+                        bind:value={feedUntil}
+                        oninput={() => (feedFrom = '')}
+                      />
+                    </div>
                   </div>
                 </div>
                 <div class="field-group paired-help">
@@ -2070,13 +2075,16 @@
                       </button>
                     {/if}
                   </div>
-                  <input
-                    id="feed-from"
-                    type="date"
-                    min={feedOldest && `${feedOldest}-01`}
-                    max={feedMonth && monthEnd(feedMonth)}
-                    bind:value={feedFrom}
-                  />
+                  <div class="date-field" data-empty={feedFrom ? undefined : 'The newest date'}>
+                    <input
+                      id="feed-from"
+                      type="date"
+                      {@attach opensPicker}
+                      min={feedOldest && `${feedOldest}-01`}
+                      max={feedMonth && monthEnd(feedMonth)}
+                      bind:value={feedFrom}
+                    />
+                  </div>
                   <p class="help">
                     {feedFrom
                       ? `${feedCheck ? 'Checks' : 'Saves'} this day and older days. Scroll the feed to this day first to save time.`
@@ -2087,7 +2095,13 @@
                 <div class="paired-fields">
                   <label class="field-group" for="activity-date">
                     <span class="field-label">Photo date</span>
-                    <input id="activity-date" type="date" bind:value={date} required />
+                    <input
+                      id="activity-date"
+                      type="date"
+                      {@attach opensPicker}
+                      bind:value={date}
+                      required
+                    />
                   </label>
                   <label class="field-group" for="start-time">
                     <span class="field-label">First photo time</span>
@@ -2121,7 +2135,9 @@
                       </button>
                     {/if}
                   </div>
-                  <input id="until" type="date" bind:value={until} />
+                  <div class="date-field" data-empty={until ? undefined : 'No stop date'}>
+                    <input id="until" type="date" {@attach opensPicker} bind:value={until} />
+                  </div>
                 </div>
 
                 <div class="field-group">

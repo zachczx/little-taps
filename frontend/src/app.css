@@ -285,6 +285,11 @@ kbd {
   transition: background-color 120ms ease;
 }
 .pane-splitter:hover .splitter-line,
+/* These take the focus when a dialog opens and are not controls. */
+#settings-title:focus,
+.viewer-name:focus {
+  outline: none;
+}
 .pane-splitter:focus-visible .splitter-line,
 .pane-splitter.dragging .splitter-line {
   background: var(--color-action);
@@ -523,6 +528,26 @@ select:disabled {
   border-color: var(--color-rule);
   background: var(--color-inset);
   color: var(--color-muted);
+}
+input:is([type='date'], [type='month']):enabled {
+  cursor: pointer;
+}
+/* An empty date field says what leaving it empty does. The engine's own mask
+   comes back while the field has the focus, to type into. */
+.date-field {
+  position: relative;
+}
+.date-field[data-empty]:not(:focus-within)::before {
+  position: absolute;
+  top: 0;
+  left: 13px;
+  color: var(--color-muted);
+  line-height: var(--control);
+  content: attr(data-empty);
+  pointer-events: none;
+}
+.date-field[data-empty]:not(:focus-within) input::-webkit-datetime-edit {
+  opacity: 0;
 }
 input::placeholder {
   color: var(--color-muted);
