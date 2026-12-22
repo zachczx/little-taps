@@ -9,6 +9,7 @@
     describeFailure,
     describeGrid,
     describeStep,
+    hasClock,
     countSkippedDays,
     describeEvent,
     humaniseDates,
@@ -86,6 +87,7 @@
   let runChanges = {};
   let runContinue = $state(false);
   let formUntil = $state('');
+  let formContinue = $state(false);
   // The newest day the headline's run was to save, and the older day the app was
   // open on instead, or ''.
   let runNewest = '';
@@ -333,7 +335,7 @@
     const read = events
       .find((event) => event.page)
       ?.message.match(/sign-in "(.*?)", sign-out "(.*?)"/);
-    return { signIn: read?.[1] !== '', signOut: read?.[2] !== '' };
+    return { signIn: !read || hasClock(read[1]), signOut: !read || hasClock(read[2]) };
   });
 
   let inspectedRecord = $derived.by(() => {
@@ -369,13 +371,13 @@
   // button, Start under the options, Run again after a failure, or none.
   let lead = $derived.by(() => {
     if (busy) return '';
-    // A date set after the failure is for another run, so Start leads for it.
-    if (blocker === 'failed' && resume && (mode === 'activity' || until === formUntil)) {
-      return 'again';
-    }
+    // A date or starting point set after the failure is for another run, so Start
+    // leads for it.
+    const sameForm = until === formUntil && continueRun === formContinue;
+    if (blocker === 'failed' && resume && (mode === 'activity' || sameForm)) return 'again';
     if (mode === 'activity' || ownerChose) return 'start';
     if (stockLoading) return '';
-    if (!shownStock?.attendance.length || (gaps.pastYear && gaps.count)) return 'start';
+    if (!shownStock?.attendance.length) return 'start';
     return headlineAction ? 'headline' : '';
   });
   let startLabel = $derived(
@@ -1348,7 +1350,8 @@
     runChanges = changes;
     runContinue = request.continue;
     formUntil = until;
-    runNewest = changes.until && !request.continue ? (gaps.newest ?? '') : '';
+    formContinue = continueRun;
+    runNewest = '';
     startedLate = '';
     runFilledUntil = runUntil && runUntil === filledUntil ? filledUntil : '';
     runFeedMonths = mode === 'activity' && feed ? feedMonths : '';
@@ -1544,7 +1547,10 @@
       filledUntil = reach;
     }
     // The date ends the run, so the limit for runs without one must not cut it short.
+    const newest = gaps.newest;
     start({ until: reach, continue: false, maxItems: 10000 });
+    // Set after start, which clears it, so Run again does not look for it.
+    runNewest = newest;
   }
 
   // What Ctrl+Enter does: whatever is the one strong button.
@@ -1554,6 +1560,7 @@
     else if (lead === 'headline') saveMissing();
     else if (lead === 'start') start();
     else if (stockLoading) flashToast('Still reading the save folder');
+    else if (gaps.pastYear && gaps.count) flashToast('Set the day to go back to first');
     else flashToast('Nothing left to save. Run with options still starts a run.');
   }
 

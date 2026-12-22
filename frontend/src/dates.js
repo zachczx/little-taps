@@ -86,13 +86,19 @@ export function describeGrid(detail) {
   );
 }
 
+// Whether the app shows a time for a side. These are its ways to show none, as
+// attendanceTimestamp in the scraper reads them.
+export function hasClock(clock) {
+  return !['', '00:00', '--:--', 'null', 'none'].includes(clock.trim().toLowerCase());
+}
+
 // A run's step as a headline. The attendance step quotes the times it read, and
 // an empty one means the app shows none for that side.
 export function describeStep(message) {
   const read = /^Attendance (\S+): sign-in "(.*?)", sign-out "(.*?)"$/.exec(message);
   if (!read) return humaniseDates(message);
   const [, date, signIn, signOut] = read;
-  return `${shortDate(date)}: ${signIn ? `in ${signIn}` : 'no sign-in'}, ${signOut ? `out ${signOut}` : 'no sign-out'}`;
+  return `${shortDate(date)}: ${hasClock(signIn) ? `in ${signIn}` : 'no sign-in'}, ${hasClock(signOut) ? `out ${signOut}` : 'no sign-out'}`;
 }
 
 // A row of the readable log. A failure reads as it does in the centre pane, and a

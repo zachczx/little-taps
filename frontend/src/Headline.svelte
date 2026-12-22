@@ -101,7 +101,7 @@
   {:else if gaps.count && gaps.pastYear && !busy}
     <!-- The app opens on today, which is outside this folder. -->
     <p class="headline-past">
-      This folder is for {stock.year}. Open 31 Dec in the app, then start a run back to {shortDate(
+      This folder is for {stock.year}. Open 31 Dec in the app, then set Go back to as {shortDate(
         gaps.target
       )}.
     </p>
