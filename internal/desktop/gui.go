@@ -98,11 +98,11 @@ func windowOptions(theme windows.Theme, mica bool) *windows.Options {
 	if !mica {
 		return &windows.Options{Theme: theme, CustomTheme: colours}
 	}
-	// DWMWA_COLOR_DEFAULT, 0xFFFFFFFF: a title bar without a colour of its own
-	// shows the backdrop.
-	const systemColour = -1
-	colours.LightModeTitleBar, colours.LightModeTitleBarInactive = systemColour, systemColour
-	colours.DarkModeTitleBar, colours.DarkModeTitleBarInactive = systemColour, systemColour
+	// DWMWA_COLOR_NONE, 0xFFFFFFFE, lets the backdrop through. The default,
+	// 0xFFFFFFFF, turns into the accent colour on a PC that shows it on title bars.
+	const noColour = -2
+	colours.LightModeTitleBar, colours.LightModeTitleBarInactive = noColour, noColour
+	colours.DarkModeTitleBar, colours.DarkModeTitleBarInactive = noColour, noColour
 	return &windows.Options{
 		Theme:                theme,
 		CustomTheme:          colours,
