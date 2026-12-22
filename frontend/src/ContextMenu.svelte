@@ -1,4 +1,5 @@
 <script>
+  import Icon from './Icon.svelte';
   // A context menu at x, y. Arrow keys move between items, Enter runs one,
   // Escape or a click elsewhere closes it.
   let { x = 0, y = 0, items = [], onClose = () => {} } = $props();
@@ -76,16 +77,7 @@
       >
         {item.label}
         {#if item.checked}
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-            <path
-              d="M3.6 8.4l2.8 2.8 6-6.2"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
+          <Icon name="check" size={16} />
         {/if}
       </button>
     {/if}

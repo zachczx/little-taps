@@ -20,6 +20,18 @@
     });
   });
 
+  // The matches under their group's heading. The commands come in group order, and
+  // index is the place in the whole list, which the arrow keys move through.
+  let groups = $derived.by(() => {
+    const list = [];
+    matches.forEach((command, index) => {
+      let group = list.find((entry) => entry.name === command.group);
+      if (!group) list.push((group = { name: command.group, items: [] }));
+      group.items.push({ command, index });
+    });
+    return list;
+  });
+
   $effect(() => {
     if (dialog && !dialog.open) {
       dialog.showModal();
@@ -102,24 +114,30 @@
       spellcheck="false"
     />
     <ul class="palette-list" id="palette-list" role="listbox" bind:this={list}>
-      {#each matches as command, index (command.id)}
-        <li
-          id={`palette-${command.id}`}
-          class={['palette-item', { active: index === active, disabled: command.disabled }]}
-          role="option"
-          aria-selected={index === active}
-          aria-disabled={command.disabled}
-          data-index={index}
-          onpointermove={() => (active = index)}
-          onclick={() => run(command)}
-          onkeydown={() => {}}
-        >
-          <span class="palette-group">{command.group}</span>
-          <span class="palette-label">
-            {command.label}
-            {#if command.detail}<small>{command.detail}</small>{/if}
-          </span>
-          {#if command.keys}<kbd>{command.keys}</kbd>{/if}
+      {#each groups as group (group.name)}
+        <li class="palette-section" role="group" aria-label={group.name}>
+          <span class="palette-heading" aria-hidden="true">{group.name}</span>
+          <ul role="presentation">
+            {#each group.items as { command, index } (command.id)}
+              <li
+                id={`palette-${command.id}`}
+                class={['palette-item', { active: index === active, disabled: command.disabled }]}
+                role="option"
+                aria-selected={index === active}
+                aria-disabled={command.disabled}
+                data-index={index}
+                onpointermove={() => (active = index)}
+                onclick={() => run(command)}
+                onkeydown={() => {}}
+              >
+                <span class="palette-label">
+                  {command.label}
+                  {#if command.detail}<small>{command.detail}</small>{/if}
+                </span>
+                {#if command.keys}<kbd>{command.keys}</kbd>{/if}
+              </li>
+            {/each}
+          </ul>
         </li>
       {:else}
         <li class="palette-empty">No command matches “{query}”.</li>

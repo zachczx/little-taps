@@ -1,5 +1,6 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
+  import Icon from './Icon.svelte';
   import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
   import { opensPicker } from './dateField.js';
   import {
@@ -435,19 +436,15 @@
     stopped: 'Stopped',
     question: 'Needs you'
   };
-  // The icon for each kind, as a stroked path in a 16px box.
-  const tickIcon = 'M3.6 8.4l2.8 2.8 6-6.2';
-  const alertIcon = 'M8 3.6v5M8 12.2h.01';
   const eventIcons = {
-    progress: 'M8 8h.01',
-    saved: tickIcon,
-    finished: tickIcon,
-    retry: 'M12.6 8a4.6 4.6 0 1 1-1.4-3.3l1.3 1.3M12.8 3.2V6H10',
-    warning: alertIcon,
-    alert: alertIcon,
-    question: alertIcon,
-    error: 'M4.6 4.6l6.8 6.8M11.4 4.6l-6.8 6.8',
-    stopped: 'M5 5h6v6H5Z'
+    saved: 'check',
+    finished: 'check',
+    retry: 'refresh',
+    warning: 'priority',
+    alert: 'priority',
+    question: 'question',
+    error: 'close',
+    stopped: 'stop'
   };
   // Progress lines worth keeping in the readable log.
   const readableProgress = /^(Skipped|Already|Reached|Stopped|Starting|Checked)/;
@@ -1725,19 +1722,7 @@
         onclick={toggleSetup}
         title="Toggle setup pane (Ctrl+B)"
       >
-        <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
-          <rect
-            x="2.5"
-            y="3.5"
-            width="15"
-            height="13"
-            rx="2.2"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          />
-          <path d="M7.5 3.5v13" stroke="currentColor" stroke-width="1.6" />
-        </svg>
+        <Icon name="panel" size={18} />
         <span>Setup</span>
       </button>
       <div
@@ -1775,9 +1760,7 @@
           disabled={status === 'stopping'}
           title="Stop the run (Ctrl+.)"
         >
-          <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
-            <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
-          </svg>
+          <Icon name="stop" size={20} />
           <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
         </button>
       {:else if setupCollapsed}
@@ -1788,9 +1771,7 @@
           disabled={!ready}
           title="Start run (Ctrl+Enter)"
         >
-          <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
-            <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
-          </svg>
+          <Icon name="play" size={20} />
           <span>{checking ? 'Check photos' : 'Start run'}</span>
         </button>
       {/if}
@@ -1801,15 +1782,7 @@
         title="Every action, from the keyboard (Ctrl+K)"
         aria-haspopup="dialog"
       >
-        <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
-          <circle cx="9" cy="9" r="5.2" fill="none" stroke="currentColor" stroke-width="1.7" />
-          <path
-            d="M13 13l3.6 3.6"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
-          />
-        </svg>
+        <Icon name="search" size={18} />
         <span>Commands</span>
         <kbd>Ctrl+K</kbd>
       </button>
@@ -1821,22 +1794,7 @@
         aria-label={hasCustomSettings ? 'Settings, some are changed' : 'Settings'}
         aria-haspopup="dialog"
       >
-        <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
-          <path
-            d="M10 6.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 0 0 0-6.5Z"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-          />
-          <path
-            d="M16.4 11.4a1.25 1.25 0 0 0 .25 1.38l.05.05a1.5 1.5 0 0 1-2.12 2.12l-.05-.05a1.25 1.25 0 0 0-1.38-.25 1.25 1.25 0 0 0-.75 1.14v.14a1.5 1.5 0 0 1-3 0v-.08a1.25 1.25 0 0 0-.82-1.14 1.25 1.25 0 0 0-1.38.25l-.05.05a1.5 1.5 0 1 1-2.12-2.12l.05-.05a1.25 1.25 0 0 0 .25-1.38 1.25 1.25 0 0 0-1.14-.75h-.14a1.5 1.5 0 0 1 0-3h.08a1.25 1.25 0 0 0 1.14-.82 1.25 1.25 0 0 0-.25-1.38l-.05-.05a1.5 1.5 0 1 1 2.12-2.12l.05.05a1.25 1.25 0 0 0 1.38.25h.06a1.25 1.25 0 0 0 .75-1.14v-.14a1.5 1.5 0 0 1 3 0v.08a1.25 1.25 0 0 0 .75 1.14 1.25 1.25 0 0 0 1.38-.25l.05-.05a1.5 1.5 0 1 1 2.12 2.12l-.05.05a1.25 1.25 0 0 0-.25 1.38v.06a1.25 1.25 0 0 0 1.14.75h.14a1.5 1.5 0 0 1 0 3h-.08a1.25 1.25 0 0 0-1.14.75Z"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="settings" size={18} />
         {#if hasCustomSettings}
           <span class="settings-dot" aria-hidden="true"></span>
         {/if}
@@ -1881,16 +1839,7 @@
                     title="Activity photos (Ctrl+1)"
                   >
                     {#if mode === 'activity'}
-                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                        <path
-                          d={tickIcon}
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.8"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
+                      <Icon name="check" size={16} />
                     {/if}
                     Activity photos
                   </button>
@@ -1902,16 +1851,7 @@
                     title="Attendance (Ctrl+2)"
                   >
                     {#if mode === 'attendance'}
-                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                        <path
-                          d={tickIcon}
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.8"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
+                      <Icon name="check" size={16} />
                     {/if}
                     Attendance
                   </button>
@@ -1959,16 +1899,7 @@
                     aria-label="Refresh connected devices"
                     title="Refresh devices (F5)"
                   >
-                    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-                      <path
-                        d="M16 10a6 6 0 1 1-1.8-4.3L16.2 7.6M16.4 3.8v3.9h-3.9"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.6"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
+                    <Icon name="refresh" size={16} />
                   </button>
                 </div>
               </div>
@@ -2179,16 +2110,7 @@
                     aria-label="Browse for a save folder"
                     title="Browse"
                   >
-                    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-                      <path
-                        d="M3 15.4V5.6c0-.7.5-1.2 1.2-1.2h3.3l1.7 1.9h5.4c.7 0 1.2.5 1.2 1.2v1.3M3 15.4l1.9-5.8c.2-.5.6-.8 1.1-.8h10.7c.7 0 1.1.6.9 1.2l-1.6 4.8c-.2.5-.6.8-1.1.8H3.2"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.6"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
+                    <Icon name="folder" size={16} />
                   </button>
                 </div>
               </div>
@@ -2206,36 +2128,11 @@
                     <li class={`doctor-${item.status}`}>
                       <span class="doctor-icon" aria-hidden="true">
                         {#if item.status === 'ok'}
-                          <svg viewBox="0 0 16 16" width="13" height="13">
-                            <path
-                              d="M3.2 8.4l3 3 6.6-6.8"
-                              fill="none"
-                              stroke="currentColor"
-                              stroke-width="2"
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
-                            />
-                          </svg>
+                          <Icon name="check" size={16} />
                         {:else if item.status === 'warn'}
-                          <svg viewBox="0 0 16 16" width="13" height="13">
-                            <path
-                              d="M8 3.2v5.4M8 12h.01"
-                              fill="none"
-                              stroke="currentColor"
-                              stroke-width="2"
-                              stroke-linecap="round"
-                            />
-                          </svg>
+                          <Icon name="priority" size={16} />
                         {:else}
-                          <svg viewBox="0 0 16 16" width="13" height="13">
-                            <path
-                              d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"
-                              fill="none"
-                              stroke="currentColor"
-                              stroke-width="2"
-                              stroke-linecap="round"
-                            />
-                          </svg>
+                          <Icon name="close" size={16} />
                         {/if}
                       </span>
                       <span class="doctor-text">
@@ -2316,9 +2213,7 @@
                   onclick={stop}
                   disabled={status === 'stopping'}
                 >
-                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                    <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
-                  </svg>
+                  <Icon name="stop" size={20} />
                   <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
                   <kbd>Ctrl+.</kbd>
                 </button>
@@ -2329,9 +2224,7 @@
                   disabled={!ready}
                   aria-describedby={blocker === 'device' ? 'blocker-text' : undefined}
                 >
-                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                    <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
-                  </svg>
+                  <Icon name="play" size={20} />
                   <span>{checking ? 'Check photos' : 'Start run'}</span>
                   {#if ready}<kbd>Ctrl+Enter</kbd>{/if}
                 </button>
@@ -2831,14 +2724,7 @@
             aria-haspopup="menu"
             title="Run log options"
           >
-            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-              <path
-                d="M10 4.5h.01M10 10h.01M10 15.5h.01"
-                stroke="currentColor"
-                stroke-width="2.6"
-                stroke-linecap="round"
-              />
-            </svg>
+            <Icon name="more" size={18} />
           </button>
         </div>
         {#if shownEvents.length}
@@ -2866,16 +2752,7 @@
                   oncontextmenu={(menuEvent) => eventMenu(menuEvent, event)}
                 >
                   <span class="event-icon" aria-hidden="true">
-                    <svg viewBox="0 0 16 16" width="16" height="16">
-                      <path
-                        d={eventIcons[event.kind] ?? eventIcons.progress}
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width={event.kind === 'progress' ? 4 : 1.8}
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
+                    <Icon name={eventIcons[event.kind] ?? 'dot'} size={14} />
                   </span>
                   <div>
                     <p>

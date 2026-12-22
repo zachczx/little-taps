@@ -1,4 +1,5 @@
 <script>
+  import Icon from './Icon.svelte';
   import { callGo, photoURL } from './bridge.js';
   import { longDate, shortDate } from './dates.js';
   import { useContextMenu } from './menu.js';
@@ -133,14 +134,7 @@
       {#if holiday}<span class="inspector-badge">{holiday}</span>{/if}
     </div>
     <button class="icon-button" type="button" onclick={onClose} aria-label="Close day details">
-      <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
-        <path
-          d="M5 5l10 10M15 5L5 15"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-        />
-      </svg>
+      <Icon name="close" size={18} />
     </button>
   </div>
 

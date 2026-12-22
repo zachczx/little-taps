@@ -52,6 +52,11 @@
   /* How strongly the stocktake shows its photos until a day is pointed at. */
   --photo-mute: 0.6;
   --color-scrim: #00000052;
+  --color-scrim-light: #00000024;
+  /* Menus and the palette let a blur of the window through, as Windows' own
+     do. Mixed so that text on it keeps 4.5:1 over anything. */
+  --color-acrylic: color-mix(in srgb, var(--color-sheet) 82%, transparent);
+  --acrylic-blur: blur(30px) saturate(1.4);
   --color-toast: #2f3130; /* inverse surface */
   --color-toast-ink: #f0f1ef;
   --shadow-overlay: 0 24px 56px -18px #00000059;
@@ -122,8 +127,16 @@
   --color-error-ink: #ffdad6;
   --photo-mute: 0.5;
   --color-scrim: #0000008c;
+  --color-scrim-light: #00000057;
   --color-toast: #e1e3e1;
   --color-toast-ink: #2f3130;
   --shadow-overlay: 0 26px 60px -18px #000000cc;
   --shadow-float: 0 14px 32px -10px #000000b8;
+}
+/* Windows' "Transparency effects" setting turned off. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --color-acrylic: var(--color-sheet);
+    --acrylic-blur: none;
+  }
 }

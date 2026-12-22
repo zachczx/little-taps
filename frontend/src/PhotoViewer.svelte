@@ -1,4 +1,5 @@
 <script>
+  import Icon from './Icon.svelte';
   import { callGo, photoURL } from './bridge.js';
   import { humaniseDates } from './dates.js';
   import { useContextMenu } from './menu.js';
@@ -218,7 +219,7 @@
         aria-label="Zoom out"
         title="Zoom out (-)"
       >
-        −
+        <Icon name="remove" size={16} />
       </button>
       <button
         class="viewer-zoom-level"
@@ -236,7 +237,7 @@
         aria-label="Zoom in"
         title="Zoom in (+)"
       >
-        +
+        <Icon name="add" size={16} />
       </button>
     </div>
     <div class="viewer-actions">
@@ -251,14 +252,7 @@
         aria-label="Close the viewer"
         title="Close (Esc)"
       >
-        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-          <path
-            d="M5 5l10 10M15 5L5 15"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-          />
-        </svg>
+        <Icon name="close" size={18} />
       </button>
     </div>
   </div>
@@ -266,16 +260,7 @@
   <div class="viewer-body">
     {#if count > 1}
       <button class="viewer-step" type="button" onclick={() => step(-1)} aria-label="Previous">
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-          <path
-            d="M12.5 4.5L7 10l5.5 5.5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="chevronLeft" size={24} />
       </button>
     {/if}
     <div
@@ -327,16 +312,7 @@
     </div>
     {#if count > 1}
       <button class="viewer-step" type="button" onclick={() => step(1)} aria-label="Next">
-        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
-          <path
-            d="M7.5 4.5L13 10l-5.5 5.5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="chevronRight" size={24} />
       </button>
     {/if}
   </div>
