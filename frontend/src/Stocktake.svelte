@@ -1,7 +1,7 @@
 <script>
   import { tick } from 'svelte';
   import { callGo } from './bridge.js';
-  import { dayInMonth, dayMonth, longDate, shortDate } from './dates.js';
+  import { dayInMonth, dayMonth, longDate, monthName, shortDate } from './dates.js';
   import { useContextMenu } from './menu.js';
 
   // refresh changes whenever the folder may have changed, such as after a save.
@@ -41,21 +41,6 @@
   let monthFor = '';
 
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const monthLabels = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December'
-  ];
-
   function pad(value) {
     return String(value).padStart(2, '0');
   }
@@ -154,12 +139,8 @@
     month = { year: next.getFullYear(), month: next.getMonth() };
   }
 
-  function setMonthNumber(nextMonth) {
-    month = { year: month.year, month: Number(nextMonth) };
-  }
-
-  function setYearNumber(nextYear) {
-    month = { year: Number(nextYear), month: month.month };
+  function monthKey(shown) {
+    return `${shown.year}-${pad(shown.month + 1)}`;
   }
 
   let holidays = $derived(new Map((stock?.holidays ?? []).map((day) => [day.date, day.name])));
@@ -280,19 +261,19 @@
     fillNote = `Stop date set to ${shortDate(fillTarget)} and Continue turned off. Start walks back from the app's date to it, skipping photos already saved.`;
   }
 
-  // Available years for the year selector: saved years + current + shown year.
-  let yearChoices = $derived.by(() => {
-    const years = new Set([new Date().getFullYear()]);
-    if (month) years.add(month.year);
-    if (stock?.year) years.add(stock.year);
-    for (const day of stock?.attendance ?? []) {
-      const y = Number(day.date.slice(0, 4));
-      if (y) years.add(y);
-    }
-    const min = Math.min(...years) - 1;
-    const max = Math.max(...years) + 1;
+  let shownMonth = $derived(month ? monthKey(month) : '');
+
+  // The months to pick from, newest first: the first saved month to this one,
+  // and the shown one when the arrows went past either end.
+  let monthChoices = $derived.by(() => {
+    const ends = [today.slice(0, 7), shownMonth, stock?.attendance?.[0]?.date.slice(0, 7)];
+    const known = ends.filter(Boolean).sort();
     const list = [];
-    for (let y = max; y >= min; y--) list.push(y);
+    for (let key = known[known.length - 1]; key >= known[0];) {
+      list.push(key);
+      const [year, number] = key.split('-').map(Number);
+      key = monthKey({ year: number === 1 ? year - 1 : year, month: (number + 10) % 12 });
+    }
     return list;
   });
 
@@ -358,8 +339,7 @@
       const key = day.date.slice(0, 7);
       let group = groups[groups.length - 1];
       if (!group || group.key !== key) {
-        const label = `${monthLabels[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`;
-        group = { key, label, days: [], photos: 0 };
+        group = { key, label: monthName(key), days: [], photos: 0 };
         groups.push(group);
       }
       group.days.push({ ...day, index, span: daySpan(day) });
@@ -524,68 +504,55 @@
     {/if}
 
     <div class="calendar-head">
-      <div class="calendar-jump">
-        <select
-          class="calendar-select"
-          aria-label="Select month"
-          value={month.month}
-          onchange={(event) => setMonthNumber(event.currentTarget.value)}
-        >
-          {#each monthLabels as label, idx (idx)}
-            <option value={idx}>{label}</option>
-          {/each}
-        </select>
-        <select
-          class="calendar-select year"
-          aria-label="Select year"
-          value={month.year}
-          onchange={(event) => setYearNumber(event.currentTarget.value)}
-        >
-          {#each yearChoices as y (y)}
-            <option value={y}>{y}</option>
-          {/each}
-        </select>
-      </div>
-      <div class="calendar-steps">
+      <button
+        class="icon-button"
+        type="button"
+        onclick={() => shiftMonth(-1)}
+        aria-label="Previous month"
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path
+            d="M10 3.5L5.5 8 10 12.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
+      <select
+        aria-label="Month"
+        value={shownMonth}
+        onchange={(event) => (month = monthOf(`${event.currentTarget.value}-01`))}
+      >
+        {#each monthChoices as choice (choice)}
+          <option value={choice}>{monthName(choice)}</option>
+        {/each}
+      </select>
+      <button
+        class="icon-button"
+        type="button"
+        onclick={() => shiftMonth(1)}
+        aria-label="Next month"
+      >
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path
+            d="M6 3.5L10.5 8 6 12.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
+      {#if shownMonth !== monthKey(defaultMonth(stock))}
         <button class="link-button" type="button" onclick={jumpToLatest}>Latest</button>
-        <button
-          class="month-step"
-          type="button"
-          onclick={() => shiftMonth(-1)}
-          aria-label="Previous month"
-        >
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <path
-              d="M10 3.5L5.5 8 10 12.5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
-        <button
-          class="month-step"
-          type="button"
-          onclick={() => shiftMonth(1)}
-          aria-label="Next month"
-        >
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <path
-              d="M6 3.5L10.5 8 6 12.5"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
-      </div>
+      {/if}
     </div>
 
-    <table class="calendar" bind:this={calendarEl}>
+    <table class="calendar" style:--weeks={weeks.length} bind:this={calendarEl}>
       <thead>
         <tr>
           {#each weekdays as weekday}<th scope="col">{weekday}</th>{/each}
