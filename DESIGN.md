@@ -8,6 +8,8 @@ The interface is set in Google Sans Flex, bundled with the app, in five sizes: 3
 
 Buttons are pills. The strong green is kept for Start, the current date and progress; other buttons use the pale green container, and a control that is on, such as a switch or the chosen half of a two-way choice, uses the grey-green secondary. Fields, chips and switches have an outline of at least 3:1. Dates are written for people ("Thursday 10 December", or "Fri 18" under a month heading), from the helpers in `frontend/src/dates.js`. ISO dates stay in filenames, the log and Copy date.
 
+Buttons tighten their corners on hover and again on press, on Material's standard spring, which settles without a bounce. With reduced motion the corners stay as they are.
+
 The target is a desktop window. Design for the default 1360×840 and keep half of a 1920px screen (960px) working, since the window often sits beside the emulator. There is no phone layout, because runs need ADB on a computer.
 
 The window title names the app, so the single unified command bar holds the Setup rail toggle, run state, active-run summary and Stop (when running or collapsed), Copy CLI, and Settings. Avoid decorative imagery: the real data is the device state, save destination, and progress log.
@@ -18,4 +20,4 @@ During a run, the Setup rail collapses automatically into the unified command ba
 
 In the attendance calendar the whole cell is the mark: the left half is sign-in and the right half is sign-out, pale green with a tick when saved and amber when noted or missing, with the word in the cell where it fits. Weekends, holidays a run skips and future days have no box. A month fits the default window without scrolling. The gaps summary above it is the same amber while something is missing, with Fill gaps as its one button.
 
-Every action is also reachable from the keyboard through the command palette (`Ctrl+K`), including tools without a button such as repairing photo dates from filenames. Photos and device screenshots open in one viewer that zooms at the pointer, shows actual pixels on double-click, pans by dragging, and lists the image size, file size and EXIF capture time. The preflight check shows the device screen with the points the run will tap drawn over it. A fresh window shows the last ten runs instead of an empty monitor.
+Every action is also reachable from the keyboard through the command palette (`Ctrl+K`), which shows each one's shortcut, including tools without a button such as repairing photo dates from filenames. Photos and device screenshots open in one viewer that zooms at the pointer, shows actual pixels on double-click, pans by dragging, and lists the image size, file size and EXIF capture time. The preflight check shows the device screen with the points the run will tap drawn over it. A fresh window shows the last ten runs instead of an empty monitor.

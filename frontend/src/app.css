@@ -134,15 +134,11 @@ kbd {
   height: 36px;
   padding: 0 var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--corner, 18px);
   background: transparent;
   color: var(--color-muted);
   font-size: var(--text-body);
   font-weight: 500;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease;
 }
 .rail-toggle:hover {
   background: var(--color-inset);
@@ -159,13 +155,10 @@ kbd {
   gap: var(--space-2);
   height: 36px;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--corner, 18px);
   color: var(--color-muted);
   font-size: var(--text-body);
   font-weight: 500;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease;
 }
 /* Looks like a search field, so it reads as a place to type and not as
    another action beside Start and Stop. */
@@ -572,10 +565,6 @@ input[type='number'] {
   background: var(--color-secondary);
   color: var(--color-secondary-ink);
 }
-.mode-switch button:active,
-.button:active {
-  transform: translateY(1px);
-}
 .device-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -721,18 +710,13 @@ input.slider:disabled {
   gap: var(--space-2);
   min-height: 40px;
   padding: 0 var(--space-5);
-  border-radius: var(--radius-full);
+  border-radius: var(--corner, 20px);
   border: 1px solid transparent;
   font-weight: 500;
   white-space: nowrap;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease,
-    transform 100ms ease;
 }
 .button.compact {
+  --corner: 16px;
   min-height: 32px;
   padding: 0 var(--space-4);
 }
@@ -779,9 +763,9 @@ input.slider:disabled {
 /* Commanding primary Start/Stop button */
 .button.primary-cta {
   width: 100%;
+  --corner: 28px;
   min-height: 56px;
   padding: 0 var(--space-5);
-  border-radius: var(--radius-full);
   font-size: var(--text-card);
 }
 .cta-kbd {
@@ -806,7 +790,7 @@ input.slider:disabled {
   width: 36px;
   height: 36px;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--corner, 18px);
   background: transparent;
   color: var(--color-muted);
 }
@@ -1082,9 +1066,6 @@ input.slider:disabled {
   color: var(--color-muted);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
 }
 .telemetry-chip:hover {
   background: var(--color-inset-hover);
@@ -1202,7 +1183,7 @@ input.slider:disabled {
   min-height: 32px;
   padding: 0 var(--space-4);
   border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
-  border-radius: var(--radius-full);
+  border-radius: var(--corner, 16px);
   background: transparent;
   color: inherit;
   font-weight: 500;
@@ -1253,6 +1234,7 @@ input.slider:disabled {
   margin: var(--space-4) 0 var(--space-3);
 }
 .question-actions .button {
+  --corner: 24px;
   justify-content: space-between;
   min-height: 48px;
   padding: 0 var(--space-4) 0 var(--space-5);
@@ -1467,6 +1449,7 @@ input.slider:disabled {
 .stock-empty,
 .stock-note {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--color-muted);
   font-size: var(--text-body);
 }
@@ -1531,7 +1514,7 @@ input.slider:disabled {
   width: 36px;
   height: 36px;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--corner, 18px);
   background: transparent;
   color: var(--color-muted);
 }
@@ -2050,7 +2033,7 @@ input.slider:disabled {
   width: 100%;
   max-height: min(86vh, 760px);
   border-radius: var(--radius-dialog);
-  background: var(--color-sheet);
+  background: var(--color-canvas);
   box-shadow: var(--shadow-overlay);
   overflow: hidden;
   outline: none;
@@ -2060,8 +2043,7 @@ input.slider:disabled {
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-5) var(--space-6);
-  border-bottom: 1px solid var(--color-rule);
+  padding: var(--space-5) var(--space-6) var(--space-4);
 }
 .modal-header h2 {
   margin: 0;
@@ -2073,7 +2055,7 @@ input.slider:disabled {
   font-size: var(--text-body);
 }
 .modal-body {
-  padding: var(--space-5) var(--space-6);
+  padding: 0 var(--space-4);
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
@@ -2087,36 +2069,29 @@ input.slider:disabled {
   font-size: var(--text-body);
   font-weight: 500;
 }
+.settings-section {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: var(--color-sheet);
+}
 .settings-section + .settings-section,
 .settings-section + fieldset > .settings-section:first-child {
-  margin-top: var(--space-5);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--color-rule);
+  margin-top: var(--space-2);
+}
+.settings-section > :last-child,
+.settings-section > fieldset:last-child > :last-child {
+  margin-bottom: 0;
 }
 .settings-section h3 {
-  margin: 0 0 var(--space-4);
-  font-size: var(--text-body);
-  color: var(--color-action);
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-card);
 }
 .modal-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-6);
-  border-top: 1px solid var(--color-rule);
-  background: var(--color-paper);
-}
-.shortcut-hint {
-  color: var(--color-muted);
-  font-size: var(--text-caption);
-}
-.shortcut-hint kbd {
-  padding: 2px 5px;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-chip);
-  background: var(--color-sheet);
-  color: var(--color-ink);
+  justify-content: flex-end;
+  padding: var(--space-3) var(--space-6) var(--space-5);
 }
 .status-toast {
   position: fixed;
@@ -2229,35 +2204,7 @@ input.slider:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 480px) {
-  .topbar {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-4);
-  }
-  .setup,
-  .stock-pane,
-  .monitor {
-    padding: var(--space-4);
-  }
-  .setup {
-    padding-bottom: 0;
-  }
-  .actions {
-    margin-inline: calc(-1 * var(--space-4));
-    padding-inline: var(--space-4);
-  }
-  .paired-fields {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-  .cta-kbd {
-    display: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .button,
   .switch-track,
   .switch-track::after,
   .progress-fill {
@@ -2266,10 +2213,6 @@ input.slider:disabled {
   .progress-track.indeterminate .progress-fill {
     animation: none;
     width: 100% !important;
-  }
-  .mode-switch button:active,
-  .button:active {
-    transform: none;
   }
 }
 
@@ -2699,7 +2642,58 @@ input.slider:disabled {
     opacity: 0;
   }
 }
+/* Corners tighten on hover and again on press, on Material's standard spring.
+   --corner is half the control's height at rest: easing from 999px would do
+   nothing until the last frame. With reduced motion the corners stay put. */
 @media (prefers-reduced-motion: no-preference) {
+  .button,
+  .mode-switch button,
+  .icon-button,
+  .month-step,
+  .rail-toggle,
+  .palette-trigger,
+  .settings-trigger,
+  .question-refresh {
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      color 140ms ease,
+      border-radius 250ms var(--spring);
+  }
+  :is(
+      .button,
+      .icon-button,
+      .month-step,
+      .rail-toggle,
+      .palette-trigger,
+      .settings-trigger,
+      .question-refresh
+    ):hover:not(:disabled) {
+    border-radius: 12px;
+  }
+  :is(
+      .button,
+      .icon-button,
+      .month-step,
+      .rail-toggle,
+      .palette-trigger,
+      .settings-trigger,
+      .question-refresh
+    ):active:not(:disabled) {
+    border-radius: 8px;
+  }
+  .mode-switch button:first-child:hover:not(:disabled, .selected) {
+    border-radius: var(--radius-card) 14px 14px var(--radius-card);
+  }
+  .mode-switch button:last-child:hover:not(:disabled, .selected) {
+    border-radius: 14px var(--radius-card) var(--radius-card) 14px;
+  }
+  .mode-switch button:first-child:active:not(:disabled, .selected) {
+    border-radius: var(--radius-card) 4px 4px var(--radius-card);
+  }
+  .mode-switch button:last-child:active:not(:disabled, .selected) {
+    border-radius: 4px var(--radius-card) var(--radius-card) 4px;
+  }
   .setup > * {
     animation: enter-left 150ms cubic-bezier(0, 0, 0, 1);
   }
@@ -2746,7 +2740,8 @@ input.slider:disabled {
 .palette-input {
   flex: none;
   width: 100%;
-  padding: var(--space-4) var(--space-5);
+  height: 56px;
+  padding: 0 var(--space-5);
   border: 0;
   border-bottom: 1px solid var(--color-rule-subtle);
   background: transparent;
