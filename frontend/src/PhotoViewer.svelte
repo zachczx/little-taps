@@ -330,8 +330,7 @@
       {/if}
     </span>
     <span class="viewer-hint">
-      {count > 1 ? '← → step · ' : ''}Wheel or + − zoom · Double-click 100% · Drag to pan · Esc
-      close
+      {count > 1 ? '← → to step · ' : ''}Wheel to zoom · Double-click for 100% · Esc to close
     </span>
   </div>
 

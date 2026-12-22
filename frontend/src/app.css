@@ -132,6 +132,11 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A path cut at its start, since its end says which folder or file it is. */
+.keep-end {
+  direction: rtl;
+  text-align: left;
+}
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -356,6 +361,7 @@ kbd {
   padding-top: var(--space-4);
 }
 .stock-pane {
+  container: stock / inline-size;
   grid-area: stock;
   padding: var(--space-1) var(--space-4) var(--space-4);
   border-radius: var(--radius-pane);
@@ -600,6 +606,7 @@ input[type='number'] {
 }
 .path-input {
   font-size: var(--text-body);
+  text-overflow: ellipsis;
 }
 /* A choice of two: the chosen half is filled and has a tick. */
 .mode-switch {
@@ -921,25 +928,64 @@ input.slider:disabled {
   line-height: 16px;
   font-weight: 500;
 }
-.doctor-list {
-  list-style: none;
-  margin: 0;
-  padding: var(--space-3) 0 0;
-  border-top: 1px solid var(--color-rule);
+/* The screen check: its verdict beside the device screen with the taps on it.
+   What failed is listed in full and what passed is folded away. */
+.doctor {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.doctor-list,
-.doctor-list li {
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-rule);
   scroll-margin-bottom: var(--space-4);
 }
-.doctor-list li {
+.doctor-result {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.doctor-result p {
+  margin: 0;
+}
+.doctor-title,
+.doctor-rest li {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
+}
+.doctor ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doctor-list {
+  overflow-wrap: anywhere;
+}
+.doctor-list strong {
+  display: block;
+}
+.doctor-rest {
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  line-height: 16px;
+}
+.doctor-rest summary {
+  width: fit-content;
+  color: var(--color-action);
   font-size: var(--text-body);
-  line-height: 20px;
+  font-weight: 500;
+  line-height: 24px;
+  cursor: pointer;
+}
+.doctor-rest ul {
+  margin-top: var(--space-1);
+}
+.doctor-rest .doctor-icon {
+  margin-top: 0;
 }
 .doctor-icon {
   display: inline-flex;
@@ -949,11 +995,7 @@ input.slider:disabled {
 .doctor-ok .doctor-icon {
   color: var(--color-success);
 }
-.doctor-warn .doctor-icon {
-  color: var(--color-alert);
-}
-.doctor-fail .doctor-icon,
-.doctor-fail .doctor-text {
+.doctor-fail {
   color: var(--color-error-ink);
 }
 .doctor-text {
@@ -974,6 +1016,9 @@ input.slider:disabled {
 /* Run Monitor */
 /* A run's step and progress are the one filled block. The figures sit under it
    on the canvas, and show alone between runs. */
+.run-card:not(:has(*)) {
+  display: none;
+}
 .run-card {
   flex: none;
   margin-bottom: var(--space-3);
@@ -987,6 +1032,17 @@ input.slider:disabled {
   border-radius: var(--radius-card);
   background: var(--color-run);
   color: var(--color-run-ink);
+}
+/* A run waiting for an answer is not moving, so its block is not green. */
+.progress.paused {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
+.progress.paused .progress-track {
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.progress.paused .progress-fill {
+  background: currentColor;
 }
 /* One line, so the block keeps its height as the steps change. */
 .progress-step {
@@ -1087,7 +1143,7 @@ input.slider:disabled {
 }
 .telemetry-chip {
   min-height: 28px;
-  padding: 0 var(--space-3);
+  padding: 0 10px;
   border: 1px solid var(--color-outline);
   border-radius: var(--radius-control);
   background: transparent;
@@ -1189,7 +1245,7 @@ input.slider:disabled {
   margin-top: var(--space-4);
 }
 .blocker .blocker-hint {
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
   font-size: var(--text-caption);
   line-height: 16px;
 }
@@ -1211,6 +1267,36 @@ input.slider:disabled {
   display: block;
   width: 100%;
 }
+.blocker-shot span {
+  display: block;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: 24px;
+  text-align: center;
+}
+/* In a narrow pane the heading keeps the full width, over the text and the shot. */
+@container stock (max-width: 380px) {
+  .blocker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1) var(--space-3);
+  }
+  .blocker-text {
+    display: contents;
+  }
+  .blocker h2 {
+    grid-column: 1 / -1;
+  }
+  .blocker :is(p, .blocker-actions) {
+    grid-column: 1;
+  }
+  .blocker-shot {
+    grid-row: 2 / span 3;
+    grid-column: 2;
+    align-self: start;
+    width: 72px;
+  }
+}
 /* Buttons on an amber or a red surface take that surface's own colours. */
 .button.attention {
   background: var(--color-warn-ink);
@@ -1229,6 +1315,7 @@ input.slider:disabled {
 /* A question the run is waiting on owns the centre pane: amber on the heading
    only, then the screenshot beside the text and its three answers. */
 .question {
+  scroll-margin: var(--space-4);
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(250px, 1fr);
   align-content: start;
@@ -1316,6 +1403,7 @@ input.slider:disabled {
   min-height: 40px;
 }
 .notice {
+  user-select: text;
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -1333,6 +1421,18 @@ input.slider:disabled {
 .notice p {
   flex: 1 1 100%;
   margin: 0;
+}
+/* How a run ended is what the owner comes back for. */
+.notice.outcome p {
+  display: flex;
+  gap: var(--space-2);
+  font-size: var(--text-card);
+  font-weight: 500;
+  line-height: 24px;
+}
+.notice.outcome p svg {
+  flex: none;
+  margin-top: 3px;
 }
 .notice-hint {
   font-size: var(--text-caption);
@@ -1531,8 +1631,7 @@ input.slider:disabled {
   gap: var(--space-1);
 }
 .calendar-head select {
-  width: auto;
-  min-width: 168px;
+  flex: 0 1 168px;
 }
 .calendar-head .link-button {
   margin-left: auto;
@@ -1577,7 +1676,7 @@ input.slider:disabled {
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: clamp(52px, calc((100vh - 372px) / var(--weeks, 5)), 20cqi);
+  height: clamp(52px, calc((100vh - 372px) / var(--weeks, 5)), max(72px, 20cqi));
   padding: 6px var(--space-2);
   border: 0;
   border-radius: inherit;
@@ -1722,20 +1821,80 @@ input.slider:disabled {
 .day-mark svg {
   display: block;
 }
-/* A narrow cell has no room for a word, but keeps its tick, so a saved day still
-   differs from the others by more than its fill. */
+/* The word says it where it fits, and this mark where it does not. */
+.mark-word ~ svg {
+  display: none;
+}
+/* A day with nothing yet is an outline, since a fill means saved. */
+.sides.open {
+  box-shadow: inset 0 0 0 1px var(--color-rule);
+}
+.sides.open .side {
+  background: transparent;
+}
+/* A name cut to a letter says less than none; the day's tooltip has it. */
+@container (max-width: 68px) {
+  .holiday-name {
+    display: none;
+  }
+  .calendar :is(td.current, td.selected) .day-mark:not(.tick) {
+    left: 6px;
+    letter-spacing: -0.02em;
+  }
+}
+/* A noted half says so in words under it, where they fit. */
+.side > svg {
+  display: none;
+}
+/* A narrow cell has no room for a word, but keeps its tick, and a dash for a half
+   noted as having no photo, so the days differ by more than their fill. */
 @container (max-width: 44px) {
-  .day-mark:not(.tick),
+  .side.missing {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 6px;
+    color: var(--color-warn-ink);
+  }
+  .side > svg {
+    display: block;
+  }
+  .mark-word,
   .side img {
     display: none;
+  }
+  .mark-word ~ svg {
+    display: block;
+  }
+  /* A missing day has its mark in the middle, and a half-saved one in the half
+     that is missing. */
+  .calendar .day-mark:not(.tick) {
+    right: 0;
+    left: 0;
+    display: flex;
+    justify-content: center;
+    color: var(--color-warn-ink);
+  }
+  .calendar .sides.worded ~ .day-mark:not(.tick) {
+    left: 50%;
+  }
+  .calendar .sides.worded ~ .day-mark.first:not(.tick) {
+    right: 50%;
+    left: 0;
   }
   .sides:has(img:not([hidden])) ~ .day-number,
   .sides:has(img:not([hidden])) ~ .day-mark.tick {
     background: none;
   }
-  .sides.worded,
-  .calendar :is(td.current, td.selected) .sides.worded {
+  /* The split starts under the number, so it does not cross it. */
+  .sides.worded {
     bottom: 0;
+    padding-top: 28px;
+    background: var(--color-inset);
+  }
+  .calendar :is(td.current, td.selected) .sides.worded {
+    bottom: 5px;
+    padding-top: 23px;
   }
 }
 /* Gaps summary: amber while something is missing, quiet when nothing is. */
@@ -1805,6 +1964,27 @@ input.slider:disabled {
 }
 .gap-chip:hover {
   background: color-mix(in srgb, currentColor 8%, transparent);
+}
+/* Days a run noted as having no photo are not gaps, so they sit beside the
+   chips as words. */
+.gap-aside {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  text-underline-offset: 3px;
+}
+.gap-aside:hover {
+  text-decoration-color: currentColor;
+}
+.gap-hint {
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: 16px;
 }
 .gap-chip strong {
   font-variant-numeric: tabular-nums;
@@ -2021,7 +2201,8 @@ input.slider:disabled {
 .activity-days .bar span {
   display: block;
   height: 100%;
-  background: var(--color-tonal);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--color-outline) 55%, transparent);
 }
 .photos .activity-row-button {
   padding-block: 4px;
@@ -2118,6 +2299,7 @@ input.slider:disabled {
   background: var(--color-scrim);
 }
 .modal {
+  border: 1px solid var(--color-rule);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -2146,7 +2328,7 @@ input.slider:disabled {
   font-size: var(--text-body);
 }
 .modal-body {
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-4) var(--space-4);
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
@@ -2225,34 +2407,64 @@ input.slider:disabled {
   }
 }
 /* Responsive rules */
-@media (max-width: 880px) {
-  .app-shell {
-    height: auto;
-    min-height: 100vh;
+/* Beside the emulator the calendar needs the width more than the panes around it. */
+@media (max-width: 1100px) {
+  .workspace:not(.setup-collapsed) {
+    grid-template-columns:
+      minmax(264px, min(var(--setup-w, 368px), 30vw))
+      8px
+      minmax(290px, 1fr)
+      8px
+      minmax(290px, min(var(--side-w, 400px), 33.5vw));
   }
+}
+/* Leaves room beside it for a check's button. */
+@media (min-width: 881px) and (max-width: 1100px) {
+  button.preflight-shot {
+    width: 84px;
+  }
+}
+@media (max-width: 880px) {
   .topbar {
     flex-wrap: wrap;
   }
   .topbar-center {
     order: 3;
     flex-basis: 100%;
-    padding: 0;
+    padding: 0 var(--space-3);
   }
   .pane-splitter {
     display: none;
   }
   .workspace,
+  .workspace:not(.setup-collapsed),
   .workspace.setup-collapsed {
     gap: var(--space-2);
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
     grid-template-areas: 'setup' 'stock' 'side';
+    /* The panes scroll together under the command bar, which stays. */
+    grid-auto-rows: max-content;
+    align-content: start;
+    overflow-y: auto;
+    scrollbar-color: var(--color-rule) transparent;
   }
   .workspace.setup-collapsed {
     grid-template-areas: 'stock' 'side';
   }
   .workspace:has(.blocker.failed) {
     grid-template-areas: 'stock' 'setup' 'side';
+  }
+  /* The pane is as wide as the window here, so a crop would lose the face. */
+  .last-photo-thumb img {
+    object-fit: contain;
+  }
+  /* The run is what to watch, and then its result. */
+  .workspace.monitor-first {
+    grid-template-areas: 'side' 'setup' 'stock';
+  }
+  .workspace.monitor-first.setup-collapsed {
+    grid-template-areas: 'side' 'stock';
   }
   .question {
     grid-template-columns: minmax(0, 1fr);
@@ -2281,6 +2493,10 @@ input.slider:disabled {
   .event-list {
     flex: none;
     max-height: 480px;
+  }
+  /* Short enough after a run for Setup to show under it. */
+  .workspace.monitor-first:not(.setup-collapsed) .event-list {
+    max-height: 240px;
   }
   .inspector-sides {
     grid-template-columns: minmax(0, 1fr);
@@ -2452,7 +2668,7 @@ input.slider:disabled {
   z-index: 50;
   display: flex;
   flex-direction: column;
-  background: #0a0f0df5;
+  background: #0a0f0dfc;
   color: #ecf2ed;
 }
 .viewer:focus {
@@ -2492,11 +2708,15 @@ input.slider:disabled {
 .viewer-zoom {
   display: inline-flex;
   align-items: center;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-control);
+  overflow: hidden;
   background: #ffffff14;
 }
 .viewer-zoom button {
-  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
   border: 0;
   background: transparent;
   color: #ecf2ed;
@@ -2581,7 +2801,7 @@ input.slider:disabled {
   width: 44px;
   height: 64px;
   border: 0;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-control);
   background: #ffffff14;
   color: #ecf2ed;
 }
@@ -2831,11 +3051,16 @@ input.slider:disabled {
 .palette-input:focus {
   outline: none;
 }
+/* Like the Setup fields, a list with more to scroll to fades out at its foot. */
+.palette-list,
+.modal-body {
+  mask-image: linear-gradient(to top, transparent, #000 var(--space-6));
+}
 .palette-list {
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-4);
   overflow-y: auto;
   list-style: none;
 }
@@ -2855,9 +3080,8 @@ input.slider:disabled {
   background: var(--color-hover);
 }
 .palette-item.disabled {
-  color: var(--color-muted);
+  color: var(--color-subtle);
   cursor: default;
-  opacity: 0.6;
 }
 .palette-list ul {
   margin: 0;
@@ -2895,9 +3119,9 @@ input.slider:disabled {
 }
 /* Preflight screenshot with the points a run taps */
 .preflight-shot {
-  display: block;
-  width: min(100%, 220px);
-  margin: var(--space-3) auto 0;
+  position: relative;
+  flex: none;
+  width: 108px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
@@ -2905,22 +3129,22 @@ input.slider:disabled {
   cursor: zoom-in;
 }
 .preflight-shot img {
+  border-radius: var(--radius-control);
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--radius-control);
-  box-shadow: 0 0 0 1px var(--color-rule-subtle);
-}
-.preflight-shot-frame {
-  position: relative;
-  display: block;
 }
 .preflight-shot svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  /* A tap near the edge keeps its whole mark. */
+  overflow: visible;
   pointer-events: none;
+}
+.preflight-shot .tap-target :is(circle, path) {
+  stroke-width: 30;
 }
 .tap-target circle,
 .tap-target path {
@@ -2930,14 +3154,6 @@ input.slider:disabled {
 }
 .tap-target circle {
   fill: #e2364a2e;
-}
-.preflight-shot-legend {
-  display: block;
-  margin-top: var(--space-2);
-  color: var(--color-subtle);
-  font-size: var(--text-caption);
-  line-height: 16px;
-  text-align: center;
 }
 /* Recent runs, in the History tab and in a fresh window */
 .recent-runs h3 {
@@ -3001,12 +3217,13 @@ input.slider:disabled {
   line-height: 16px;
 }
 .recent-message {
+  display: -webkit-box;
   overflow: hidden;
-  color: var(--color-error-ink);
+  color: var(--color-muted);
   font-size: var(--text-caption);
   line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .thumb-badge {
   position: absolute;

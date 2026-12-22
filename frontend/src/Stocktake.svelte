@@ -22,6 +22,7 @@
     selectedDate = '',
     onSelect = () => {},
     onLoaded = () => {},
+    stopDate = '',
     onFillGaps = () => {},
     onUseDate = () => {},
     onCopy = () => {}
@@ -38,7 +39,6 @@
   let requestId = 0;
   let moving = $state(false);
   let moved = $state(''); // what the last move did
-  let fillNote = $state('');
   let unfiled = $derived(monthFolders ? (stock?.unfiled ?? 0) : 0);
   // The folder and mode the shown month was chosen for.
   let monthFor = '';
@@ -63,7 +63,6 @@
   $effect(() => {
     void [mode, folder];
     moved = '';
-    fillNote = '';
   });
 
   async function moveIntoMonthFolders() {
@@ -129,7 +128,7 @@
   // Opens on the month of the run's current date, else the latest saved date.
   function defaultMonth(result) {
     const dates = (result?.attendance ?? []).map((day) => day.date);
-    return monthOf(current || dates[dates.length - 1]);
+    return monthOf((busy && current) || dates[dates.length - 1]);
   }
 
   function jumpToLatest() {
@@ -220,8 +219,7 @@
       label: (n) =>
         skipWeekends ? `weekday${n === 1 ? '' : 's'} missing` : `day${n === 1 ? '' : 's'} missing`
     },
-    { key: 'oneSided', label: () => 'half saved' },
-    { key: 'noted', label: () => 'with no photo' }
+    { key: 'oneSided', label: () => 'half saved' }
   ];
 
   // The earliest date a run from today needs to reach to cover every gap.
@@ -229,6 +227,9 @@
     const dates = [...gaps.missing, ...gaps.oneSided];
     return dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : '';
   });
+
+  // Setup already stops there, so there is nothing left for Fill gaps to do.
+  let fillSet = $derived(Boolean(fillTarget) && stopDate === fillTarget);
 
   // The one calendar day in the Tab order: the selected date, else today,
   // else the first of the shown month.
@@ -275,7 +276,6 @@
   function fillGaps() {
     if (!fillTarget || busy) return;
     onFillGaps(fillTarget);
-    fillNote = `Stop date set to ${shortDate(fillTarget)} and Continue turned off. Start walks back from the app's date to it, skipping photos already saved.`;
   }
 
   let shownMonth = $derived(month ? monthKey(month) : '');
@@ -465,7 +465,7 @@
   // A half with nothing beside a saved one is a gap, so it is told apart from a
   // day that has nothing yet.
   function sideState(record, side) {
-    return record && (record[side]?.status ?? 'empty');
+    return record ? (record[side]?.status ?? 'empty') : 'pending';
   }
 
   function cellLabel(cell) {
@@ -513,7 +513,7 @@
             {gapCount ? `${gapCount} gap${gapCount === 1 ? '' : 's'}` : 'No gaps'}
             <span>{gapRange}</span>
           </h3>
-          {#if fillTarget}
+          {#if fillTarget && !fillSet}
             <button
               class="button secondary compact"
               type="button"
@@ -540,9 +540,30 @@
                 </button>
               {/if}
             {/each}
+            {#if gaps.noted.length}
+              <button
+                class="gap-aside"
+                type="button"
+                onclick={() => jumpToGap('noted')}
+                title="Not counted as gaps. Show the next of these dates"
+              >
+                {gapCount ? 'and ' : ''}{gaps.noted.length} day{gaps.noted.length === 1 ? '' : 's'} with
+                no photo
+              </button>
+            {/if}
           </div>
         {/if}
-        {#if fillNote}<p class="stock-note" role="status">{fillNote}</p>{/if}
+        {#if fillTarget && !busy}
+          <p class="gap-hint" role="status">
+            {#if fillSet}
+              The stop date is set to {shortDate(fillTarget)}. Start walks back to it and skips
+              photos already saved.
+            {:else}
+              Fill gaps sets the stop date to {shortDate(fillTarget)}. Start then saves what is
+              missing.
+            {/if}
+          </p>
+        {/if}
       </div>
     {/if}
 
@@ -614,6 +635,7 @@
                           'sides',
                           {
                             gap: cell.gap,
+                            open: !cell.record && !cell.gap,
                             saved: cell.mark?.tick,
                             worded: cell.record && cell.mark?.text
                           }
@@ -625,12 +647,18 @@
                             cell.record?.signIn?.status === 'photo' && cell.record.signIn.file,
                             240
                           )}
+                          {#if cell.record?.signIn?.status === 'missing'}
+                            <Icon name="remove" size={16} />
+                          {/if}
                         </span>
                         <span class={['side', sideState(cell.record, 'signOut')]}>
                           {@render photo(
                             cell.record?.signOut?.status === 'photo' && cell.record.signOut.file,
                             240
                           )}
+                          {#if cell.record?.signOut?.status === 'missing'}
+                            <Icon name="remove" size={16} />
+                          {/if}
                         </span>
                       </span>
                     {/if}
@@ -639,11 +667,23 @@
                     </span>
                     {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
                     {#if cell.mark}
-                      <span class={['day-mark', { end: cell.mark.end, tick: cell.mark.tick }]}>
+                      <span
+                        class={[
+                          'day-mark',
+                          {
+                            end: cell.mark.end,
+                            tick: cell.mark.tick,
+                            first: cell.record && !cell.record.signIn
+                          }
+                        ]}
+                      >
                         {#if cell.mark.tick}
                           <Icon name="check" size={16} />
                         {:else}
-                          {cell.mark.text}
+                          <span class="mark-word">{cell.mark.text}</span>
+                          {#if cell.mark.text !== 'No photo'}
+                            <Icon name="priority" size={16} />
+                          {/if}
                         {/if}
                       </span>
                     {/if}

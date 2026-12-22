@@ -4,8 +4,13 @@
   import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
   import { opensPicker } from './dateField.js';
   import {
+    asSentence,
     dayMonth,
+    describeFailure,
+    describeGrid,
     describeStep,
+    countSkippedDays,
+    describeEvent,
     humaniseDates,
     monthEnd,
     monthName,
@@ -155,6 +160,7 @@
   let message = $state('');
   let current = $state('');
   let saved = $state(0);
+  let alreadyCount = $state(0);
   let skippedCount = $state(0);
   let notedCount = $state(0);
   let retryCount = $state(0);
@@ -286,6 +292,14 @@
     return 'The number of photos in the app is not known in advance';
   });
 
+  // How the run ended, in one line for the monitor.
+  let outcome = $derived.by(() => {
+    if (busy || runCheck || !['finished', 'stopped'].includes(status) || !runMode) return null;
+    const photos = `${saved} ${saved === 1 ? 'photo' : 'photos'} saved`;
+    const reached = runMode === 'attendance' && current ? `, back to ${dayMonth(current)}` : '';
+    return { title: runOutcomes[status], text: `${photos}${reached}.` };
+  });
+
   const runOutcomes = { finished: 'Finished', stopped: 'Stopped', error: 'Failed' };
 
   // What the run is doing now. The readable log leaves these steps out.
@@ -402,16 +416,30 @@
       const from = reached && (!feedFrom || reached < feedFrom) ? reached : feedFrom;
       return {
         label: `Resume ${from ? `from ${shortDate(from)}` : feedMonths}`,
+        note: 'Resuming skips the photos already saved.',
         continueRun: false,
         feedFrom: from
       };
     }
-    if (mode === 'activity') return { label: `Resume ${shortDate(date)}`, continueRun: false };
+    if (mode === 'activity')
+      return {
+        label: `Resume ${shortDate(date)}`,
+        note: 'Open the first unsaved photo in the app first.',
+        continueRun: false
+      };
     const earliest = stock?.attendance?.[0]?.date;
     if (earliest && current && earliest >= current) {
-      return { label: `Resume from ${shortDate(earliest)}`, continueRun: true };
+      return {
+        label: `Resume from ${shortDate(earliest)}`,
+        note: 'Goes straight back to that date and carries on.',
+        continueRun: true
+      };
     }
-    return { label: "Run again from the app's date", continueRun: false };
+    return {
+      label: 'Run again',
+      note: 'A new run starts at the date open in the app and skips the photos already saved.',
+      continueRun: false
+    };
   });
 
   let runSummary = $derived.by(() => {
@@ -453,10 +481,12 @@
   // Progress lines worth keeping in the readable log.
   const readableProgress = /^(Skipped|Already|Reached|Stopped|Starting|Checked)/;
 
-  function isSkippedProgress(event) {
-    return (
-      event.kind === 'progress' && /^(Skipped|Already saved|.+already saved)/i.test(event.message)
-    );
+  function isSkippedDays(event) {
+    return event.kind === 'progress' && countSkippedDays(event.message) > 0;
+  }
+
+  function isAlreadySaved(event) {
+    return event.kind === 'progress' && /already saved/i.test(event.message);
   }
 
   function isNotedMissing(event) {
@@ -495,6 +525,32 @@
     logFilter = logFilter === kind ? 'all' : kind;
   }
 
+  // The preflight check as one verdict, with what failed, what passed and the
+  // optional tools that are not installed.
+  let doctor = $derived.by(() => {
+    if (!doctorReport) return null;
+    const items = doctorReport.items.map((item) =>
+      item.status === 'ok' && /^not found; optional/.test(item.detail)
+        ? { ...item, status: 'absent' }
+        : item
+    );
+    const problems = items.filter((item) => item.status === 'fail' || item.status === 'warn');
+    const failed = problems.filter((item) => item.status === 'fail').length;
+    const grid = describeGrid(items.find((item) => item.label === 'Attendance grid')?.detail ?? '');
+    return {
+      ok: !failed,
+      title: failed ? 'Not ready to start' : 'Check passed',
+      text: failed
+        ? ''
+        : grid
+          ? `The attendance grid is open on ${grid}.`
+          : 'Small Wonder is open on the device.',
+      problems,
+      rest: items.filter((item) => !problems.includes(item)),
+      passed: items.filter((item) => item.status === 'ok').length
+    };
+  });
+
   // What stops a run from starting or going on, shown at the top of the centre
   // pane. A missing-photo question has a screen of its own there.
   let blocker = $derived.by(() => {
@@ -508,7 +564,8 @@
   let shownEvents = $derived.by(() => {
     const source = frozenEvents ?? events;
     if (logFilter === 'saved') return source.filter((event) => event.kind === 'saved');
-    if (logFilter === 'skipped') return source.filter(isSkippedProgress);
+    if (logFilter === 'skipped') return source.filter(isSkippedDays);
+    if (logFilter === 'already') return source.filter(isAlreadySaved);
     if (logFilter === 'noted') return source.filter(isNotedMissing);
     if (logFilter === 'retry') return source.filter((event) => event.kind === 'retry');
     if (logFilter === 'issues') {
@@ -522,9 +579,15 @@
     return source.filter(
       (event) =>
         (event.kind !== 'progress' || readableProgress.test(event.message)) &&
-        !(event.kind === status && event.message === message)
+        !(event.kind === status && event.message === message) &&
+        !(event.kind === 'question' && question)
     );
   });
+
+  // A window that has not run anything shows the last runs in place of a log.
+  let showRecent = $derived(
+    !busy && !events.length && logFilter === 'all' && recentRuns.length > 0
+  );
 
   let throughputText = $derived.by(() => {
     const parts = [];
@@ -532,11 +595,11 @@
       const rate = elapsedSeconds / saved;
       parts.push(rate >= 10 ? `${Math.round(rate)}s / photo` : `${rate.toFixed(1)}s / photo`);
     }
-    if (busy && daysTotal > 0 && daysDone > 0 && elapsedSeconds >= 3) {
+    if (busy && !question && daysTotal > 0 && daysDone > 0 && elapsedSeconds >= 3) {
       const remainingDays = Math.max(0, daysTotal - daysDone);
       if (remainingDays > 0) {
         const eta = Math.round((elapsedSeconds / daysDone) * remainingDays);
-        parts.push(`~${formatElapsed(eta)} remaining`);
+        parts.push(eta < 60 ? 'under a minute left' : `about ${Math.round(eta / 60)} min left`);
       }
     }
     return parts.join(' · ');
@@ -547,7 +610,7 @@
   );
 
   let heartbeatText = $derived.by(() => {
-    if (!busy || sinceProgressSeconds < 8) return '';
+    if (!busy || question || sinceProgressSeconds < 8) return '';
     if (stallMinutes > 0) {
       return `Last progress ${sinceProgressSeconds}s ago · stall alert at ${stallMinutes * 60}s`;
     }
@@ -566,6 +629,11 @@
           logMode = logMode === 'verbose' ? 'readable' : 'verbose';
           saveSettingsNow();
         }
+      },
+      {
+        label: 'Saved photos only',
+        checked: logFilter === 'saved',
+        action: () => toggleLogFilter('saved')
       },
       { separator: true },
       { label: 'Open folder', disabled: !output.trim(), action: () => openPath(output) },
@@ -898,8 +966,7 @@
     }
   }
 
-  // The result can land below the fold, so the first
-  // failure is scrolled into view, or the whole list when nothing failed.
+  // The result can land below the fold, so it is scrolled into view.
   async function runDoctor() {
     if (checkingDoctor || busy) return;
     checkingDoctor = true;
@@ -918,8 +985,7 @@
       checkingDoctor = false;
     }
     await tick();
-    const target = doctorList?.querySelector('.doctor-fail') ?? doctorList;
-    target?.scrollIntoView({ block: 'nearest' });
+    doctorList?.scrollIntoView({ block: 'nearest' });
   }
 
   // Opens Small Wonder on the device, then checks the screen again once the
@@ -981,14 +1047,18 @@
       lastProgressAt = Date.now();
       sinceProgressSeconds = 0;
     }
-    if (event.kind === 'error' && event.diagnosticsDir) {
-      loadFailureShot(event.diagnosticsDir);
+    // The folder comes with the warning just before the error.
+    if (event.kind === 'error' && diagnosticsDir) {
+      loadFailureShot(diagnosticsDir);
     }
     if (event.kind === 'retry') {
       retryCount += 1;
     }
-    if (isSkippedProgress(event)) {
-      skippedCount += 1;
+    if (isAlreadySaved(event)) {
+      alreadyCount += 1;
+    }
+    if (isSkippedDays(event)) {
+      skippedCount += countSkippedDays(event.message);
     }
     if (isNotedMissing(event)) {
       notedCount += 1;
@@ -1171,6 +1241,7 @@
     message = '';
     current = '';
     saved = 0;
+    alreadyCount = 0;
     skippedCount = 0;
     notedCount = 0;
     retryCount = 0;
@@ -1379,9 +1450,6 @@
       until = chosenDate;
     }
   }
-
-  // The record of the last run, shown in a fresh window before any run.
-  let lastRecord = $derived(!busy && !events.length ? (recentRuns[0] ?? null) : null);
 
   function formatRunStart(iso) {
     const when = new Date(iso);
@@ -1711,9 +1779,8 @@
 </svelte:head>
 
 <!-- Past runs, newest first, each with its log. -->
-{#snippet recentRunList(titled)}
+{#snippet recentRunList()}
   <div class="recent-runs">
-    {#if titled}<h3>Recent runs</h3>{/if}
     <ol>
       {#each recentRuns as record, index (index)}
         <li class={`recent-${record.status}`} oncontextmenu={(event) => runMenu(event, record)}>
@@ -1728,7 +1795,9 @@
               )}{record.retries ? ` · ${countRetries(record.retries)}` : ''}
             </span>
             {#if record.status === 'error' && record.message}
-              <span class="recent-message" title={record.message}>{record.message}</span>
+              <span class="recent-message" title={describeFailure(record.message)}>
+                {describeFailure(record.message)}
+              </span>
             {/if}
           </div>
           {#if record.logFile}
@@ -1779,7 +1848,7 @@
         <strong>{(busy ? runMode : mode) === 'activity' ? 'Activity' : 'Attendance'}</strong>
         <span class="topbar-meta">{runSummary}</span>
         {#if output.trim()}
-          <span class="path-text topbar-path" title={output}>{output}</span>
+          <span class="path-text topbar-path keep-end" title={output}><bdi>{output}</bdi></span>
         {/if}
       </div>
     {/if}
@@ -1838,7 +1907,11 @@
   <main
     class={[
       'workspace',
-      { 'setup-collapsed': setupCollapsed, 'is-resizing': Boolean(draggingSplitter) }
+      {
+        'setup-collapsed': setupCollapsed,
+        'is-resizing': Boolean(draggingSplitter),
+        'monitor-first': (busy && !question) || ['finished', 'stopped'].includes(status)
+      }
     ]}
     style:--setup-w={`${setupWidth}px`}
     style:--side-w={`${sideWidth}px`}
@@ -1959,7 +2032,7 @@
                       ? 'Goes through the posts of these months in the Activities feed without opening them.'
                       : feed
                         ? 'Opens each post of these months in the Activities feed and saves all its photos, named by the post date and time.'
-                        : 'Saves from the photo open in the app, swiping until the photos repeat.'}
+                        : 'Off: saves from the photo open in the app, swiping until the photos repeat.'}
                   </p>
                 </div>
               {/if}
@@ -2118,7 +2191,7 @@
                   <p class="help">
                     {continueRun
                       ? 'Jumps straight back to the oldest saved date in this folder and carries on from there.'
-                      : 'Starts from the date the app shows, usually today.'}
+                      : 'Off: starts from the date the app shows, usually today.'}
                   </p>
                 </div>
               {/if}
@@ -2132,6 +2205,7 @@
                   <input
                     class="path-input"
                     id="output"
+                    title={output}
                     bind:value={output}
                     spellcheck="false"
                     required
@@ -2155,82 +2229,108 @@
                 </button>
               </div>
 
-              {#if doctorReport}
-                <ul class="doctor-list" role="status" bind:this={doctorList}>
-                  {#each doctorReport.items as item, idx (idx)}
-                    <li class={`doctor-${item.status}`}>
-                      <span class="doctor-icon" aria-hidden="true">
-                        {#if item.status === 'ok'}
-                          <Icon name="check" size={16} />
-                        {:else if item.status === 'warn'}
-                          <Icon name="priority" size={16} />
-                        {:else}
-                          <Icon name="close" size={16} />
-                        {/if}
-                      </span>
-                      <span class="doctor-text">
-                        <strong>{item.label}:</strong>
-                        {item.detail}
-                        {#if item.action === 'launch'}
-                          <button
-                            class="button secondary compact doctor-action"
-                            type="button"
-                            onclick={launchApp}
-                            disabled={launchingApp || checkingDoctor}
-                          >
-                            {launchingApp ? 'Opening…' : 'Open Small Wonder'}
-                          </button>
-                        {/if}
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-
-              {#if preflightShot}
-                <button
-                  class="preflight-shot"
-                  type="button"
-                  onclick={() =>
-                    viewScreenshot(
-                      preflightShot.src,
-                      'Device screen at the preflight check',
-                      preflightShot.overlay
-                    )}
-                  title="Enlarge the device screen"
-                >
-                  <span class="preflight-shot-frame">
-                    <img src={preflightShot.src} alt="Device screen at the preflight check" />
-                    <svg
-                      viewBox={`0 0 ${preflightShot.overlay.width} ${preflightShot.overlay.height}`}
-                      preserveAspectRatio="none"
-                      aria-hidden="true"
+              {#if doctor}
+                <div class="doctor" role="status" bind:this={doctorList}>
+                  {#if preflightShot}
+                    <button
+                      class="preflight-shot"
+                      type="button"
+                      onclick={() =>
+                        viewScreenshot(
+                          preflightShot.src,
+                          'Device screen at the preflight check',
+                          doctor.ok ? preflightShot.overlay : null
+                        )}
+                      title="Enlarge the device screen"
                     >
-                      {#each preflightShot.overlay.targets as target (target.label)}
-                        <g class="tap-target" transform={`translate(${target.x} ${target.y})`}>
-                          <circle r="70" />
-                          <path d="M-110 0h70M40 0h70M0 -110v70M0 40v70" />
-                        </g>
-                      {/each}
-                    </svg>
-                  </span>
-                  <span class="preflight-shot-legend">
-                    {preflightShot.overlay.targets.map((target) => target.label).join(' · ')}
-                  </span>
-                </button>
+                      <img src={preflightShot.src} alt="Device screen at the preflight check" />
+                      <!-- The taps mean nothing on another screen. -->
+                      {#if doctor.ok}<svg
+                          viewBox={`0 0 ${preflightShot.overlay.width} ${preflightShot.overlay.height}`}
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          {#each preflightShot.overlay.targets as target (target.label)}
+                            <g class="tap-target" transform={`translate(${target.x} ${target.y})`}>
+                              <circle r="90" />
+                              <path d="M-140 0h90M50 0h90M0 -140v90M0 50v90" />
+                            </g>
+                          {/each}
+                        </svg>{/if}
+                    </button>
+                  {/if}
+                  <div class="doctor-result">
+                    <strong class={['doctor-title', doctor.ok ? 'doctor-ok' : 'doctor-fail']}>
+                      <span class="doctor-icon" aria-hidden="true">
+                        <Icon name={doctor.ok ? 'check' : 'close'} size={16} />
+                      </span>
+                      <span class="doctor-text">{doctor.title}</span>
+                    </strong>
+                    {#if doctor.text}<p>{doctor.text}</p>{/if}
+                    {#if preflightShot && doctor.ok}
+                      <p class="help">
+                        The red marks are the points a run taps. Select the picture to enlarge it.
+                      </p>
+                    {/if}
+                    {#if doctor.problems.length}
+                      <ul class="doctor-list">
+                        {#each doctor.problems as item, idx (idx)}
+                          <li>
+                            <strong>{item.label}</strong>
+                            {asSentence(item.detail)}
+                            {#if item.action === 'launch'}
+                              <button
+                                class="button secondary compact doctor-action"
+                                type="button"
+                                onclick={launchApp}
+                                disabled={launchingApp || checkingDoctor}
+                              >
+                                {launchingApp ? 'Opening…' : 'Open Small Wonder'}
+                              </button>
+                            {/if}
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
+                    {#if doctor.rest.length}
+                      <details class="doctor-rest">
+                        <summary>
+                          {doctor.passed}
+                          {doctor.passed === 1 ? 'check' : 'checks'} passed
+                        </summary>
+                        <ul>
+                          {#each doctor.rest as item, idx (idx)}
+                            <li class={`doctor-${item.status}`}>
+                              <span class="doctor-icon" aria-hidden="true">
+                                <Icon name={item.status === 'ok' ? 'check' : 'remove'} size={16} />
+                              </span>
+                              <span class="doctor-text">
+                                <strong>{item.label}:</strong>
+                                {describeGrid(item.detail)
+                                  ? `open on ${describeGrid(item.detail)}`
+                                  : item.detail}
+                              </span>
+                            </li>
+                          {/each}
+                        </ul>
+                      </details>
+                    {/if}
+                  </div>
+                </div>
               {/if}
             </fieldset>
           </div>
 
           <div class="actions">
             {#if !busy}
-              <p class="help">
-                {mode === 'activity' && feed
-                  ? `Open Activities in the Android app. The run finds the ${feedFrom ? 'date' : 'month'} in the feed.`
-                  : mode === 'activity'
-                    ? 'Open the first unsaved activity photo in the Android app.'
-                    : 'Open the attendance grid in the Android app.'}
-              </p>
+              <!-- A passed check has just said that the right screen is open. -->
+              {#if !doctor?.ok}<p class="help">
+                  {mode === 'activity' && feed
+                    ? `Open Activities in the Android app. The run finds the ${feedFrom ? 'date' : 'month'} in the feed.`
+                    : mode === 'activity'
+                      ? 'Open the first unsaved activity photo in the Android app.'
+                      : 'Open the attendance grid in the Android app.'}
+                </p>{/if}
               {#if !tipDismissed}
                 <p class="help preflight-tip">
                   Turn off app notifications on the device.
@@ -2252,7 +2352,10 @@
                 </button>
               {:else}
                 <button
-                  class="button primary primary-cta"
+                  class={[
+                    'button primary-cta',
+                    blocker === 'failed' && resume ? 'secondary' : 'primary'
+                  ]}
                   type="submit"
                   disabled={!ready}
                   aria-describedby={blocker === 'device' ? 'blocker-text' : undefined}
@@ -2339,7 +2442,7 @@
             </p>
             <div class="question-actions">
               <button
-                class="button primary"
+                class="button secondary"
                 type="button"
                 disabled={answering}
                 onclick={() => answerQuestion('missing')}
@@ -2360,12 +2463,12 @@
                 disabled={answering}
                 onclick={() => answerQuestion('stop')}
               >
-                Stop run <kbd>S</kbd>
+                Photo is there, stop <kbd>S</kbd>
               </button>
             </div>
             <p class="help">
-              "Photo is missing" saves a note with the time and carries on. "Stop run" saves
-              diagnostics, for a photo the app shows that would not download.
+              "Photo is missing" saves a note with the time and carries on. "Photo is there, stop"
+              ends the run and saves diagnostics, to find out why it would not download.
             </p>
           </div>
         </div>
@@ -2374,10 +2477,18 @@
           <div class="blocker failed" role="alert">
             <div class="blocker-text">
               <h2>{runMode === 'activity' ? 'The activity run' : 'The attendance run'} failed</h2>
-              <p id="blocker-text">{humaniseDates(message)}</p>
+              <p id="blocker-text">{describeFailure(message)}</p>
+              {#if resume}
+                <p class="blocker-hint">{ready ? resume.note : 'Connect a ready device first.'}</p>
+              {/if}
               <div class="blocker-actions">
                 {#if resume}
-                  <button class="button danger" type="button" disabled={!ready} onclick={resumeRun}>
+                  <button
+                    class="button primary"
+                    type="button"
+                    disabled={!ready}
+                    onclick={resumeRun}
+                  >
                     {resume.label}
                   </button>
                 {/if}
@@ -2392,7 +2503,6 @@
                 {/if}
                 <button class="link-button" type="button" onclick={dismissFailure}>Dismiss</button>
               </div>
-              {#if resume && !ready}<p class="blocker-hint">Connect a ready device first.</p>{/if}
             </div>
             {#if failureShot}
               <button
@@ -2402,6 +2512,7 @@
                 title="Enlarge the device screen"
               >
                 <img src={failureShot} alt="Device screen when the run failed" />
+                <span>Enlarge</span>
               </button>
             {/if}
           </div>
@@ -2442,6 +2553,7 @@
           bind:this={stocktakeRef}
           onSelect={selectDate}
           onLoaded={(next) => (stock = next)}
+          stopDate={continueRun ? '' : until}
           onFillGaps={fillGaps}
           onUseDate={pickDateFromStocktake}
           onCopy={(text) => copyText(text)}
@@ -2477,7 +2589,7 @@
             title={tab.id === 'history' ? tab.label : `${tab.label} (Ctrl+3)`}
           >
             <span>{tab.label}</span>
-            {#if tab.id === 'monitor' && busy}
+            {#if tab.id === 'monitor' && busy && sideTab !== 'monitor'}
               <span class="side-tab-badge live"><span class="tiny-dot"></span>{saved}</span>
             {:else if tab.id === 'day' && selectedDate}
               <span class="side-tab-badge">{dayMonth(selectedDate)}</span>
@@ -2548,7 +2660,7 @@
               {@attach (log) => void (log.scrollTop = log.scrollHeight)}>{historyLog.text}</pre>
           </div>
         {:else if recentRuns.length}
-          {@render recentRunList(false)}
+          {@render recentRunList()}
         {:else}
           <div class="empty-events">
             <strong>No runs yet</strong>
@@ -2593,7 +2705,7 @@
 
         <div class="run-card">
           {#if busy}
-            <div class="progress">
+            <div class={['progress', { paused: question }]}>
               <span class="progress-step" title={currentStep}>{currentStep || headerText}</span>
               <div
                 class={['progress-track', { indeterminate: progressPercent === null }]}
@@ -2612,36 +2724,61 @@
             </div>
           {/if}
 
-          <div class="run-summary">
-            <div>
-              <span class="summary-label">{lastRecord ? 'Last run saved' : 'Saved'}</span>
-              <strong>{lastRecord ? lastRecord.saved : saved}</strong>
+          {#if message && status !== 'error'}
+            <div
+              class={['notice', { 'success-message': status === 'finished', outcome }]}
+              role="status"
+            >
+              <p>
+                {#if outcome}
+                  {#if status === 'finished'}<Icon name="check" size={18} />{/if}
+                  {outcome.title}: {outcome.text}{:else}{humaniseDates(message)}{/if}
+              </p>
+              {#if resume}
+                <button
+                  class="button primary compact"
+                  type="button"
+                  disabled={!ready}
+                  onclick={resumeRun}
+                >
+                  {resume.label}
+                </button>
+                {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
+              {/if}
+              {#if status === 'finished' && output.trim()}
+                <button class="link-button" type="button" onclick={() => openPath(output)}>
+                  Open folder
+                </button>
+              {/if}
             </div>
-            {#if runMode === 'attendance' && busy}
+          {/if}
+
+          <!-- With nothing run yet, the recent runs below say all of this. -->
+          {#if busy || events.length || !recentRuns.length}
+            <div class="run-summary">
               <div>
-                <span class="summary-label">Dates read</span>
-                <strong>{pagesRead}</strong>
+                <span class="summary-label">Saved</span>
+                <strong>{saved}</strong>
               </div>
-            {/if}
-            {#if current || busy}
+              {#if runMode === 'attendance' && (busy || pagesRead)}
+                <div>
+                  <span class="summary-label">Dates read</span>
+                  <strong>{pagesRead}</strong>
+                </div>
+              {/if}
+              {#if current || busy}
+                <div>
+                  <span class="summary-label">{busy ? 'Current date' : 'Last date'}</span>
+                  <strong>{current ? dayMonth(current) : '—'}</strong>
+                </div>
+              {/if}
               <div>
-                <span class="summary-label">Current date</span>
-                <strong>{current ? dayMonth(current) : '—'}</strong>
+                <span class="summary-label">Elapsed</span>
+                <strong class="summary-time">
+                  {runStartedAt ? formatElapsed(elapsedSeconds) : '—'}
+                </strong>
               </div>
-            {/if}
-            <div>
-              <span class="summary-label">
-                {lastRecord && !runStartedAt ? 'Last run took' : 'Elapsed'}
-              </span>
-              <strong class="summary-time">
-                {runStartedAt
-                  ? formatElapsed(elapsedSeconds)
-                  : lastRecord
-                    ? formatElapsed(lastRecord.seconds)
-                    : '—'}
-              </strong>
-            </div>
-          </div>
+            </div>{/if}
         </div>
 
         {#if throughputText || heartbeatText}
@@ -2653,7 +2790,7 @@
           </div>
         {/if}
 
-        {#if saved || skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
+        {#if alreadyCount || skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
           <div class="telemetry-strip" role="group" aria-label="Filter run log">
             {#if logFilter !== 'all'}
               <button
@@ -2665,14 +2802,14 @@
                 All
               </button>
             {/if}
-            {#if saved}
+            {#if alreadyCount}
               <button
                 class="telemetry-chip"
                 type="button"
-                aria-pressed={logFilter === 'saved'}
-                onclick={() => toggleLogFilter('saved')}
+                aria-pressed={logFilter === 'already'}
+                onclick={() => toggleLogFilter('already')}
               >
-                {saved} saved
+                {alreadyCount} already saved
               </button>
             {/if}
             {#if skippedCount}
@@ -2682,7 +2819,8 @@
                 aria-pressed={logFilter === 'skipped'}
                 onclick={() => toggleLogFilter('skipped')}
               >
-                {skippedCount} skipped
+                {skippedCount}
+                {skippedCount === 1 ? 'day' : 'days'} skipped
               </button>
             {/if}
             {#if notedCount}
@@ -2719,37 +2857,19 @@
           </div>
         {/if}
 
-        {#if message && status !== 'error'}
-          <div class={['notice', { 'success-message': status === 'finished' }]} role="status">
-            <p>{humaniseDates(message)}</p>
-            {#if resume}
-              <button
-                class="button primary compact"
-                type="button"
-                disabled={!ready}
-                onclick={resumeRun}
-              >
-                {resume.label}
-              </button>
-              {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
-            {/if}
-            {#if status === 'finished' && output.trim()}
-              <button class="link-button" type="button" onclick={() => openPath(output)}>
-                Open folder
-              </button>
-            {/if}
-          </div>
-        {/if}
-
         <div class="event-heading">
-          <h3>Run log</h3>
-          <span>
-            {totalEvents
-              ? totalEvents > events.length
-                ? `${totalEvents} events, latest ${events.length} shown`
-                : `${totalEvents} ${totalEvents === 1 ? 'event' : 'events'}`
-              : 'Waiting for a run'}
-          </span>
+          {#if showRecent}
+            <h3>Recent runs</h3>
+          {:else}
+            <h3>Run log</h3>
+            <span>
+              {totalEvents
+                ? totalEvents > events.length
+                  ? `${totalEvents} events, latest ${events.length} shown`
+                  : `${totalEvents} ${totalEvents === 1 ? 'event' : 'events'}`
+                : 'Waiting for a run'}
+            </span>
+          {/if}
           <button
             class="icon-button"
             type="button"
@@ -2791,7 +2911,7 @@
                   <div>
                     <p>
                       <span class="visually-hidden">{eventLabels[event.kind] ?? event.kind}:</span>
-                      {event.message}
+                      {logMode === 'verbose' ? event.message : describeEvent(event)}
                     </p>
                     {#if logMode === 'verbose' && event.file}
                       <small title={event.file}>{event.file}</small>
@@ -2802,8 +2922,8 @@
               {/each}
             </ol>
           </div>
-        {:else if !events.length && logFilter === 'all' && recentRuns.length}
-          {@render recentRunList(true)}
+        {:else if showRecent}
+          {@render recentRunList()}
         {:else}
           <div class="empty-events">
             <div class="empty-lines" aria-hidden="true">

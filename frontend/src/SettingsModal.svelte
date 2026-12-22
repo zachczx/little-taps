@@ -109,7 +109,7 @@
             <p class="help">
               {stocktakePhotos
                 ? 'Keeps small copies of the photos on this PC so they load quickly. Turning this off deletes the copies.'
-                : 'Shows plain marks and bars. Day details still shows the photos.'}
+                : 'Off: shows plain marks and bars. Day details still shows the photos.'}
             </p>
           </div>
         </section>
