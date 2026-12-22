@@ -636,6 +636,7 @@ input.slider:disabled {
 }
 /* The label comes first and the switch sits at the end of the row. */
 .switch {
+  position: relative;
   display: flex;
   flex-direction: row-reverse;
   align-items: center;
@@ -691,6 +692,7 @@ input.slider:disabled {
   opacity: 0.6;
 }
 .stall-minutes {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1331,7 +1333,10 @@ input.slider:disabled {
 .log-freeze-banner:hover {
   background: color-mix(in srgb, var(--color-toast-ink) 12%, var(--color-toast));
 }
+/* Keep the visually-hidden kind labels inside the list's scroll clip rather
+   than escaping to .event-list-wrap and making .monitor scroll too. */
 .event-list {
+  position: relative;
   list-style: none;
   padding: 0;
   margin: 0;
