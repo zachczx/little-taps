@@ -96,9 +96,10 @@ export function describeStep(message) {
   return `${shortDate(date)}: ${signIn ? `in ${signIn}` : 'no sign-in'}, ${signOut ? `out ${signOut}` : 'no sign-out'}`;
 }
 
-// A row of the readable log. A saved attendance photo names its day, which the
-// scraper's message leaves out.
+// A row of the readable log. A failure reads as it does in the centre pane, and a
+// saved attendance photo names its day, which the scraper's message leaves out.
 export function describeEvent(event) {
+  if (event.kind === 'error') return describeFailure(event.message);
   const read = /^Saved (sign-in|sign-out) attendance photo$/.exec(event.message);
   if (!read || !event.current) return event.message;
   return `${read[1] === 'sign-in' ? 'Sign-in' : 'Sign-out'} saved, ${event.current}`;
