@@ -22,10 +22,10 @@
   --color-alert-fill: #f6c945;
   --color-alert-fill-ink: #16140c;
   --color-missing: #cf8726;
-  --color-missing-ink: #ffffff;
+  --color-missing-ink: #1a1206;
   --color-error: #c62828;
   --color-on-error: #ffffff;
-  --color-success: #1b7f45;
+  --color-success: #18733e;
   --color-on-success: #f3fff7;
   /* Tonal semantic containers for multi-line banners, warnings, and questions. */
   --color-warn-surface: #fbf3dc;
@@ -78,10 +78,10 @@
   --color-alert-fill-ink: #16140c;
   --color-missing: #d9984a;
   --color-missing-ink: #1a1206;
-  --color-error: #d64545;
+  --color-error: #cf3c3c;
   --color-on-error: #ffffff;
   --color-success: #2e9a5d;
-  --color-on-success: #f3fff7;
+  --color-on-success: #0c1712;
   --color-warn-surface: #282213;
   --color-warn-border: #785d1e;
   --color-warn-ink: #f6dda4;

@@ -235,16 +235,18 @@ kbd {
 }
 /* Three-zone resizable workspace: collapsible Setup rail on the left, Stocktake
    canvas in the centre, and the non-destructive Monitor / Day side pane on the right. */
+/* The outer panes give way before the workspace overflows. The three minimums
+   and both splitters add up to 858px, inside the 860px stacking breakpoint. */
 .workspace {
   display: grid;
   flex: 1;
   min-height: 0;
   grid-template-columns:
-    clamp(280px, var(--setup-w, 368px), 36vw)
+    minmax(264px, min(var(--setup-w, 368px), 36vw))
     7px
-    minmax(300px, 1fr)
+    minmax(290px, 1fr)
     7px
-    clamp(300px, var(--side-w, 400px), 40vw);
+    minmax(290px, min(var(--side-w, 400px), 40vw));
   grid-template-areas: 'setup split-left stock split-right side';
 }
 .workspace.setup-collapsed {
@@ -720,7 +722,7 @@ input.slider:disabled {
   color: var(--color-on-error);
 }
 .button.stop:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-error), var(--color-ink) 15%);
+  background: color-mix(in srgb, var(--color-error), black 12%);
 }
 .button.stop:disabled {
   opacity: 0.6;
@@ -751,6 +753,12 @@ input.slider:disabled {
   background: #ffffff24;
   color: var(--color-action-ink);
   font-weight: 500;
+}
+/* A narrow Setup pane has no room for the shortcut beside the label. */
+@container (max-width: 300px) {
+  .cta-kbd {
+    display: none;
+  }
 }
 .icon-button {
   display: inline-flex;
@@ -853,6 +861,10 @@ input.slider:disabled {
   flex-direction: column;
   gap: 6px;
 }
+.doctor-list,
+.doctor-list li {
+  scroll-margin-bottom: calc(var(--actions-h, 0px) + var(--space-4));
+}
 .doctor-list li {
   display: flex;
   align-items: flex-start;
@@ -871,16 +883,15 @@ input.slider:disabled {
 .doctor-warn .doctor-icon {
   color: var(--color-alert);
 }
-.doctor-fail .doctor-icon {
-  color: var(--color-error);
-}
+.doctor-fail .doctor-icon,
 .doctor-fail .doctor-text {
-  color: var(--color-error);
+  color: var(--color-error-ink);
 }
 .doctor-text {
   overflow-wrap: anywhere;
 }
 .actions {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1520,7 +1531,9 @@ input.slider:disabled {
 }
 .calendar-jump {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
 }
 .calendar-select {
@@ -1620,19 +1633,15 @@ input.slider:disabled {
   box-shadow: inset 0 0 0 1.5px var(--color-missing);
   opacity: 1;
 }
+/* Today is a filled pill around the number, which fits a cell of any width. */
 .calendar td.today .day-number {
-  color: var(--color-action);
-  font-weight: 700;
-}
-.today-label {
-  margin-left: var(--space-1);
+  width: fit-content;
+  margin-left: -5px;
   padding: 0 5px;
   border-radius: 999px;
   background: var(--color-action);
   color: var(--color-action-ink);
-  font-size: 11px;
-  font-weight: 600;
-  vertical-align: 1px;
+  font-weight: 700;
 }
 .rest-swatch {
   width: 14px;
@@ -1958,7 +1967,7 @@ input.slider:disabled {
 }
 .activity-row-button {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto 44px;
+  grid-template-columns: 96px minmax(0, 1fr) auto minmax(24px, 44px);
   align-items: center;
   gap: var(--space-3);
   width: 100%;
@@ -2302,6 +2311,11 @@ input.slider:disabled {
 /* Windows contrast themes: let system colours through, but keep the marks
    that carry data, such as calendar bars and run state, visible. */
 @media (forced-colors: active) {
+  .calendar td.today .day-number {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
   .button,
   .mode-switch button,
   .rail-toggle,

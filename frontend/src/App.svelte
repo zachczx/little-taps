@@ -1,5 +1,5 @@
 <script>
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
@@ -16,6 +16,10 @@
     const m = String(now.getMonth() + 1).padStart(2, '0');
     const d = String(now.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
+  }
+
+  function countRetries(count) {
+    return `${count} ${count === 1 ? 'retry' : 'retries'}`;
   }
 
   function formatElapsed(totalSeconds) {
@@ -63,6 +67,9 @@
   let theme = $state(storedTheme());
   let setupWidth = $state(368);
   let sideWidth = $state(400);
+  // Height of the sticky Start bar, which covers the end of the Setup pane.
+  let actionsHeight = $state(0);
+  let doctorList = $state(null);
   let setupCollapsed = $state(false);
   let autoCollapsedSetup = false;
   let draggingSplitter = $state('');
@@ -525,7 +532,7 @@
 
   let statusText = $derived(
     {
-      idle: 'Ready to start',
+      idle: ready ? 'Ready to start' : refreshing ? 'Looking for a device' : 'No device ready',
       starting: 'Starting',
       running: 'Running',
       stopping: 'Stopping',
@@ -759,6 +766,8 @@
     }
   }
 
+  // The result can land below the fold, behind the Start bar, so the first
+  // failure is scrolled into view, or the whole list when nothing failed.
   async function runDoctor() {
     if (checkingDoctor || busy) return;
     checkingDoctor = true;
@@ -776,6 +785,9 @@
     } finally {
       checkingDoctor = false;
     }
+    await tick();
+    const target = doctorList?.querySelector('.doctor-fail') ?? doctorList;
+    target?.scrollIntoView({ block: 'nearest' });
   }
 
   // Opens Small Wonder on the device, then checks the screen again once the
@@ -1552,7 +1564,7 @@
             <span class="recent-meta">
               {formatRunStart(record.started)} · {record.saved} saved · {formatElapsed(
                 record.seconds
-              )}{record.retries ? ` · ${record.retries} retries` : ''}
+              )}{record.retries ? ` · ${countRetries(record.retries)}` : ''}
             </span>
             {#if record.status === 'error' && record.message}
               <span class="recent-message" title={record.message}>{record.message}</span>
@@ -1710,7 +1722,12 @@
     style:--side-w={`${sideWidth}px`}
   >
     {#if !setupCollapsed}
-      <section id="setup-pane" class="setup" aria-labelledby="setup-heading">
+      <section
+        id="setup-pane"
+        class="setup"
+        aria-labelledby="setup-heading"
+        style:--actions-h={`${actionsHeight}px`}
+      >
         <div class="section-heading setup-heading-row">
           <h2 id="setup-heading">{busy ? 'Active run setup' : 'Set up a run'}</h2>
           {#if busy}
@@ -1934,7 +1951,7 @@
               {/if}
 
               {#if doctorReport}
-                <ul class="doctor-list" role="status">
+                <ul class="doctor-list" role="status" bind:this={doctorList}>
                   {#each doctorReport.items as item, idx (idx)}
                     <li class={`doctor-${item.status}`}>
                       <span class="doctor-icon" aria-hidden="true">
@@ -2025,7 +2042,7 @@
             </div>
           </fieldset>
 
-          <div class="actions">
+          <div class="actions" bind:offsetHeight={actionsHeight}>
             {#if busy}
               <button
                 class="button stop primary-cta"
@@ -2406,7 +2423,7 @@
                   aria-pressed={logFilter === 'retry'}
                   onclick={() => toggleLogFilter('retry')}
                 >
-                  {retryCount} retries
+                  {countRetries(retryCount)}
                 </button>
               {/if}
               {#if issueCount}
@@ -2507,7 +2524,7 @@
                 {totalEvents
                   ? totalEvents > events.length
                     ? `${totalEvents} events, latest ${events.length} shown`
-                    : `${totalEvents} events`
+                    : `${totalEvents} ${totalEvents === 1 ? 'event' : 'events'}`
                   : 'Waiting for a run'}
               </span>
               {#if output.trim()}
