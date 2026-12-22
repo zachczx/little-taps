@@ -9,6 +9,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -982,8 +983,11 @@ func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) e
 	if err != nil {
 		return err
 	}
+	// turned says the viewer was seen to turn to the photo it shows, so that
+	// photo is not the one before it even if they look the same.
+	turned := false
 	for i := 0; i < have; i++ {
-		if err := r.nextPhoto(ctx); err != nil {
+		if turned, err = r.nextPhoto(ctx, i+1); err != nil {
 			return err
 		}
 	}
@@ -998,7 +1002,9 @@ func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) e
 		if err != nil {
 			return err
 		}
-		if last != nil && next.duplicate {
+		if last != nil && next.duplicate && turned {
+			r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Photo %d of %s on %s is identical to photo %d in the app; both are saved", i+1, post.label(), day, i), Current: day, Saved: r.saved, File: final})
+		} else if last != nil && next.duplicate {
 			r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Photo %d of %s on %s looks the same as the one before it; the swipe may not have moved", i+1, post.label(), day), File: final})
 		}
 		last = &next.photo
@@ -1006,7 +1012,7 @@ func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) e
 		r.monitor.Progress()
 		r.adb.emit(Event{Kind: "saved", Message: fmt.Sprintf("Saved photo %d of %d from %s", i+1, post.photos, post.label()), Current: day, Saved: r.saved, File: final})
 		if i < post.photos-1 {
-			if err := r.nextPhoto(ctx); err != nil {
+			if turned, err = r.nextPhoto(ctx, i+1); err != nil {
 				return err
 			}
 		}
@@ -1090,42 +1096,121 @@ func sameView(a, b image.Image) bool {
 	return true
 }
 
-// nextPhoto swipes the viewer to the next photo. A swipe can be lost, as
-// while the app's "saved to phone" box shows, so the run checks on a
-// screenshot that the photo changed and swipes again if it did not.
-func (r *feedRun) nextPhoto(ctx context.Context) error {
-	if err := r.waitNoticeGone(ctx); err != nil {
-		return err
-	}
-	before, err := r.viewerShot(ctx)
+// viewerPage is the photo the viewer shows: its index in the post, from 0, and
+// whether it is the post's last.
+type viewerPage struct {
+	index int
+	last  bool
+}
+
+// viewerPage reads which of the post's photos the viewer shows, and whether
+// that could be read. The app keeps the photos in a row of pages one
+// screen wide and marks the page on show, which Android lists with its place in
+// the row. A post can hold the same photo twice in a row, so the picture alone
+// does not tell whether a swipe turned the page.
+func (r *feedRun) viewerPage(ctx context.Context) (viewerPage, bool, error) {
+	data, err := r.adb.shellRead(ctx, viewerPageCommand)
 	if err != nil {
-		return err
+		return viewerPage{}, false, fmt.Errorf("read which photo the viewer shows: %w", err)
+	}
+	page, ok := parseViewerPage(string(data))
+	return page, ok, nil
+}
+
+const viewerPageCommand = "dumpsys activity top | grep -E 'mUserVisibleHint=|mView=.*id/urltouchiv'; true"
+
+var viewerPageBounds = regexp.MustCompile(`mView=\S+\{.* (\d+),\d+-(\d+),\d+ .*id/urltouchiv\}`)
+
+// parseViewerPage finds the one page marked as on show. Each page's mark comes
+// before its view. The app also keeps the pages next to it, so the page on show
+// is the last if none is further on.
+func parseViewerPage(dump string) (viewerPage, bool) {
+	page, furthest, found, visible := 0, 0, false, false
+	for line := range strings.Lines(dump) {
+		if _, hint, ok := strings.Cut(line, "mUserVisibleHint="); ok {
+			visible = strings.HasPrefix(hint, "true")
+			continue
+		}
+		match := viewerPageBounds.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		left, _ := strconv.Atoi(match[1])
+		right, _ := strconv.Atoi(match[2])
+		if right <= left || left%(right-left) != 0 || (visible && found) {
+			return viewerPage{}, false
+		}
+		index := left / (right - left)
+		furthest = max(furthest, index)
+		if visible {
+			page, found, visible = index, true, false
+		}
+	}
+	if !found {
+		return viewerPage{}, false
+	}
+	return viewerPage{index: page, last: page == furthest}, true
+}
+
+// nextPhoto swipes the viewer to the post's photo index to, the one after the
+// photo on show. A swipe can be lost, as while the app's "saved to phone" box
+// shows, so the run checks that the page turned and swipes again if it did not.
+// It reports whether it read that from the page; if the page cannot be read it
+// compares screenshots, which cannot tell a photo from an identical next one.
+func (r *feedRun) nextPhoto(ctx context.Context, to int) (bool, error) {
+	if err := r.waitNoticeGone(ctx); err != nil {
+		return false, err
+	}
+	page, paged, err := r.viewerPage(ctx)
+	if err != nil {
+		return false, err
+	}
+	var before image.Image
+	if !paged {
+		if before, err = r.viewerShot(ctx); err != nil {
+			return false, err
+		}
+	} else if page.index != to-1 {
+		return false, fmt.Errorf("the photo viewer shows photo %d of the post, not photo %d", page.index+1, to)
 	}
 	for attempt := 1; attempt <= 3; attempt++ {
 		if err := swipeActivity(ctx, r.adb); err != nil {
-			return err
+			return false, err
 		}
 		// The app can be busy for a while and act on a swipe late, so it is
 		// watched before swiping again: a second swipe would then skip a
 		// photo.
 		for look := 0; look < 8; look++ {
-			after, err := r.viewerShot(ctx)
-			if err != nil {
-				return err
-			}
-			if !sameView(before, after) {
-				return nil
+			if paged {
+				page, ok, err := r.viewerPage(ctx)
+				if err != nil {
+					return false, err
+				}
+				if ok && page.index == to {
+					return true, nil
+				}
+				if ok && page.index != to-1 {
+					return false, fmt.Errorf("the photo viewer went to photo %d of the post instead of photo %d", page.index+1, to+1)
+				}
+			} else {
+				after, err := r.viewerShot(ctx)
+				if err != nil {
+					return false, err
+				}
+				if !sameView(before, after) {
+					return false, nil
+				}
 			}
 			if err := r.adb.settle(ctx, 2*time.Second); err != nil {
-				return err
+				return false, err
 			}
 		}
 		r.adb.emit(Event{Kind: "retry", Message: fmt.Sprintf("The photo viewer did not move (swipe %d/3); swiping again", attempt)})
 		if err := r.waitNoticeGone(ctx); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return errors.New("the photo viewer did not move to the next photo after 3 swipes")
+	return false, errors.New("the photo viewer did not move to the next photo after 3 swipes")
 }
 
 // waitNoticeGone waits for the app's "saved to phone" box to go, since a

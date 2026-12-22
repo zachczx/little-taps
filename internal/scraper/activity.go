@@ -71,6 +71,49 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 		}
 	}()
 
+	finish := func(message, stopped string) error {
+		if err := adb.tap(ctx, activityCoordinates.close); err != nil {
+			return err
+		}
+		adb.emit(Event{Kind: "progress", Message: message, Saved: saved})
+		monitor.StopAlert(stopped)
+		return nil
+	}
+	viewer := &feedRun{adb: adb}
+	page, paged, err := viewer.viewerPage(ctx)
+	if err != nil {
+		return err
+	}
+	// turned says the photo on show is known not to be the last one saved, even
+	// if they look the same: the viewer was seen to turn to it, or it is the
+	// photo of the post that comes after those already saved.
+	turned := paged && page.index == saved
+	// advance goes to the next photo, or reports that there is none. Without
+	// page numbers it only swipes, and two repeated photos end the run.
+	advance := func() (bool, error) {
+		page, paged, err := viewer.viewerPage(ctx)
+		if err != nil {
+			return false, err
+		}
+		if paged && page.last {
+			// The next page could still be loading, so look again.
+			if err := adb.settle(ctx, 2*time.Second); err != nil {
+				return false, err
+			}
+			if page, paged, err = viewer.viewerPage(ctx); err != nil {
+				return false, err
+			}
+			if paged && page.last {
+				return true, nil
+			}
+		}
+		if !paged {
+			turned = false
+			return false, swipeActivity(ctx, adb)
+		}
+		turned, err = viewer.nextPhoto(ctx, page.index+1)
+		return false, err
+	}
 	duplicates := 0
 	for saved < maxPhotos {
 		if err := ctx.Err(); err != nil {
@@ -91,32 +134,33 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 			os.Remove(staged)
 			return err
 		}
-		duplicate := last != nil && last.hasDigest && last.digest == digest
+		same := last != nil && last.hasDigest && last.digest == digest
 		var img image.Image
-		if !duplicate {
+		if same {
+			img = last.img
+		} else {
 			if img, err = decodeImage(staged); err != nil {
 				os.Remove(staged)
 				return err
 			}
-			duplicate = last != nil && equalImages(last.img, img)
+			same = last != nil && equalImages(last.img, img)
 		}
-		if duplicate {
+		if same && !turned {
 			os.Remove(staged)
 			if err := adb.removeDownload(ctx, photo); err != nil {
 				adb.emit(Event{Kind: "warning", Message: "Could not remove duplicate device download: " + err.Error()})
 			}
 			duplicates++
-			adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Duplicate photo (%d/2)", duplicates), Saved: saved})
+			adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Not saved: the photo on show is identical to saved photo %d, and may be that photo still open (%d/2)", saved, duplicates), Current: start.Format("2006-01-02"), Saved: saved})
 			if duplicates >= 2 {
-				if err := adb.tap(ctx, activityCoordinates.close); err != nil {
-					return err
-				}
-				adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Stopped after %d saved photos", saved), Saved: saved})
-				monitor.StopAlert(fmt.Sprintf("Activity reached two duplicate photos and stopped after saving %d.", saved))
-				return nil
+				return finish(fmt.Sprintf("Stopped after %d saved photos", saved), fmt.Sprintf("Activity reached two duplicate photos and stopped after saving %d.", saved))
 			}
-			if err := swipeActivity(ctx, adb); err != nil {
+			done, err := advance()
+			if err != nil {
 				return err
+			}
+			if done {
+				return finish(fmt.Sprintf("Reached the post's last photo with %d saved", saved), fmt.Sprintf("Activity reached the last photo with %d saved.", saved))
 			}
 			continue
 		}
@@ -135,9 +179,16 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 		duplicates = 0
 		monitor.Progress()
 		adb.emit(Event{Kind: "saved", Message: fmt.Sprintf("Saved activity photo %d", saved), Current: start.Format("2006-01-02"), Saved: saved, File: final})
+		if same {
+			adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Photo %d is identical to photo %d in the app; both are saved", saved, saved-1), Current: start.Format("2006-01-02"), Saved: saved, File: final})
+		}
 		if saved < maxPhotos {
-			if err := swipeActivity(ctx, adb); err != nil {
+			done, err := advance()
+			if err != nil {
 				return err
+			}
+			if done {
+				return finish(fmt.Sprintf("Reached the post's last photo with %d saved", saved), fmt.Sprintf("Activity reached the last photo with %d saved.", saved))
 			}
 		}
 	}

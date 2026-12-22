@@ -169,7 +169,7 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 	switch options.Mode {
 	case scraper.ActivityMode:
 		fs.StringVar(&options.StartTime, "start", options.StartTime, "first photo time in Singapore (HH:MM:SS)")
-		fs.IntVar(&options.MaxItems, "max-photos", options.MaxItems, "maximum distinct photos to save (1-10000)")
+		fs.IntVar(&options.MaxItems, "max-photos", options.MaxItems, "maximum photos to save (1-10000)")
 		fs.BoolVar(&yes, "yes", false, "start without the Enter prompt; open the first unsaved photo beforehand")
 		fs.BoolVar(&options.Feed, "feed", options.Feed, "(beta) walk the open Activities feed and save every post of a month, given as YYYY-MM instead of a date")
 		fs.StringVar(&options.FeedFrom, "from", options.FeedFrom, "with --feed, resume at this day (YYYY-MM-DD) and go on to older ones")
