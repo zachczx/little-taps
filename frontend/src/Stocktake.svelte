@@ -140,6 +140,20 @@
     month = { year: next.getFullYear(), month: next.getMonth() };
   }
 
+  // The weeks slide in from the side the new month is on.
+  let drawnMonth = '';
+  $effect(() => {
+    const next = shownMonth;
+    const previous = drawnMonth;
+    drawnMonth = next;
+    if (!previous || !next || previous === next) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    calendarEl?.tBodies[0]?.animate(
+      [{ opacity: 0, translate: next > previous ? '20px 0' : '-20px 0' }, {}],
+      { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+    );
+  });
+
   function monthKey(shown) {
     return `${shown.year}-${pad(shown.month + 1)}`;
   }
