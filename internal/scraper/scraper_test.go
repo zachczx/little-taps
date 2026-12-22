@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"little-taps/internal/alert"
@@ -196,38 +197,40 @@ func TestExifToolWrite(t *testing.T) {
 }
 
 func TestStagePhotoRejectsChangedDeviceFile(t *testing.T) {
-	dir := t.TempDir()
-	// The size settles, the app has no copy of its own, then the size changes.
-	sizes := []string{"4\n", "4\n", "missing\n", "5\n"}
-	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		switch args[0] {
-		case "shell":
-			if len(sizes) == 0 {
-				t.Fatal("unexpected extra size check")
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		// The size settles, the app has no copy of its own, then the size changes.
+		sizes := []string{"4\n", "4\n", "missing\n", "5\n"}
+		adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "shell":
+				if len(sizes) == 0 {
+					t.Fatal("unexpected extra size check")
+				}
+				result := sizes[0]
+				sizes = sizes[1:]
+				return []byte(result), nil
+			case "pull":
+				if err := os.WriteFile(args[2], []byte("data"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return nil, nil
+			default:
+				t.Fatalf("unexpected ADB command: %v", args)
+				return nil, nil
 			}
-			result := sizes[0]
-			sizes = sizes[1:]
-			return []byte(result), nil
-		case "pull":
-			if err := os.WriteFile(args[2], []byte("data"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			return nil, nil
-		default:
-			t.Fatalf("unexpected ADB command: %v", args)
-			return nil, nil
+		}}
+		if _, _, err := stagePhoto(context.Background(), adb, dir, "photo.jpg"); err == nil || !strings.Contains(err.Error(), "changed during pull") {
+			t.Fatalf("expected changed-device-file error, got %v", err)
 		}
-	}}
-	if _, _, err := stagePhoto(context.Background(), adb, dir, "photo.jpg"); err == nil || !strings.Contains(err.Error(), "changed during pull") {
-		t.Fatalf("expected changed-device-file error, got %v", err)
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("partial local file was left behind: %v", entries)
-	}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Fatalf("partial local file was left behind: %v", entries)
+		}
+	})
 }
 
 func TestRemoveRemoteRejectsChangedDeviceFile(t *testing.T) {
@@ -243,73 +246,79 @@ func TestRemoveRemoteRejectsChangedDeviceFile(t *testing.T) {
 }
 
 func TestDownloadPictureRetriesSamePhoto(t *testing.T) {
-	lists, taps := 0, 0
-	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		if args[0] != "shell" {
-			t.Fatalf("unexpected ADB command: %v", args)
-		}
-		switch {
-		case strings.HasPrefix(args[1], "ls -1 -t -- "):
-			lists++
-			if lists == 4 {
-				return []byte("photo.jpg\n"), nil
+	synctest.Test(t, func(t *testing.T) {
+		lists, taps := 0, 0
+		adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			if args[0] != "shell" {
+				t.Fatalf("unexpected ADB command: %v", args)
 			}
-			return nil, nil
-		case strings.HasPrefix(args[1], "input tap "):
-			taps++
-			return nil, nil
-		default:
-			t.Fatalf("unexpected ADB shell command: %v", args)
-			return nil, nil
+			switch {
+			case strings.HasPrefix(args[1], "ls -1 -t -- "):
+				lists++
+				if lists == 4 {
+					return []byte("photo.jpg\n"), nil
+				}
+				return nil, nil
+			case strings.HasPrefix(args[1], "input tap "):
+				taps++
+				return nil, nil
+			default:
+				t.Fatalf("unexpected ADB shell command: %v", args)
+				return nil, nil
+			}
+		}}
+		name, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
+		if err != nil || name != "photo.jpg" || taps != 2 {
+			t.Fatalf("unexpected download retry result: %q, %d taps, %v", name, taps, err)
 		}
-	}}
-	name, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
-	if err != nil || name != "photo.jpg" || taps != 2 {
-		t.Fatalf("unexpected download retry result: %q, %d taps, %v", name, taps, err)
-	}
+	})
 }
 
 func TestDownloadPictureUsesLateFileWithoutSecondTap(t *testing.T) {
-	lists, taps := 0, 0
-	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		if args[0] != "shell" {
-			t.Fatalf("unexpected ADB command: %v", args)
-		}
-		if strings.HasPrefix(args[1], "ls -1 -t -- ") {
-			lists++
-			if lists == 3 {
-				return []byte("late.jpg\n"), nil
+	synctest.Test(t, func(t *testing.T) {
+		lists, taps := 0, 0
+		adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			if args[0] != "shell" {
+				t.Fatalf("unexpected ADB command: %v", args)
 			}
+			if strings.HasPrefix(args[1], "ls -1 -t -- ") {
+				lists++
+				if lists == 3 {
+					return []byte("late.jpg\n"), nil
+				}
+				return nil, nil
+			}
+			if strings.HasPrefix(args[1], "input tap ") {
+				taps++
+				return nil, nil
+			}
+			t.Fatalf("unexpected ADB shell command: %v", args)
 			return nil, nil
+		}}
+		name, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
+		if err != nil || name != "late.jpg" || taps != 1 {
+			t.Fatalf("unexpected late-file result: %q, %d taps, %v", name, taps, err)
 		}
-		if strings.HasPrefix(args[1], "input tap ") {
-			taps++
-			return nil, nil
-		}
-		t.Fatalf("unexpected ADB shell command: %v", args)
-		return nil, nil
-	}}
-	name, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
-	if err != nil || name != "late.jpg" || taps != 1 {
-		t.Fatalf("unexpected late-file result: %q, %d taps, %v", name, taps, err)
-	}
+	})
 }
 
 func TestDownloadPictureStopsAfterAttempts(t *testing.T) {
-	taps := 0
-	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		if args[0] != "shell" {
-			t.Fatalf("unexpected ADB command: %v", args)
+	synctest.Test(t, func(t *testing.T) {
+		taps := 0
+		adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			if args[0] != "shell" {
+				t.Fatalf("unexpected ADB command: %v", args)
+			}
+			if strings.HasPrefix(args[1], "input tap ") {
+				taps++
+			}
+			return nil, nil
+		}}
+		_, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
+		if err == nil || !strings.Contains(err.Error(), "after 2 download attempts") || taps != 2 {
+			t.Fatalf("expected bounded retry error after two taps, got %d taps and %v", taps, err)
 		}
-		if strings.HasPrefix(args[1], "input tap ") {
-			taps++
-		}
-		return nil, nil
-	}}
-	_, err := adb.downloadPicture(context.Background(), coordinate{1, 2}, 2, 0)
-	if err == nil || !strings.Contains(err.Error(), "after 2 download attempts") || taps != 2 {
-		t.Fatalf("expected bounded retry error after two taps, got %d taps and %v", taps, err)
-	}
+	})
 }
 
 func TestProgressMonitorAlertsOncePerStall(t *testing.T) {
@@ -410,35 +419,37 @@ func TestParseGridBoundsAndANR(t *testing.T) {
 }
 
 func TestReadGridDismissesANRDialog(t *testing.T) {
-	dumps := 0
-	var tapped []string
-	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		cmd := strings.Join(args, " ")
-		switch {
-		case cmd == "shell "+uiDumpCommand():
-			dumps++
-			if dumps == 1 {
-				return []byte(`<hierarchy><node resource-id="android:id/aerr_close" bounds="[82,1469][1262,1613]"/><node resource-id="android:id/aerr_wait" bounds="[82,1613][1262,1757]"/></hierarchy>`), nil
+	synctest.Test(t, func(t *testing.T) {
+		dumps := 0
+		var tapped []string
+		adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			cmd := strings.Join(args, " ")
+			switch {
+			case cmd == "shell "+uiDumpCommand():
+				dumps++
+				if dumps == 1 {
+					return []byte(`<hierarchy><node resource-id="android:id/aerr_close" bounds="[82,1469][1262,1613]"/><node resource-id="android:id/aerr_wait" bounds="[82,1613][1262,1757]"/></hierarchy>`), nil
+				}
+				return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="19 Dec 2025"/></hierarchy>`), nil
+			case strings.HasPrefix(cmd, "shell input tap "):
+				tapped = append(tapped, cmd)
+				return nil, nil
+			default:
+				t.Fatalf("unexpected command: %s", cmd)
+				return nil, nil
 			}
-			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="19 Dec 2025"/></hierarchy>`), nil
-		case strings.HasPrefix(cmd, "shell input tap "):
-			tapped = append(tapped, cmd)
-			return nil, nil
-		default:
-			t.Fatalf("unexpected command: %s", cmd)
-			return nil, nil
+		}}
+		details, err := readGrid(context.Background(), adb)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}}
-	details, err := readGrid(context.Background(), adb)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !details.visible || details.date != "19 Dec 2025" {
-		t.Fatalf("expected grid after ANR dismissal: %+v", details)
-	}
-	if len(tapped) != 1 || tapped[0] != "shell input tap 672 1685" {
-		t.Fatalf("expected tap on Wait button center, got %v", tapped)
-	}
+		if !details.visible || details.date != "19 Dec 2025" {
+			t.Fatalf("expected grid after ANR dismissal: %+v", details)
+		}
+		if len(tapped) != 1 || tapped[0] != "shell input tap 672 1685" {
+			t.Fatalf("expected tap on Wait button center, got %v", tapped)
+		}
+	})
 }
 
 func TestAttendanceProfilePixel8ProAlias(t *testing.T) {
@@ -456,88 +467,90 @@ func TestAttendanceProfilePixel8ProAlias(t *testing.T) {
 }
 
 func TestAttendanceUntilIsInclusiveAndSavesPhoto(t *testing.T) {
-	toolDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(toolDir, "exiftool.cmd"), []byte("@exit /b 0\r\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(toolDir, "exiftool"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", toolDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	options := DefaultOptions(AttendanceMode)
-	options.Until = "2025-12-19"
-	options.MaxItems = 5
-	options.Alert = "off"
-	options.StallAfter = 0
-	plan, err := Prepare(options)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	output := t.TempDir()
-	gridXML := `<hierarchy>` +
-		`<node resource-id="` + gridDateID + `" text="19 Dec 2025"/>` +
-		`<node resource-id="` + dropOffID + `" text="08:45"/>` +
-		`<node resource-id="` + pickUpID + `" text="00:00"/>` +
-		`<node resource-id="` + dropOffPhotoID + `" bounds="[150,913][537,1300]"/>` +
-		`<node resource-id="` + prevDateID + `" bounds="[45,392][135,482]"/>` +
-		`</hierarchy>`
-
-	photoBytes := encodeJPEG(t, color.RGBA{G: 200, A: 255})
-	listed, backs := 0, 0
-	var taps []string
-	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		cmd := strings.Join(args, " ")
-		switch {
-		case cmd == "shell wm size":
-			return []byte("Physical size: 1344x2992\n"), nil
-		case cmd == "shell dumpsys window":
-			return []byte("  mCurrentFocus=Window{123 u0 " + appPackageName + "/.MainActivity}\n"), nil
-		case cmd == "shell "+uiDumpCommand():
-			return []byte(gridXML), nil
-		case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
-			listed++
-			if listed >= 2 {
-				return []byte("attendance_photo.jpg\n"), nil
-			}
-			return nil, nil
-		case strings.HasPrefix(cmd, "shell if [ -f "):
-			return []byte(fmt.Sprintf("%d\n", len(photoBytes))), nil
-		case args[0] == "pull":
-			if err := os.WriteFile(args[2], photoBytes, 0o600); err != nil {
-				return nil, err
-			}
-			return nil, nil
-		case strings.HasPrefix(cmd, "shell input tap "):
-			taps = append(taps, cmd)
-			return nil, nil
-		case cmd == "shell input keyevent 4":
-			backs++
-			return nil, nil
-		default:
-			t.Fatalf("unexpected ADB command: %s", cmd)
-			return nil, nil
+	synctest.Test(t, func(t *testing.T) {
+		toolDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(toolDir, "exiftool.cmd"), []byte("@exit /b 0\r\n"), 0o700); err != nil {
+			t.Fatal(err)
 		}
-	}}
-	notify, _ := alert.New("off")
-	if err := runAttendance(context.Background(), adb, nil, plan.profile, saveLayout{root: output}, plan.options.MaxItems, 2, plan.until, notify, 0, attendanceHooks{}); err != nil {
-		t.Fatalf("attendance run failed: %v", err)
-	}
-	savedFile := filepath.Join(output, "2025-12-19_0845_sign-in.jpg")
-	if _, err := os.Stat(savedFile); err != nil {
-		t.Fatalf("expected photo saved on inclusive --until date (%s): %v", savedFile, err)
-	}
-	if backs != 1 {
-		t.Fatalf("expected one Back to leave the photo viewer, got %d", backs)
-	}
-	// Verify the sign-in photo tap used node bounds center (343, 1106), and Previous (90, 437) was NOT tapped.
-	if len(taps) == 0 || taps[0] != "shell input tap 343 1106" {
-		t.Fatalf("expected first tap on sign-in photo node bounds center, got %v", taps)
-	}
-	for _, tapCmd := range taps {
-		if tapCmd == "shell input tap 90 437" || tapCmd == "shell input tap 103 526" {
-			t.Fatalf("should stop after inclusive --until date without tapping Previous: %v", taps)
+		if err := os.WriteFile(filepath.Join(toolDir, "exiftool"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			t.Fatal(err)
 		}
-	}
+		t.Setenv("PATH", toolDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+		options := DefaultOptions(AttendanceMode)
+		options.Until = "2025-12-19"
+		options.MaxItems = 5
+		options.Alert = "off"
+		options.StallAfter = 0
+		plan, err := Prepare(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		output := t.TempDir()
+		gridXML := `<hierarchy>` +
+			`<node resource-id="` + gridDateID + `" text="19 Dec 2025"/>` +
+			`<node resource-id="` + dropOffID + `" text="08:45"/>` +
+			`<node resource-id="` + pickUpID + `" text="00:00"/>` +
+			`<node resource-id="` + dropOffPhotoID + `" bounds="[150,913][537,1300]"/>` +
+			`<node resource-id="` + prevDateID + `" bounds="[45,392][135,482]"/>` +
+			`</hierarchy>`
+
+		photoBytes := encodeJPEG(t, color.RGBA{G: 200, A: 255})
+		listed, backs := 0, 0
+		var taps []string
+		adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			cmd := strings.Join(args, " ")
+			switch {
+			case cmd == "shell wm size":
+				return []byte("Physical size: 1344x2992\n"), nil
+			case cmd == "shell dumpsys window":
+				return []byte("  mCurrentFocus=Window{123 u0 " + appPackageName + "/.MainActivity}\n"), nil
+			case cmd == "shell "+uiDumpCommand():
+				return []byte(gridXML), nil
+			case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
+				listed++
+				if listed >= 2 {
+					return []byte("attendance_photo.jpg\n"), nil
+				}
+				return nil, nil
+			case strings.HasPrefix(cmd, "shell if [ -f "):
+				return []byte(fmt.Sprintf("%d\n", len(photoBytes))), nil
+			case args[0] == "pull":
+				if err := os.WriteFile(args[2], photoBytes, 0o600); err != nil {
+					return nil, err
+				}
+				return nil, nil
+			case strings.HasPrefix(cmd, "shell input tap "):
+				taps = append(taps, cmd)
+				return nil, nil
+			case cmd == "shell input keyevent 4":
+				backs++
+				return nil, nil
+			default:
+				t.Fatalf("unexpected ADB command: %s", cmd)
+				return nil, nil
+			}
+		}}
+		notify, _ := alert.New("off")
+		if err := runAttendance(context.Background(), adb, nil, plan.profile, saveLayout{root: output}, plan.options.MaxItems, 2, plan.until, notify, 0, attendanceHooks{}); err != nil {
+			t.Fatalf("attendance run failed: %v", err)
+		}
+		savedFile := filepath.Join(output, "2025-12-19_0845_sign-in.jpg")
+		if _, err := os.Stat(savedFile); err != nil {
+			t.Fatalf("expected photo saved on inclusive --until date (%s): %v", savedFile, err)
+		}
+		if backs != 1 {
+			t.Fatalf("expected one Back to leave the photo viewer, got %d", backs)
+		}
+		// Verify the sign-in photo tap used node bounds center (343, 1106), and Previous (90, 437) was NOT tapped.
+		if len(taps) == 0 || taps[0] != "shell input tap 343 1106" {
+			t.Fatalf("expected first tap on sign-in photo node bounds center, got %v", taps)
+		}
+		for _, tapCmd := range taps {
+			if tapCmd == "shell input tap 90 437" || tapCmd == "shell input tap 103 526" {
+				t.Fatalf("should stop after inclusive --until date without tapping Previous: %v", taps)
+			}
+		}
+	})
 }

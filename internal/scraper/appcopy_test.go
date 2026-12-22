@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // fakeDeviceFiles is an ADB stand-in that serves size checks, pulls and
@@ -59,82 +60,86 @@ func TestAppCopyName(t *testing.T) {
 }
 
 func TestStagePhotoPullsAppCopy(t *testing.T) {
-	original := encodeJPEG(t, color.RGBA{R: 200, A: 255})
-	reencoded := []byte("smaller re-encoded copy")
-	picturesFile := path.Join(picturesDir, "123.png.jpg")
-	appFile := path.Join(appDownloadDir, "123.png")
-	files := map[string][]byte{picturesFile: reencoded, appFile: original}
-	var pulled, removed []string
-	var warnings []string
-	adb := fakeDeviceFiles(t, files, &pulled, &removed)
-	adb.report = func(event Event) {
-		if event.Kind == "warning" {
-			warnings = append(warnings, event.Message)
+	synctest.Test(t, func(t *testing.T) {
+		original := encodeJPEG(t, color.RGBA{R: 200, A: 255})
+		reencoded := []byte("smaller re-encoded copy")
+		picturesFile := path.Join(picturesDir, "123.png.jpg")
+		appFile := path.Join(appDownloadDir, "123.png")
+		files := map[string][]byte{picturesFile: reencoded, appFile: original}
+		var pulled, removed []string
+		var warnings []string
+		adb := fakeDeviceFiles(t, files, &pulled, &removed)
+		adb.report = func(event Event) {
+			if event.Kind == "warning" {
+				warnings = append(warnings, event.Message)
+			}
 		}
-	}
 
-	staged, photo, err := stagePhoto(context.Background(), adb, t.TempDir(), "123.png.jpg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pulled) != 1 || pulled[0] != appFile {
-		t.Fatalf("expected only the app copy to be pulled, got %v", pulled)
-	}
-	data, err := os.ReadFile(staged)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(data, original) {
-		t.Fatal("staged photo is not the app copy's bytes")
-	}
-	if photo.ext != ".jpg" || filepath.Ext(staged) != ".jpg" {
-		t.Fatalf("expected .jpg from the contents, got ext %q and staged %q", photo.ext, staged)
-	}
-	if len(warnings) != 0 {
-		t.Fatalf("unexpected warnings: %v", warnings)
-	}
-
-	if err := adb.removeDownload(context.Background(), photo); err != nil {
-		t.Fatal(err)
-	}
-	if len(removed) != 2 || removed[0] != appFile || removed[1] != picturesFile {
-		t.Fatalf("expected both device copies removed, got %v", removed)
-	}
-}
-
-func TestStagePhotoFallsBackToPicturesCopy(t *testing.T) {
-	reencoded := encodeJPEG(t, color.RGBA{B: 200, A: 255})
-	files := map[string][]byte{
-		path.Join(picturesDir, "1.png.jpg"): reencoded,
-		path.Join(picturesDir, "2.png.jpg"): reencoded,
-	}
-	var pulled, removed []string
-	warnings := 0
-	adb := fakeDeviceFiles(t, files, &pulled, &removed)
-	adb.report = func(event Event) {
-		if event.Kind == "warning" {
-			warnings++
-		}
-	}
-	output := t.TempDir()
-	for _, name := range []string{"1.png.jpg", "2.png.jpg"} {
-		staged, photo, err := stagePhoto(context.Background(), adb, output, name)
+		staged, photo, err := stagePhoto(context.Background(), adb, t.TempDir(), "123.png.jpg")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if photo.source != path.Join(picturesDir, name) || filepath.Ext(staged) != ".jpg" {
-			t.Fatalf("expected the Pictures copy as a .jpg, got %+v staged %q", photo, staged)
+		if len(pulled) != 1 || pulled[0] != appFile {
+			t.Fatalf("expected only the app copy to be pulled, got %v", pulled)
 		}
+		data, err := os.ReadFile(staged)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(data, original) {
+			t.Fatal("staged photo is not the app copy's bytes")
+		}
+		if photo.ext != ".jpg" || filepath.Ext(staged) != ".jpg" {
+			t.Fatalf("expected .jpg from the contents, got ext %q and staged %q", photo.ext, staged)
+		}
+		if len(warnings) != 0 {
+			t.Fatalf("unexpected warnings: %v", warnings)
+		}
+
 		if err := adb.removeDownload(context.Background(), photo); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if warnings != 1 {
-		t.Fatalf("expected one fallback warning per run, got %d", warnings)
-	}
-	if len(removed) != 2 {
-		t.Fatalf("expected only the Pictures copies removed, got %v", removed)
-	}
+		if len(removed) != 2 || removed[0] != appFile || removed[1] != picturesFile {
+			t.Fatalf("expected both device copies removed, got %v", removed)
+		}
+	})
+}
+
+func TestStagePhotoFallsBackToPicturesCopy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reencoded := encodeJPEG(t, color.RGBA{B: 200, A: 255})
+		files := map[string][]byte{
+			path.Join(picturesDir, "1.png.jpg"): reencoded,
+			path.Join(picturesDir, "2.png.jpg"): reencoded,
+		}
+		var pulled, removed []string
+		warnings := 0
+		adb := fakeDeviceFiles(t, files, &pulled, &removed)
+		adb.report = func(event Event) {
+			if event.Kind == "warning" {
+				warnings++
+			}
+		}
+		output := t.TempDir()
+		for _, name := range []string{"1.png.jpg", "2.png.jpg"} {
+			staged, photo, err := stagePhoto(context.Background(), adb, output, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if photo.source != path.Join(picturesDir, name) || filepath.Ext(staged) != ".jpg" {
+				t.Fatalf("expected the Pictures copy as a .jpg, got %+v staged %q", photo, staged)
+			}
+			if err := adb.removeDownload(context.Background(), photo); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if warnings != 1 {
+			t.Fatalf("expected one fallback warning per run, got %d", warnings)
+		}
+		if len(removed) != 2 {
+			t.Fatalf("expected only the Pictures copies removed, got %v", removed)
+		}
+	})
 }
 
 func TestImageExtUsesContents(t *testing.T) {
