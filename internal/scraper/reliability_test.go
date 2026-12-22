@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"little-taps/internal/alert"
@@ -194,41 +195,43 @@ func TestRemoveStagedDownloads(t *testing.T) {
 }
 
 func TestAttendanceReusesGridAfterPrevious(t *testing.T) {
-	dates := []string{"19 Dec 2025", "18 Dec 2025"}
-	page, dumps := 0, 0
-	var taps []string
-	adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		cmd := strings.Join(args, " ")
-		switch {
-		case cmd == "shell wm size":
-			return []byte("Physical size: 1344x2992\n"), nil
-		case cmd == "shell dumpsys window":
-			return []byte("  mCurrentFocus=Window{123 u0 " + appPackageName + "/.MainActivity}\n"), nil
-		case cmd == "shell "+uiDumpCommand():
-			dumps++
-			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="` + dates[page] + `"/>` +
-				`<node resource-id="` + dropOffID + `" text="00:00"/><node resource-id="` + pickUpID + `" text="00:00"/></hierarchy>`), nil
-		case strings.HasPrefix(cmd, "shell input tap "):
-			taps = append(taps, cmd)
-			page = 1
-			return nil, nil
-		default:
-			t.Fatalf("unexpected ADB command: %s", cmd)
-			return nil, nil
+	synctest.Test(t, func(t *testing.T) {
+		dates := []string{"19 Dec 2025", "18 Dec 2025"}
+		page, dumps := 0, 0
+		var taps []string
+		adb := &adbClient{runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			cmd := strings.Join(args, " ")
+			switch {
+			case cmd == "shell wm size":
+				return []byte("Physical size: 1344x2992\n"), nil
+			case cmd == "shell dumpsys window":
+				return []byte("  mCurrentFocus=Window{123 u0 " + appPackageName + "/.MainActivity}\n"), nil
+			case cmd == "shell "+uiDumpCommand():
+				dumps++
+				return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="` + dates[page] + `"/>` +
+					`<node resource-id="` + dropOffID + `" text="00:00"/><node resource-id="` + pickUpID + `" text="00:00"/></hierarchy>`), nil
+			case strings.HasPrefix(cmd, "shell input tap "):
+				taps = append(taps, cmd)
+				page = 1
+				return nil, nil
+			default:
+				t.Fatalf("unexpected ADB command: %s", cmd)
+				return nil, nil
+			}
+		}}
+		profile, err := attendanceProfile("emulator")
+		if err != nil {
+			t.Fatal(err)
 		}
-	}}
-	profile, err := attendanceProfile("emulator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	notify, _ := alert.New("off")
-	if err := runAttendance(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, 2, 1, time.Time{}, notify, 0, attendanceHooks{}); err != nil {
-		t.Fatal(err)
-	}
-	// ensureGrid, page 1, and the read that sees page 2; page 2 reuses that read.
-	if dumps != 3 || len(taps) != 1 {
-		t.Fatalf("expected 3 UI dumps and 1 Previous tap, got %d dumps and taps %v", dumps, taps)
-	}
+		notify, _ := alert.New("off")
+		if err := runAttendance(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, 2, 1, time.Time{}, notify, 0, attendanceHooks{}); err != nil {
+			t.Fatal(err)
+		}
+		// ensureGrid, page 1, and the read that sees page 2; page 2 reuses that read.
+		if dumps != 3 || len(taps) != 1 {
+			t.Fatalf("expected 3 UI dumps and 1 Previous tap, got %d dumps and taps %v", dumps, taps)
+		}
+	})
 }
 
 // stuckDateDevice shows the grid stuck on 12 Jan 2026, or no grid when
@@ -261,10 +264,12 @@ func TestWaitForNextDateExplainsCrash(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := waitForNextDate(context.Background(), stuckDateDevice(tc.focus, tc.gridGone), "2026-01-12")
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("error = %v, want it to contain %q", err, tc.want)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				_, err := waitForNextDate(context.Background(), stuckDateDevice(tc.focus, tc.gridGone), "2026-01-12")
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("error = %v, want it to contain %q", err, tc.want)
+				}
+			})
 		})
 	}
 }
@@ -320,130 +325,138 @@ func TestTraceCommandShortensLongCommands(t *testing.T) {
 }
 
 func TestAttendancePhotoClosesViewerWithBack(t *testing.T) {
-	picture := picturesDir + "/1.jpg"
-	files := map[string][]byte{}
-	var pulled, removed []string
-	device := fakeDeviceFiles(t, files, &pulled, &removed)
-	profile, err := attendanceProfile("emulator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var steps []string
-	dumps := 0
-	adb := &adbClient{pace: MinPace, runFn: func(ctx context.Context, args ...string) ([]byte, error) {
-		cmd := strings.Join(args, " ")
-		switch {
-		case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
-			if _, ok := files[picture]; ok {
-				return []byte("1.jpg\n"), nil
-			}
-			return nil, nil
-		case strings.HasPrefix(cmd, "shell input tap "):
-			steps = append(steps, "tap")
-			if download := profile.download; cmd == fmt.Sprintf("shell input tap %d %d", download.x, download.y) {
-				files[picture] = encodeJPEG(t, color.RGBA{G: 200, A: 255})
-			}
-			return nil, nil
-		case cmd == "shell input keyevent 4":
-			steps = append(steps, "back")
-			return nil, nil
-		case cmd == "shell "+uiDumpCommand():
-			dumps++
-			steps = append(steps, "dump")
-			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="19 Dec 2025"/></hierarchy>`), nil
+	synctest.Test(t, func(t *testing.T) {
+		picture := picturesDir + "/1.jpg"
+		files := map[string][]byte{}
+		var pulled, removed []string
+		device := fakeDeviceFiles(t, files, &pulled, &removed)
+		profile, err := attendanceProfile("emulator")
+		if err != nil {
+			t.Fatal(err)
 		}
-		return device.runFn(ctx, args...)
-	}}
-	output := t.TempDir()
-	stamp := time.Date(2025, 12, 19, 8, 45, 0, 0, time.Local)
-	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2025-12-19"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"tap", "tap", "back", "dump"}; dumps != 1 || strings.Join(steps, ",") != strings.Join(want, ",") {
-		t.Fatalf("steps = %v, want photo tap, download tap, Back and one grid read", steps)
-	}
-	if _, err := os.Stat(filepath.Join(output, "2025-12-19_0845_sign-in.jpg")); err != nil {
-		t.Fatalf("photo not saved: %v", err)
-	}
+		var steps []string
+		dumps := 0
+		adb := &adbClient{pace: MinPace, runFn: func(ctx context.Context, args ...string) ([]byte, error) {
+			cmd := strings.Join(args, " ")
+			switch {
+			case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
+				if _, ok := files[picture]; ok {
+					return []byte("1.jpg\n"), nil
+				}
+				return nil, nil
+			case strings.HasPrefix(cmd, "shell input tap "):
+				steps = append(steps, "tap")
+				if download := profile.download; cmd == fmt.Sprintf("shell input tap %d %d", download.x, download.y) {
+					files[picture] = encodeJPEG(t, color.RGBA{G: 200, A: 255})
+				}
+				return nil, nil
+			case cmd == "shell input keyevent 4":
+				steps = append(steps, "back")
+				return nil, nil
+			case cmd == "shell "+uiDumpCommand():
+				dumps++
+				steps = append(steps, "dump")
+				return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="19 Dec 2025"/></hierarchy>`), nil
+			}
+			return device.runFn(ctx, args...)
+		}}
+		output := t.TempDir()
+		stamp := time.Date(2025, 12, 19, 8, 45, 0, 0, time.Local)
+		if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2025-12-19"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"tap", "tap", "back", "dump"}; dumps != 1 || strings.Join(steps, ",") != strings.Join(want, ",") {
+			t.Fatalf("steps = %v, want photo tap, download tap, Back and one grid read", steps)
+		}
+		if _, err := os.Stat(filepath.Join(output, "2025-12-19_0845_sign-in.jpg")); err != nil {
+			t.Fatalf("photo not saved: %v", err)
+		}
+	})
 }
 
 // gridScreen is a UI dump that shows the attendance grid.
 const gridScreen = `<hierarchy><node resource-id="` + gridDateID + `" text="19 Dec 2025"/></hierarchy>`
 
 func TestFailedDownloadOnGridDoesNotPressBack(t *testing.T) {
-	profile, err := attendanceProfile("emulator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var steps []string
-	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		cmd := strings.Join(args, " ")
-		switch {
-		case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
-			return nil, errors.New("listing failed")
-		case strings.HasPrefix(cmd, "shell input tap "):
-			steps = append(steps, "tap")
-		case cmd == "shell input keyevent 4":
-			steps = append(steps, "back")
-		case cmd == "shell "+uiDumpCommand():
-			steps = append(steps, "dump")
-			return []byte(gridScreen), nil
-		default:
-			t.Fatalf("unexpected ADB command: %s", cmd)
+	synctest.Test(t, func(t *testing.T) {
+		profile, err := attendanceProfile("emulator")
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil, nil
-	}}
-	stamp := time.Date(2025, 12, 19, 8, 45, 0, 0, time.Local)
-	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, mustDate("2025-12-19"), signInSide, profile.signIn, stamp, 1, attendanceHooks{})
-	if err == nil || !strings.Contains(err.Error(), "listing failed") {
-		t.Fatalf("expected the download error, got %v", err)
-	}
-	if want := "tap,dump"; strings.Join(steps, ",") != want {
-		t.Fatalf("steps = %v, want the photo tap and one grid read without Back", steps)
-	}
+		var steps []string
+		adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			cmd := strings.Join(args, " ")
+			switch {
+			case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
+				return nil, errors.New("listing failed")
+			case strings.HasPrefix(cmd, "shell input tap "):
+				steps = append(steps, "tap")
+			case cmd == "shell input keyevent 4":
+				steps = append(steps, "back")
+			case cmd == "shell "+uiDumpCommand():
+				steps = append(steps, "dump")
+				return []byte(gridScreen), nil
+			default:
+				t.Fatalf("unexpected ADB command: %s", cmd)
+			}
+			return nil, nil
+		}}
+		stamp := time.Date(2025, 12, 19, 8, 45, 0, 0, time.Local)
+		err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, mustDate("2025-12-19"), signInSide, profile.signIn, stamp, 1, attendanceHooks{})
+		if err == nil || !strings.Contains(err.Error(), "listing failed") {
+			t.Fatalf("expected the download error, got %v", err)
+		}
+		if want := "tap,dump"; strings.Join(steps, ",") != want {
+			t.Fatalf("steps = %v, want the photo tap and one grid read without Back", steps)
+		}
+	})
 }
 
 func TestEnsureGridPressesBackOnlyAfterSeeingAnotherScreen(t *testing.T) {
-	var steps []string
-	onGrid := false
-	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		cmd := strings.Join(args, " ")
-		switch cmd {
-		case "shell input keyevent 4":
-			steps = append(steps, "back")
-			onGrid = true
-			return nil, nil
-		case "shell " + uiDumpCommand():
-			steps = append(steps, "dump")
-			if onGrid {
-				return []byte(gridScreen), nil
+	synctest.Test(t, func(t *testing.T) {
+		var steps []string
+		onGrid := false
+		adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			cmd := strings.Join(args, " ")
+			switch cmd {
+			case "shell input keyevent 4":
+				steps = append(steps, "back")
+				onGrid = true
+				return nil, nil
+			case "shell " + uiDumpCommand():
+				steps = append(steps, "dump")
+				if onGrid {
+					return []byte(gridScreen), nil
+				}
+				return []byte(`<hierarchy><node resource-id="viewer"/></hierarchy>`), nil
 			}
-			return []byte(`<hierarchy><node resource-id="viewer"/></hierarchy>`), nil
+			t.Fatalf("unexpected ADB command: %s", cmd)
+			return nil, nil
+		}}
+		if err := ensureGrid(context.Background(), adb); err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("unexpected ADB command: %s", cmd)
-		return nil, nil
-	}}
-	if err := ensureGrid(context.Background(), adb); err != nil {
-		t.Fatal(err)
-	}
-	if want := "dump,dump,dump,back,dump"; strings.Join(steps, ",") != want {
-		t.Fatalf("steps = %v, want %s", steps, want)
-	}
+		if want := "dump,dump,dump,back,dump"; strings.Join(steps, ",") != want {
+			t.Fatalf("steps = %v, want %s", steps, want)
+		}
+	})
 }
 
 func TestEnsureGridDoesNotPressBackWhenReadsFail(t *testing.T) {
-	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		cmd := strings.Join(args, " ")
-		if cmd == "shell "+uiDumpCommand() {
-			return nil, errors.New("null root node")
+	synctest.Test(t, func(t *testing.T) {
+		adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			cmd := strings.Join(args, " ")
+			if cmd == "shell "+uiDumpCommand() {
+				return nil, errors.New("null root node")
+			}
+			t.Fatalf("unexpected ADB command: %s", cmd)
+			return nil, nil
+		}}
+		err := ensureGrid(context.Background(), adb)
+		if err == nil || !strings.Contains(err.Error(), "null root node") {
+			t.Fatalf("expected the read error, got %v", err)
 		}
-		t.Fatalf("unexpected ADB command: %s", cmd)
-		return nil, nil
-	}}
-	err := ensureGrid(context.Background(), adb)
-	if err == nil || !strings.Contains(err.Error(), "null root node") {
-		t.Fatalf("expected the read error, got %v", err)
-	}
+	})
 }
 
 // noPhotoDevice fakes a time whose photo was never uploaded: the viewer
@@ -476,124 +489,132 @@ func noPhotoDevice(t *testing.T, backWorks bool, steps *[]string) *adbClient {
 }
 
 func TestMissingAttendancePhotoWritesNoteAndContinues(t *testing.T) {
-	profile, err := attendanceProfile("emulator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var steps, warnings []string
-	adb := noPhotoDevice(t, true, &steps)
-	adb.report = func(event Event) {
-		if event.Kind == "warning" {
-			warnings = append(warnings, event.Message)
+	synctest.Test(t, func(t *testing.T) {
+		profile, err := attendanceProfile("emulator")
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	output := t.TempDir()
-	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
-	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
-		t.Fatalf("a missing photo must not stop the run: %v", err)
-	}
-	if want := "tap,tap,dump,back,dump"; strings.Join(steps, ",") != want {
-		t.Fatalf("steps = %v, want %s", steps, want)
-	}
-	note := filepath.Join(output, "2026-12-01_0831_sign-in.no-photo.txt")
-	data, err := os.ReadFile(note)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if text := string(data); !strings.Contains(text, "No sign-in photo was downloaded for 2026-12-01.") || !strings.Contains(text, "Sign-in time: 08:31") {
-		t.Fatalf("note text = %q", text)
-	}
-	if info, err := os.Stat(note); err != nil || !info.ModTime().Equal(stamp) {
-		t.Fatalf("note time = %v, want %v (%v)", info.ModTime(), stamp, err)
-	}
-	if len(warnings) != 1 || !strings.Contains(warnings[0], "No sign-in photo for 2026-12-01") {
-		t.Fatalf("warnings = %v", warnings)
-	}
+		var steps, warnings []string
+		adb := noPhotoDevice(t, true, &steps)
+		adb.report = func(event Event) {
+			if event.Kind == "warning" {
+				warnings = append(warnings, event.Message)
+			}
+		}
+		output := t.TempDir()
+		stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
+		if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
+			t.Fatalf("a missing photo must not stop the run: %v", err)
+		}
+		if want := "tap,tap,dump,back,dump"; strings.Join(steps, ",") != want {
+			t.Fatalf("steps = %v, want %s", steps, want)
+		}
+		note := filepath.Join(output, "2026-12-01_0831_sign-in.no-photo.txt")
+		data, err := os.ReadFile(note)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := string(data); !strings.Contains(text, "No sign-in photo was downloaded for 2026-12-01.") || !strings.Contains(text, "Sign-in time: 08:31") {
+			t.Fatalf("note text = %q", text)
+		}
+		if info, err := os.Stat(note); err != nil || !info.ModTime().Equal(stamp) {
+			t.Fatalf("note time = %v, want %v (%v)", info.ModTime(), stamp, err)
+		}
+		if len(warnings) != 1 || !strings.Contains(warnings[0], "No sign-in photo for 2026-12-01") {
+			t.Fatalf("warnings = %v", warnings)
+		}
 
-	// A later run treats the note like a saved photo and touches nothing.
-	adb.runFn = func(_ context.Context, args ...string) ([]byte, error) {
-		t.Fatalf("a noted photo must be skipped, got ADB command %v", args)
-		return nil, nil
-	}
-	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
-		t.Fatal(err)
-	}
+		// A later run treats the note like a saved photo and touches nothing.
+		adb.runFn = func(_ context.Context, args ...string) ([]byte, error) {
+			t.Fatalf("a noted photo must be skipped, got ADB command %v", args)
+			return nil, nil
+		}
+		if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestMissingAttendancePhotoStopsWhenGridDoesNotReturn(t *testing.T) {
-	profile, err := attendanceProfile("emulator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var steps []string
-	adb := noPhotoDevice(t, false, &steps)
-	output := t.TempDir()
-	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
-	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{})
-	if !errors.Is(err, errNoDevicePhoto) || !strings.Contains(err.Error(), "could not return to attendance grid") {
-		t.Fatalf("expected the run to stop off the grid, got %v", err)
-	}
-	if entries, _ := os.ReadDir(output); len(entries) != 0 {
-		t.Fatalf("no note should be written off the grid: %v", entries)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		profile, err := attendanceProfile("emulator")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var steps []string
+		adb := noPhotoDevice(t, false, &steps)
+		output := t.TempDir()
+		stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
+		err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 1, attendanceHooks{})
+		if !errors.Is(err, errNoDevicePhoto) || !strings.Contains(err.Error(), "could not return to attendance grid") {
+			t.Fatalf("expected the run to stop off the grid, got %v", err)
+		}
+		if entries, _ := os.ReadDir(output); len(entries) != 0 {
+			t.Fatalf("no note should be written off the grid: %v", entries)
+		}
+	})
 }
 
 func TestMissingPhotoPromptRetriesThenNotes(t *testing.T) {
-	profile, err := attendanceProfile("emulator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var steps []string
-	adb := noPhotoDevice(t, true, &steps)
-	var asked []MissingPhoto
-	answers := []MissingPhotoAnswer{RetryMissingPhoto, PhotoMissingInApp}
-	hooks := attendanceHooks{confirmMissing: func(_ context.Context, photo MissingPhoto) (MissingPhotoAnswer, error) {
-		asked = append(asked, photo)
-		steps = append(steps, "ask")
-		answer := answers[0]
-		answers = answers[1:]
-		return answer, nil
-	}}
-	output := t.TempDir()
-	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
-	// Three attempts are configured, but the prompt replaces the automatic retries.
-	if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 3, hooks); err != nil {
-		t.Fatal(err)
-	}
-	if want := "tap,tap,ask,tap,ask,dump,back,dump"; strings.Join(steps, ",") != want {
-		t.Fatalf("steps = %v, want %s", steps, want)
-	}
-	if want := (MissingPhoto{Date: "2026-12-01", Side: "sign-in", Time: "08:31"}); len(asked) != 2 || asked[0] != want {
-		t.Fatalf("asked = %+v, want twice %+v", asked, want)
-	}
-	data, err := os.ReadFile(filepath.Join(output, "2026-12-01_0831_sign-in.no-photo.txt"))
-	if err != nil || !strings.Contains(string(data), "you confirmed the photo is missing in the app") {
-		t.Fatalf("note = %q, %v", data, err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		profile, err := attendanceProfile("emulator")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var steps []string
+		adb := noPhotoDevice(t, true, &steps)
+		var asked []MissingPhoto
+		answers := []MissingPhotoAnswer{RetryMissingPhoto, PhotoMissingInApp}
+		hooks := attendanceHooks{confirmMissing: func(_ context.Context, photo MissingPhoto) (MissingPhotoAnswer, error) {
+			asked = append(asked, photo)
+			steps = append(steps, "ask")
+			answer := answers[0]
+			answers = answers[1:]
+			return answer, nil
+		}}
+		output := t.TempDir()
+		stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
+		// Three attempts are configured, but the prompt replaces the automatic retries.
+		if err := downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 3, hooks); err != nil {
+			t.Fatal(err)
+		}
+		if want := "tap,tap,ask,tap,ask,dump,back,dump"; strings.Join(steps, ",") != want {
+			t.Fatalf("steps = %v, want %s", steps, want)
+		}
+		if want := (MissingPhoto{Date: "2026-12-01", Side: "sign-in", Time: "08:31"}); len(asked) != 2 || asked[0] != want {
+			t.Fatalf("asked = %+v, want twice %+v", asked, want)
+		}
+		data, err := os.ReadFile(filepath.Join(output, "2026-12-01_0831_sign-in.no-photo.txt"))
+		if err != nil || !strings.Contains(string(data), "you confirmed the photo is missing in the app") {
+			t.Fatalf("note = %q, %v", data, err)
+		}
+	})
 }
 
 func TestMissingPhotoPromptStopEndsRun(t *testing.T) {
-	profile, err := attendanceProfile("emulator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var steps []string
-	adb := noPhotoDevice(t, true, &steps)
-	hooks := attendanceHooks{confirmMissing: func(context.Context, MissingPhoto) (MissingPhotoAnswer, error) {
-		return StopOnMissingPhoto, nil
-	}}
-	output := t.TempDir()
-	stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
-	err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 3, hooks)
-	if err == nil || errors.Is(err, errNoDevicePhoto) || !strings.Contains(err.Error(), "stopped at the sign-in photo for 2026-12-01") {
-		t.Fatalf("expected the run to stop, got %v", err)
-	}
-	if want := "tap,tap,dump,back,dump"; strings.Join(steps, ",") != want {
-		t.Fatalf("steps = %v, want the viewer left before stopping (%s)", steps, want)
-	}
-	if entries, _ := os.ReadDir(output); len(entries) != 0 {
-		t.Fatalf("stopping must not write a note: %v", entries)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		profile, err := attendanceProfile("emulator")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var steps []string
+		adb := noPhotoDevice(t, true, &steps)
+		hooks := attendanceHooks{confirmMissing: func(context.Context, MissingPhoto) (MissingPhotoAnswer, error) {
+			return StopOnMissingPhoto, nil
+		}}
+		output := t.TempDir()
+		stamp := time.Date(2026, 12, 1, 8, 31, 0, 0, time.Local)
+		err = downloadAttendancePhoto(context.Background(), adb, nil, profile, saveLayout{root: output}, mustDate("2026-12-01"), signInSide, profile.signIn, stamp, 3, hooks)
+		if err == nil || errors.Is(err, errNoDevicePhoto) || !strings.Contains(err.Error(), "stopped at the sign-in photo for 2026-12-01") {
+			t.Fatalf("expected the run to stop, got %v", err)
+		}
+		if want := "tap,tap,dump,back,dump"; strings.Join(steps, ",") != want {
+			t.Fatalf("steps = %v, want the viewer left before stopping (%s)", steps, want)
+		}
+		if entries, _ := os.ReadDir(output); len(entries) != 0 {
+			t.Fatalf("stopping must not write a note: %v", entries)
+		}
+	})
 }
 
 // runSkipping runs two attendance pages from start and returns the Previous
@@ -626,9 +647,11 @@ func runSkipping(t *testing.T, start time.Time, hooks attendanceHooks) (int, str
 		t.Fatal(err)
 	}
 	notify, _ := alert.New("off")
-	if err := runAttendance(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, 2, 1, time.Time{}, notify, 0, hooks); err != nil {
-		t.Fatal(err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		if err := runAttendance(context.Background(), adb, nil, profile, saveLayout{root: t.TempDir()}, 2, 1, time.Time{}, notify, 0, hooks); err != nil {
+			t.Fatal(err)
+		}
+	})
 	return previousTaps, strings.Join(events, "\n")
 }
 
@@ -704,46 +727,48 @@ func TestAttendanceContinuesFromEarliestSaved(t *testing.T) {
 }
 
 func TestJumpBackToRecoversMissedTaps(t *testing.T) {
-	start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
-	taps, moved, dumps := 0, 0, 0
-	adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
-		cmd := strings.Join(args, " ")
-		switch {
-		case cmd == "shell "+uiDumpCommand():
-			dumps++
-			date := start.AddDate(0, 0, -moved).Format("2 Jan 2006")
-			return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="` + date + `"/></hierarchy>`), nil
-		case strings.HasPrefix(cmd, "shell input tap "):
-			// The app misses every fourth tap.
-			if taps++; taps%4 != 0 {
-				moved++
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
+		taps, moved, dumps := 0, 0, 0
+		adb := &adbClient{pace: MinPace, runFn: func(_ context.Context, args ...string) ([]byte, error) {
+			cmd := strings.Join(args, " ")
+			switch {
+			case cmd == "shell "+uiDumpCommand():
+				dumps++
+				date := start.AddDate(0, 0, -moved).Format("2 Jan 2006")
+				return []byte(`<hierarchy><node resource-id="` + gridDateID + `" text="` + date + `"/></hierarchy>`), nil
+			case strings.HasPrefix(cmd, "shell input tap "):
+				// The app misses every fourth tap.
+				if taps++; taps%4 != 0 {
+					moved++
+				}
+				return nil, nil
 			}
+			t.Fatalf("unexpected ADB command: %s", cmd)
 			return nil, nil
+		}}
+		var events []string
+		adb.report = func(event Event) { events = append(events, event.Message) }
+		profile, err := attendanceProfile("emulator")
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("unexpected ADB command: %s", cmd)
-		return nil, nil
-	}}
-	var events []string
-	adb.report = func(event Event) { events = append(events, event.Message) }
-	profile, err := attendanceProfile("emulator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A UTC midnight target, as on a machine in UTC, must still match the
-	// app's dates, which are read in Singapore time.
-	details, err := jumpBackTo(context.Background(), adb, profile, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), func() {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if details.date != "30 Nov 2026" || moved != 21 {
-		t.Fatalf("landed on %q after moving %d days", details.date, moved)
-	}
-	if dumps > 6 {
-		t.Fatalf("read the screen %d times; batches should keep reads few", dumps)
-	}
-	if !strings.Contains(strings.Join(events, "\n"), "Reached 2026-11-30") {
-		t.Fatalf("events = %v", events)
-	}
+		// A UTC midnight target, as on a machine in UTC, must still match the
+		// app's dates, which are read in Singapore time.
+		details, err := jumpBackTo(context.Background(), adb, profile, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), func() {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if details.date != "30 Nov 2026" || moved != 21 {
+			t.Fatalf("landed on %q after moving %d days", details.date, moved)
+		}
+		if dumps > 6 {
+			t.Fatalf("read the screen %d times; batches should keep reads few", dumps)
+		}
+		if !strings.Contains(strings.Join(events, "\n"), "Reached 2026-11-30") {
+			t.Fatalf("events = %v", events)
+		}
+	})
 }
 
 func TestEarliestSaved(t *testing.T) {

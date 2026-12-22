@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"little-taps/internal/alert"
@@ -402,7 +403,9 @@ func runFakeFeedFrom(t *testing.T, feed *fakeFeed, output, month, from string, m
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, from, maxPhotos, 1, notify, 0)
+	synctest.Test(t, func(*testing.T) {
+		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, from, maxPhotos, 1, notify, 0)
+	})
 	return events, err
 }
 

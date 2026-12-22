@@ -68,7 +68,8 @@ try {
         }
         Invoke-Checked -Command 'wails' -Arguments @('build')
         if ($Check) {
-            Invoke-Checked -Command 'go' -Arguments @('test', '-tags', 'desktop', './...')
+            # Only these packages change with the desktop tag; the run above tested the rest.
+            Invoke-Checked -Command 'go' -Arguments @('test', '-tags', 'desktop', '.', './internal/desktop')
             Invoke-Checked -Command 'go' -Arguments @('vet', '-tags', 'desktop', './...')
         }
     }

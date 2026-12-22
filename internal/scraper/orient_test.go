@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // fakeJpegtran stands in for jpegtran in a test subprocess. "copy" writes
@@ -170,35 +171,37 @@ func TestUprightPhotoKeepsTagWhenRotationFails(t *testing.T) {
 }
 
 func TestStagePhotoSavesRecompressedCopyWhenChosen(t *testing.T) {
-	original := withOrientation(t, encodeJPEG(t, color.RGBA{R: 200, A: 255}), binary.LittleEndian, 6)
-	recompressed := encodeJPEG(t, color.RGBA{G: 200, A: 255})
-	picturesFile := path.Join(picturesDir, "7.png.jpg")
-	appFile := path.Join(appDownloadDir, "7.png")
-	files := map[string][]byte{picturesFile: recompressed, appFile: original}
-	var pulled, removed []string
-	adb := fakeDeviceFiles(t, files, &pulled, &removed)
-	adb.photoSource = RecompressedPhotos
-	adb.report = func(event Event) {
-		if event.Kind == "warning" {
-			t.Errorf("unexpected warning: %s", event.Message)
+	synctest.Test(t, func(t *testing.T) {
+		original := withOrientation(t, encodeJPEG(t, color.RGBA{R: 200, A: 255}), binary.LittleEndian, 6)
+		recompressed := encodeJPEG(t, color.RGBA{G: 200, A: 255})
+		picturesFile := path.Join(picturesDir, "7.png.jpg")
+		appFile := path.Join(appDownloadDir, "7.png")
+		files := map[string][]byte{picturesFile: recompressed, appFile: original}
+		var pulled, removed []string
+		adb := fakeDeviceFiles(t, files, &pulled, &removed)
+		adb.photoSource = RecompressedPhotos
+		adb.report = func(event Event) {
+			if event.Kind == "warning" {
+				t.Errorf("unexpected warning: %s", event.Message)
+			}
 		}
-	}
 
-	staged, photo, err := stagePhoto(context.Background(), adb, t.TempDir(), "7.png.jpg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pulled) != 1 || pulled[0] != picturesFile {
-		t.Fatalf("expected only the Pictures copy pulled, got %v", pulled)
-	}
-	if data, _ := os.ReadFile(staged); !bytes.Equal(data, recompressed) {
-		t.Fatal("staged photo is not the recompressed copy")
-	}
-	// The app copy is still cleaned up, so it does not pile up on the device.
-	if err := adb.removeDownload(context.Background(), photo); err != nil {
-		t.Fatal(err)
-	}
-	if len(removed) != 2 || removed[0] != appFile || removed[1] != picturesFile {
-		t.Fatalf("expected both device copies removed, got %v", removed)
-	}
+		staged, photo, err := stagePhoto(context.Background(), adb, t.TempDir(), "7.png.jpg")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pulled) != 1 || pulled[0] != picturesFile {
+			t.Fatalf("expected only the Pictures copy pulled, got %v", pulled)
+		}
+		if data, _ := os.ReadFile(staged); !bytes.Equal(data, recompressed) {
+			t.Fatal("staged photo is not the recompressed copy")
+		}
+		// The app copy is still cleaned up, so it does not pile up on the device.
+		if err := adb.removeDownload(context.Background(), photo); err != nil {
+			t.Fatal(err)
+		}
+		if len(removed) != 2 || removed[0] != appFile || removed[1] != picturesFile {
+			t.Fatalf("expected both device copies removed, got %v", removed)
+		}
+	})
 }
