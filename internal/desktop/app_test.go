@@ -521,6 +521,13 @@ func TestParseDoctorLine(t *testing.T) {
 	if !ok || item.Status != "fail" || item.Label != "Screen size" || item.Detail != "1080x2400" {
 		t.Fatalf("unexpected fail item: %+v, %v", item, ok)
 	}
+	if item.Action != "" {
+		t.Fatalf("opening the app does not fix a screen size: %+v", item)
+	}
+	item, _ = parseDoctorLine("warning", "FAIL Foreground app: "+scraper.WrongAppPrefix+"; it is showing the home screen")
+	if item.Action != "launch" {
+		t.Fatalf("a wrong app should offer to open Small Wonder: %+v", item)
+	}
 	item, ok = parseDoctorLine("warning", "WARN Notifications: on")
 	if !ok || item.Status != "warn" || item.Label != "Notifications" {
 		t.Fatalf("unexpected warn item: %+v, %v", item, ok)
@@ -868,6 +875,51 @@ func TestRecentRunsKeepTheLastTenNewestFirst(t *testing.T) {
 	}
 	if runs[len(runs)-1].Message != "2" {
 		t.Fatalf("oldest kept run = %+v", runs[len(runs)-1])
+	}
+}
+
+func TestReadRunLogReadsOnlyLogsInTheHistory(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(scraper.AppDataDirEnv, dir)
+	app := &App{}
+	short, long, other := filepath.Join(dir, "short.log"), filepath.Join(dir, "long.log"), filepath.Join(dir, "other.log")
+	gone := filepath.Join(dir, "gone.log")
+	for file, text := range map[string]string{
+		short: "one\ntwo\n",
+		long:  strings.Repeat("a line of the log\n", maxRunLogBytes/10) + "the end\n",
+		other: "private",
+	} {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{short, long, gone} {
+		if err := app.recordRun(runRecord{LogFile: file}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := app.ReadRunLog(short); err != nil || got != "one\ntwo\n" {
+		t.Fatalf("short log = %q, %v", got, err)
+	}
+	got, err := app.ReadRunLog(long)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(got, "\n")
+	if len(got) > maxRunLogBytes+100 || lines[1] != "a line of the log" || !strings.HasSuffix(got, "the end\n") {
+		t.Fatalf("long log: %d bytes, second line %q", len(got), lines[1])
+	}
+	for _, file := range []string{other, gone, ""} {
+		if _, err := app.ReadRunLog(file); err == nil {
+			t.Fatalf("ReadRunLog(%q) should fail", file)
+		}
+	}
+}
+
+func TestLaunchAppWaitsForTheRun(t *testing.T) {
+	app := &App{active: &activeRun{id: 1}}
+	if err := app.LaunchApp("emulator-5554", ""); err == nil {
+		t.Fatal("launch must refuse while a run is active")
 	}
 }
 

@@ -74,17 +74,18 @@
   let paletteOpen = $state(false);
   let stocktakeRef = $state(null);
   let repairingDates = $state(false);
+  let launchingApp = $state(false);
+  // The past run whose log is open in the History view: { record, text }.
+  let historyLog = $state(null);
   // The run monitor shows the current run, or the history of past runs.
   let monitorView = $state('current');
   // The last preflight screenshot with the points a run would tap on it.
   let preflightShot = $state(null);
   // Finished runs from earlier sessions, newest first.
   let recentRuns = $state([]);
-  // Localized confirmation toast at bottom-center, plus inline state on Copy CLI.
+  // Localized confirmation toast at bottom-center.
   let toastNote = $state('');
   let toastNoteTimer = null;
-  let cliCopied = $state(false);
-  let cliCopiedTimer = null;
   provideContextMenu((x, y, items) => (menu = { x, y, items }));
 
   // Preflight (Doctor) check state.
@@ -245,6 +246,11 @@
     }
     return 'The number of photos in the app is not known in advance';
   });
+
+  // What the run is doing now. The readable log leaves these steps out.
+  let currentStep = $derived(
+    busy && !question ? (events.find((event) => event.kind === 'progress')?.message ?? '') : ''
+  );
 
   let inspectedRecord = $derived.by(() => {
     if (!selectedDate || !stock) return null;
@@ -578,7 +584,6 @@
     return () => {
       if (saveTimer) clearTimeout(saveTimer);
       if (toastNoteTimer) clearTimeout(toastNoteTimer);
-      if (cliCopiedTimer) clearTimeout(cliCopiedTimer);
       if (lastPhotoTimer) clearTimeout(lastPhotoTimer);
       unsubscribeDrop();
       unsubscribe();
@@ -745,6 +750,22 @@
       };
     } finally {
       checkingDoctor = false;
+    }
+  }
+
+  // Opens Small Wonder on the device, then checks the screen again once the
+  // app has had a moment to come up.
+  async function launchApp() {
+    if (launchingApp || busy) return;
+    launchingApp = true;
+    try {
+      await callGo('LaunchApp', serial.trim(), adbPath.trim());
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await runDoctor();
+    } catch (error) {
+      flashToast(String(error));
+    } finally {
+      launchingApp = false;
     }
   }
 
@@ -973,6 +994,7 @@
     }
     sideTab = 'monitor';
     monitorView = 'current';
+    historyLog = null;
     message = '';
     current = '';
     saved = 0;
@@ -1060,9 +1082,7 @@
     try {
       const command = await callGo('CLICommand', runRequest());
       await callGo('CopyText', command);
-      cliCopied = true;
-      if (cliCopiedTimer) clearTimeout(cliCopiedTimer);
-      cliCopiedTimer = setTimeout(() => (cliCopied = false), 1800);
+      flashToast('CLI command copied');
     } catch (error) {
       flashToast(String(error));
     }
@@ -1189,13 +1209,23 @@
     return `${day} ${time}`;
   }
 
+  async function showRunLog(record) {
+    try {
+      const text = await callGo('ReadRunLog', record.logFile);
+      historyLog = { record, text };
+      monitorView = 'history';
+    } catch (error) {
+      flashToast(String(error));
+    }
+  }
+
   function runMenu(menuEvent, record) {
     menuEvent.preventDefault();
     const items = [{ label: 'Copy save folder path', action: () => copyText(record.output) }];
     if (record.output)
       items.push({ label: 'Open save folder', action: () => openPath(record.output) });
     if (record.logFile)
-      items.push({ label: 'Open the run log', action: () => openPath(record.logFile) });
+      items.push({ label: 'Open the log file', action: () => openPath(record.logFile) });
     if (record.diagnosticsDir) {
       items.push({ label: 'Open diagnostics', action: () => openPath(record.diagnosticsDir) });
     }
@@ -1329,6 +1359,8 @@
         id: 'cli',
         group: 'Copy',
         label: 'Copy the CLI command',
+        detail: 'Runs this setup with the command-line scraper',
+        disabled: busy,
         run: copyCLICommand
       },
       {
@@ -1502,7 +1534,7 @@
             {/if}
           </div>
           {#if record.logFile}
-            <button class="link-button" type="button" onclick={() => openPath(record.logFile)}>
+            <button class="link-button" type="button" onclick={() => showRunLog(record)}>
               Log
             </button>
           {/if}
@@ -1595,43 +1627,30 @@
         </button>
       {/if}
       <button
-        class="settings-trigger"
+        class="palette-trigger"
         type="button"
         onclick={() => (paletteOpen = true)}
         title="Every action, from the keyboard (Ctrl+K)"
         aria-haspopup="dialog"
       >
+        <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+          <circle cx="9" cy="9" r="5.2" fill="none" stroke="currentColor" stroke-width="1.7" />
+          <path
+            d="M13 13l3.6 3.6"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
         <span>Commands</span>
         <kbd class="trigger-kbd">Ctrl+K</kbd>
-      </button>
-      <button
-        class={['settings-trigger', { copied: cliCopied }]}
-        type="button"
-        onclick={copyCLICommand}
-        disabled={busy}
-        title="Copy a PowerShell command that runs this setup with the command-line scraper"
-      >
-        {#if cliCopied}
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <path
-              d="M3.2 8.4l3 3 6.6-6.8"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />
-          </svg>
-          <span>CLI command copied</span>
-        {:else}
-          <span>Copy CLI command</span>
-        {/if}
       </button>
       <button
         class="settings-trigger"
         type="button"
         onclick={() => (settingsOpen = true)}
-        title="Settings (Ctrl+,)"
+        title={hasCustomSettings ? 'Settings (Ctrl+,) · some are changed' : 'Settings (Ctrl+,)'}
+        aria-label={hasCustomSettings ? 'Settings, some are changed' : 'Settings'}
         aria-haspopup="dialog"
       >
         <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
@@ -1650,9 +1669,8 @@
             stroke-linejoin="round"
           />
         </svg>
-        <span>Settings</span>
         {#if hasCustomSettings}
-          <span class="settings-dot" aria-label="Custom settings active"></span>
+          <span class="settings-dot" aria-hidden="true"></span>
         {/if}
       </button>
     </div>
@@ -1931,6 +1949,16 @@
                       <span class="doctor-text">
                         <strong>{item.label}:</strong>
                         {item.detail}
+                        {#if item.action === 'launch'}
+                          <button
+                            class="button secondary compact doctor-action"
+                            type="button"
+                            onclick={launchApp}
+                            disabled={launchingApp || checkingDoctor}
+                          >
+                            {launchingApp ? 'Opening…' : 'Open Small Wonder'}
+                          </button>
+                        {/if}
                       </span>
                     </li>
                   {/each}
@@ -2218,7 +2246,28 @@
         </div>
 
         {#if monitorView === 'history'}
-          {#if recentRuns.length}
+          {#if historyLog}
+            <div class="history-log">
+              <div class="history-log-head">
+                <button class="link-button" type="button" onclick={() => (historyLog = null)}>
+                  ← All runs
+                </button>
+                <span class="recent-meta">{formatRunStart(historyLog.record.started)}</span>
+                <button
+                  class="link-button"
+                  type="button"
+                  onclick={() => openPath(historyLog.record.logFile)}
+                >
+                  Open file
+                </button>
+              </div>
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+              <pre
+                tabindex="0"
+                aria-label="Run log"
+                {@attach (log) => void (log.scrollTop = log.scrollHeight)}>{historyLog.text}</pre>
+            </div>
+          {:else if recentRuns.length}
             {@render recentRunList(false)}
           {:else}
             <div class="empty-events">
@@ -2229,6 +2278,7 @@
         {:else}
           {#if busy}
             <div class="progress">
+              <span class="progress-step" title={currentStep}>{currentStep || headerText}</span>
               <div
                 class={['progress-track', { indeterminate: progressPercent === null }]}
                 role="progressbar"

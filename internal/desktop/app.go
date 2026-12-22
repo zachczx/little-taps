@@ -151,6 +151,7 @@ type doctorItem struct {
 	Status string `json:"status"` // "ok", "warn", "fail"
 	Label  string `json:"label"`
 	Detail string `json:"detail"`
+	Action string `json:"action,omitempty"` // "launch" when opening the app fixes it
 }
 
 type doctorReport struct {
@@ -915,7 +916,26 @@ func parseDoctorLine(kind, message string) (doctorItem, bool) {
 	if !found {
 		return doctorItem{Status: status, Label: "Check", Detail: strings.TrimSpace(rest)}, true
 	}
-	return doctorItem{Status: status, Label: strings.TrimSpace(label), Detail: strings.TrimSpace(detail)}, true
+	item := doctorItem{Status: status, Label: strings.TrimSpace(label), Detail: strings.TrimSpace(detail)}
+	if status == "fail" && strings.HasPrefix(item.Detail, scraper.WrongAppPrefix) {
+		item.Action = "launch"
+	}
+	return item, true
+}
+
+// LaunchApp opens Small Wonder on the device. A run drives the screen itself,
+// so it is refused while one is active.
+func (a *App) LaunchApp(serial, adbPath string) error {
+	if a.hasActiveRun() {
+		return errors.New("a run is using the device")
+	}
+	baseCtx := a.ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, 15*time.Second)
+	defer cancel()
+	return scraper.LaunchApp(ctx, serial, adbPath)
 }
 
 // CaptureScreen captures a fresh PNG screenshot from the device as a data URL.

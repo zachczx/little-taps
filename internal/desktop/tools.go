@@ -3,11 +3,14 @@
 package desktop
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -142,6 +145,42 @@ func (a *App) RecentRuns() []runRecord {
 		runs = runs[:maxRecentRuns]
 	}
 	return runs
+}
+
+// maxRunLogBytes bounds how much of a run log the window shows.
+const maxRunLogBytes = 512 << 10
+
+// ReadRunLog returns the text of a past run's log, or its end when the log is
+// long. Only logs named in the run history can be read.
+func (a *App) ReadRunLog(file string) (string, error) {
+	if file == "" || !slices.ContainsFunc(a.RecentRuns(), func(run runRecord) bool { return run.LogFile == file }) {
+		return "", errors.New("that log is not in the run history")
+	}
+	log, err := os.Open(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("the log file no longer exists")
+	}
+	if err != nil {
+		return "", err
+	}
+	defer log.Close()
+	info, err := log.Stat()
+	if err != nil {
+		return "", err
+	}
+	start := max(0, info.Size()-maxRunLogBytes)
+	data, err := io.ReadAll(io.NewSectionReader(log, start, maxRunLogBytes))
+	if err != nil {
+		return "", err
+	}
+	if start > 0 {
+		// The cut can land inside a line; start at the next whole one.
+		if _, rest, found := bytes.Cut(data, []byte("\n")); found {
+			data = rest
+		}
+		return "… earlier lines are in the log file\n" + string(data), nil
+	}
+	return string(data), nil
 }
 
 // recordRun puts a finished run at the front of the history file.
