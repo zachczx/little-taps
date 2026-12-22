@@ -95,6 +95,10 @@ export function hasClock(clock) {
 // A run's step as a headline. The attendance step quotes the times it read, and
 // an empty one means the app shows none for that side.
 export function describeStep(message) {
+  const done = /^(sign-in|sign-out) photo already saved or noted as missing; skipping$/.exec(
+    message
+  );
+  if (done) return `${done[1] === 'sign-in' ? 'Sign-in' : 'Sign-out'} already saved or noted`;
   const read = /^Attendance (\S+): sign-in "(.*?)", sign-out "(.*?)"$/.exec(message);
   if (!read) return humaniseDates(message);
   const [, date, signIn, signOut] = read;
