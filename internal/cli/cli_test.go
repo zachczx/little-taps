@@ -108,7 +108,7 @@ func TestParseScrapeArgs(t *testing.T) {
 	if err != nil || !feed.Feed || feed.Month != "2026-11" || feed.Date != "" || feed.MaxItems != 2000 {
 		t.Fatalf("--feed was not read: %+v, %v", feed, err)
 	}
-	for _, args := range [][]string{{}, {"other"}, {"activity"}, {"activity", "--feed"}, {"activity", "--check", "2025-12-19"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
+	for _, args := range [][]string{{}, {"other"}, {"activity"}, {"activity", "--feed"}, {"activity", "--check", "2025-12-19"}, {"activity", "--until", "2025-11", "2025-12-19"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
 		if _, _, err := ParseScrapeArgs(args); err == nil {
 			t.Fatalf("accepted invalid command: %v", args)
 		}

@@ -72,15 +72,19 @@ type Options struct {
 	MonthFolders bool
 	// Feed (beta) makes an activity run walk the Activities feed and save
 	// every post dated in Month, YYYY-MM, instead of saving from an open
-	// photo. Date and StartTime are not used then.
+	// photo. If the feed already shows a day of Month, the run starts from
+	// the newest day on screen. Date and StartTime are not used then.
 	Feed  bool
 	Month string
-	// FeedFrom, YYYY-MM-DD in Month, resumes a feed run at that day: the run
-	// saves it and older days of the month, and does not read newer ones.
-	// Empty means the whole month.
+	// FeedUntil, YYYY-MM, makes a feed run go on past Month to older months,
+	// up to and including this one. Empty means only Month.
+	FeedUntil string
+	// FeedFrom, YYYY-MM-DD in those months, resumes a feed run at that day,
+	// wherever the feed is: the run saves it and older days, and does not
+	// read newer ones. Empty means all days.
 	FeedFrom string
 	// FeedCheck makes a feed run save nothing: it reads how many photos the
-	// month's posts have and compares each day with the photos in Output.
+	// months' posts have and compares each day with the photos in Output.
 	FeedCheck bool
 }
 
@@ -167,12 +171,14 @@ func Prepare(options Options) (Plan, error) {
 			return Plan{}, errors.New("checking saved photos needs a feed run")
 		}
 		if options.Feed {
-			first, _, err := feedRange(options.Month, options.FeedFrom)
+			first, last, err := feedRange(options.Month, options.FeedUntil, options.FeedFrom)
 			if err != nil {
 				return Plan{}, err
 			}
-			if err := plan.layout().outsideYear(first); err != nil {
-				return Plan{}, err
+			for _, day := range []time.Time{last, first} {
+				if err := plan.layout().outsideYear(day); err != nil {
+					return Plan{}, err
+				}
 			}
 			break
 		}
@@ -283,7 +289,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	switch plan.options.Mode {
 	case ActivityMode:
 		if plan.options.Feed {
-			return runActivityFeed(ctx, adb, undated, plan.layout(), plan.options.Month, plan.options.FeedFrom, plan.options.FeedCheck, plan.options.MaxItems,
+			return runActivityFeed(ctx, adb, undated, plan.layout(), plan.options.Month, plan.options.FeedUntil, plan.options.FeedFrom, plan.options.FeedCheck, plan.options.MaxItems,
 				plan.options.DownloadAttempts, notify, plan.options.StallAfter)
 		}
 		return runActivity(ctx, adb, undated, plan.layout(), plan.start, plan.options.MaxItems,
