@@ -164,7 +164,9 @@
               'thumb-button'
             )}
             <div class="slot-meta">
-              <span class="path-text" title={slot.entry.file}>{slot.entry.file}</span>
+              <span class="path-text keep-end" title={slot.entry.file}>
+                <bdi>{slot.entry.file}</bdi>
+              </span>
               <div class="slot-links">
                 <button class="link-button" type="button" onclick={() => view(slot.entry.file)}>
                   View
@@ -182,7 +184,9 @@
               oncontextmenu={(event) => noteMenu(event, slot.entry.file)}
             >
               <span class="slot-missing-label">No photo</span>
-              <span class="path-text" title={slot.entry.file}>{slot.entry.file}</span>
+              <span class="path-text keep-end" title={slot.entry.file}>
+                <bdi>{slot.entry.file}</bdi>
+              </span>
               <div class="slot-links">
                 <button
                   class="button secondary compact"

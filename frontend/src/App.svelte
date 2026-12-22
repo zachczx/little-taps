@@ -285,6 +285,14 @@
     return 'The number of photos in the app is not known in advance';
   });
 
+  // How the run ended, in one line for the monitor.
+  let outcome = $derived.by(() => {
+    if (busy || runCheck || !['finished', 'stopped'].includes(status) || !runMode) return null;
+    const photos = `${saved} ${saved === 1 ? 'photo' : 'photos'} saved`;
+    const reached = runMode === 'attendance' && current ? `, back to ${shortDate(current)}` : '';
+    return { title: runOutcomes[status], text: `${photos}${reached}.` };
+  });
+
   const runOutcomes = { finished: 'Finished', stopped: 'Stopped', error: 'Failed' };
 
   // What the run is doing now. The readable log leaves these steps out.
@@ -401,7 +409,7 @@
       const from = reached && (!feedFrom || reached < feedFrom) ? reached : feedFrom;
       return {
         label: `Resume ${from ? `from ${shortDate(from)}` : feedMonths}`,
-        note: 'Skips the photos already saved.',
+        note: 'Resuming skips the photos already saved.',
         continueRun: false,
         feedFrom: from
       };
@@ -422,7 +430,7 @@
     }
     return {
       label: 'Run again',
-      note: 'Starts at the date open in the app and skips the photos already saved.',
+      note: 'A new run starts at the date open in the app and skips the photos already saved.',
       continueRun: false
     };
   });
@@ -571,7 +579,7 @@
       const rate = elapsedSeconds / saved;
       parts.push(rate >= 10 ? `${Math.round(rate)}s / photo` : `${rate.toFixed(1)}s / photo`);
     }
-    if (busy && daysTotal > 0 && daysDone > 0 && elapsedSeconds >= 3) {
+    if (busy && !question && daysTotal > 0 && daysDone > 0 && elapsedSeconds >= 3) {
       const remainingDays = Math.max(0, daysTotal - daysDone);
       if (remainingDays > 0) {
         const eta = Math.round((elapsedSeconds / daysDone) * remainingDays);
@@ -586,7 +594,7 @@
   );
 
   let heartbeatText = $derived.by(() => {
-    if (!busy || sinceProgressSeconds < 8) return '';
+    if (!busy || question || sinceProgressSeconds < 8) return '';
     if (stallMinutes > 0) {
       return `Last progress ${sinceProgressSeconds}s ago · stall alert at ${stallMinutes * 60}s`;
     }
@@ -605,6 +613,11 @@
           logMode = logMode === 'verbose' ? 'readable' : 'verbose';
           saveSettingsNow();
         }
+      },
+      {
+        label: 'Saved photos only',
+        checked: logFilter === 'saved',
+        action: () => toggleLogFilter('saved')
       },
       { separator: true },
       { label: 'Open folder', disabled: !output.trim(), action: () => openPath(output) },
@@ -1790,7 +1803,7 @@
         <strong>{(busy ? runMode : mode) === 'activity' ? 'Activity' : 'Attendance'}</strong>
         <span class="topbar-meta">{runSummary}</span>
         {#if output.trim()}
-          <span class="path-text topbar-path" title={output}>{output}</span>
+          <span class="path-text topbar-path keep-end" title={output}><bdi>{output}</bdi></span>
         {/if}
       </div>
     {/if}
@@ -1849,7 +1862,11 @@
   <main
     class={[
       'workspace',
-      { 'setup-collapsed': setupCollapsed, 'is-resizing': Boolean(draggingSplitter) }
+      {
+        'setup-collapsed': setupCollapsed,
+        'is-resizing': Boolean(draggingSplitter),
+        'monitor-first': (busy && !question) || ['finished', 'stopped'].includes(status)
+      }
     ]}
     style:--setup-w={`${setupWidth}px`}
     style:--side-w={`${sideWidth}px`}
@@ -2261,13 +2278,14 @@
 
           <div class="actions">
             {#if !busy}
-              <p class="help">
-                {mode === 'activity' && feed
-                  ? `Open Activities in the Android app. The run finds the ${feedFrom ? 'date' : 'month'} in the feed.`
-                  : mode === 'activity'
-                    ? 'Open the first unsaved activity photo in the Android app.'
-                    : 'Open the attendance grid in the Android app.'}
-              </p>
+              <!-- A passed check has just said that the right screen is open. -->
+              {#if !doctor?.ok}<p class="help">
+                  {mode === 'activity' && feed
+                    ? `Open Activities in the Android app. The run finds the ${feedFrom ? 'date' : 'month'} in the feed.`
+                    : mode === 'activity'
+                      ? 'Open the first unsaved activity photo in the Android app.'
+                      : 'Open the attendance grid in the Android app.'}
+                </p>{/if}
               {#if !tipDismissed}
                 <p class="help preflight-tip">
                   Turn off app notifications on the device.
@@ -2415,9 +2433,17 @@
             <div class="blocker-text">
               <h2>{runMode === 'activity' ? 'The activity run' : 'The attendance run'} failed</h2>
               <p id="blocker-text">{describeFailure(message)}</p>
+              {#if resume}
+                <p class="blocker-hint">{ready ? resume.note : 'Connect a ready device first.'}</p>
+              {/if}
               <div class="blocker-actions">
                 {#if resume}
-                  <button class="button danger" type="button" disabled={!ready} onclick={resumeRun}>
+                  <button
+                    class="button primary"
+                    type="button"
+                    disabled={!ready}
+                    onclick={resumeRun}
+                  >
                     {resume.label}
                   </button>
                 {/if}
@@ -2432,9 +2458,6 @@
                 {/if}
                 <button class="link-button" type="button" onclick={dismissFailure}>Dismiss</button>
               </div>
-              {#if resume}
-                <p class="blocker-hint">{ready ? resume.note : 'Connect a ready device first.'}</p>
-              {/if}
             </div>
             {#if failureShot}
               <button
@@ -2634,7 +2657,7 @@
 
         <div class="run-card">
           {#if busy}
-            <div class="progress">
+            <div class={['progress', { paused: question }]}>
               <span class="progress-step" title={currentStep}>{currentStep || headerText}</span>
               <div
                 class={['progress-track', { indeterminate: progressPercent === null }]}
@@ -2653,12 +2676,36 @@
             </div>
           {/if}
 
+          {#if message && status !== 'error'}
+            <div class={['notice', { 'success-message': status === 'finished' }]} role="status">
+              <p>
+                {#if outcome}{outcome.title}: {outcome.text}{:else}{humaniseDates(message)}{/if}
+              </p>
+              {#if resume}
+                <button
+                  class="button primary compact"
+                  type="button"
+                  disabled={!ready}
+                  onclick={resumeRun}
+                >
+                  {resume.label}
+                </button>
+                {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
+              {/if}
+              {#if status === 'finished' && output.trim()}
+                <button class="link-button" type="button" onclick={() => openPath(output)}>
+                  Open folder
+                </button>
+              {/if}
+            </div>
+          {/if}
+
           <div class="run-summary">
             <div>
               <span class="summary-label">{lastRecord ? 'Last run saved' : 'Saved'}</span>
               <strong>{lastRecord ? lastRecord.saved : saved}</strong>
             </div>
-            {#if runMode === 'attendance' && busy}
+            {#if runMode === 'attendance' && (busy || pagesRead)}
               <div>
                 <span class="summary-label">Dates read</span>
                 <strong>{pagesRead}</strong>
@@ -2666,7 +2713,7 @@
             {/if}
             {#if current || busy}
               <div>
-                <span class="summary-label">Current date</span>
+                <span class="summary-label">{busy ? 'Current date' : 'Last date'}</span>
                 <strong>{current ? dayMonth(current) : '—'}</strong>
               </div>
             {/if}
@@ -2694,7 +2741,7 @@
           </div>
         {/if}
 
-        {#if saved || skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
+        {#if skippedCount || notedCount || retryCount || issueCount || logFilter !== 'all'}
           <div class="telemetry-strip" role="group" aria-label="Filter run log">
             {#if logFilter !== 'all'}
               <button
@@ -2706,16 +2753,6 @@
                 All
               </button>
             {/if}
-            {#if saved}
-              <button
-                class="telemetry-chip"
-                type="button"
-                aria-pressed={logFilter === 'saved'}
-                onclick={() => toggleLogFilter('saved')}
-              >
-                Saved
-              </button>
-            {/if}
             {#if skippedCount}
               <button
                 class="telemetry-chip"
@@ -2723,7 +2760,8 @@
                 aria-pressed={logFilter === 'skipped'}
                 onclick={() => toggleLogFilter('skipped')}
               >
-                {skippedCount} skipped
+                {skippedCount}
+                {skippedCount === 1 ? 'skip' : 'skips'}
               </button>
             {/if}
             {#if notedCount}
@@ -2755,28 +2793,6 @@
               >
                 {issueCount}
                 {issueCount === 1 ? 'issue' : 'issues'}
-              </button>
-            {/if}
-          </div>
-        {/if}
-
-        {#if message && status !== 'error'}
-          <div class={['notice', { 'success-message': status === 'finished' }]} role="status">
-            <p>{humaniseDates(message)}</p>
-            {#if resume}
-              <button
-                class="button primary compact"
-                type="button"
-                disabled={!ready}
-                onclick={resumeRun}
-              >
-                {resume.label}
-              </button>
-              {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
-            {/if}
-            {#if status === 'finished' && output.trim()}
-              <button class="link-button" type="button" onclick={() => openPath(output)}>
-                Open folder
               </button>
             {/if}
           </div>

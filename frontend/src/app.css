@@ -132,6 +132,11 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A path cut at its start, since its end says which folder or file it is. */
+.keep-end {
+  direction: rtl;
+  text-align: left;
+}
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -1025,6 +1030,17 @@ input.slider:disabled {
   background: var(--color-run);
   color: var(--color-run-ink);
 }
+/* A run waiting for an answer is not moving, so its block is not green. */
+.progress.paused {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
+.progress.paused .progress-track {
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.progress.paused .progress-fill {
+  background: currentColor;
+}
 /* One line, so the block keeps its height as the steps change. */
 .progress-step {
   font-size: var(--text-card);
@@ -1226,7 +1242,7 @@ input.slider:disabled {
   margin-top: var(--space-4);
 }
 .blocker .blocker-hint {
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
   font-size: var(--text-caption);
   line-height: 16px;
 }
@@ -1265,7 +1281,7 @@ input.slider:disabled {
     grid-column: 1;
   }
   .blocker-shot {
-    grid-row: 2 / span 3;
+    grid-row: 2 / span 2;
     grid-column: 2;
     align-self: start;
     width: 72px;
@@ -1289,6 +1305,7 @@ input.slider:disabled {
 /* A question the run is waiting on owns the centre pane: amber on the heading
    only, then the screenshot beside the text and its three answers. */
 .question {
+  scroll-margin: var(--space-4);
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(250px, 1fr);
   align-content: start;
@@ -1376,6 +1393,7 @@ input.slider:disabled {
   min-height: 40px;
 }
 .notice {
+  user-select: text;
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -1636,7 +1654,7 @@ input.slider:disabled {
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: clamp(52px, calc((100vh - 372px) / var(--weeks, 5)), 20cqi);
+  height: clamp(52px, calc((100vh - 372px) / var(--weeks, 5)), max(72px, 20cqi));
   padding: 6px var(--space-2);
   border: 0;
   border-radius: inherit;
@@ -1790,9 +1808,23 @@ input.slider:disabled {
     letter-spacing: -0.02em;
   }
 }
-/* A narrow cell has no room for a word, but keeps its tick, so a saved day still
-   differs from the others by more than its fill. */
+/* A noted half says so in words under it, where they fit. */
+.side > svg {
+  display: none;
+}
+/* A narrow cell has no room for a word, but keeps its tick, and a dash for a half
+   noted as having no photo, so the days differ by more than their fill. */
 @container (max-width: 44px) {
+  .side.missing {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 6px;
+    color: var(--color-warn-ink);
+  }
+  .side > svg {
+    display: block;
+  }
   .day-mark:not(.tick),
   .side img {
     display: none;
@@ -2189,6 +2221,7 @@ input.slider:disabled {
   background: var(--color-scrim);
 }
 .modal {
+  border: 1px solid var(--color-rule);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -2217,7 +2250,7 @@ input.slider:disabled {
   font-size: var(--text-body);
 }
 .modal-body {
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-4) var(--space-4);
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
@@ -2325,6 +2358,17 @@ input.slider:disabled {
   }
   .workspace:has(.blocker.failed) {
     grid-template-areas: 'stock' 'setup' 'side';
+  }
+  /* The pane is as wide as the window here, so a crop would lose the face. */
+  .last-photo-thumb img {
+    object-fit: contain;
+  }
+  /* The run is what to watch, and then its result. */
+  .workspace.monitor-first {
+    grid-template-areas: 'side' 'setup' 'stock';
+  }
+  .workspace.monitor-first.setup-collapsed {
+    grid-template-areas: 'side' 'stock';
   }
   .question {
     grid-template-columns: minmax(0, 1fr);
@@ -2902,11 +2946,16 @@ input.slider:disabled {
 .palette-input:focus {
   outline: none;
 }
+/* Like the Setup fields, a list with more to scroll to fades out at its foot. */
+.palette-list,
+.modal-body {
+  mask-image: linear-gradient(to top, transparent, #000 var(--space-6));
+}
 .palette-list {
   flex: 1;
   min-height: 0;
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-4);
   overflow-y: auto;
   list-style: none;
 }
@@ -2926,9 +2975,8 @@ input.slider:disabled {
   background: var(--color-hover);
 }
 .palette-item.disabled {
-  color: var(--color-muted);
+  color: var(--color-subtle);
   cursor: default;
-  opacity: 0.6;
 }
 .palette-list ul {
   margin: 0;

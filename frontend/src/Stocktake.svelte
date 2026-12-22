@@ -132,7 +132,7 @@
   // Opens on the month of the run's current date, else the latest saved date.
   function defaultMonth(result) {
     const dates = (result?.attendance ?? []).map((day) => day.date);
-    return monthOf(current || dates[dates.length - 1]);
+    return monthOf((busy && current) || dates[dates.length - 1]);
   }
 
   function jumpToLatest() {
@@ -635,12 +635,18 @@
                             cell.record?.signIn?.status === 'photo' && cell.record.signIn.file,
                             240
                           )}
+                          {#if cell.record?.signIn?.status === 'missing'}
+                            <Icon name="remove" size={16} />
+                          {/if}
                         </span>
                         <span class={['side', sideState(cell.record, 'signOut')]}>
                           {@render photo(
                             cell.record?.signOut?.status === 'photo' && cell.record.signOut.file,
                             240
                           )}
+                          {#if cell.record?.signOut?.status === 'missing'}
+                            <Icon name="remove" size={16} />
+                          {/if}
                         </span>
                       </span>
                     {/if}
