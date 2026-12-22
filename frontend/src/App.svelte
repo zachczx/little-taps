@@ -17,6 +17,7 @@
   } from './dates.js';
   import Headline from './Headline.svelte';
   import { isDiagnosticsNote, logText, parseRunLog } from './log.js';
+  import NewPhotos from './NewPhotos.svelte';
   import RunReport from './RunReport.svelte';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
@@ -208,6 +209,14 @@
   let selectedDate = $state('');
   let stock = $state(null);
   let elapsedSeconds = $state(0);
+  // How long the run has waited for answers, which says nothing about its speed.
+  let waitedSeconds = $state(0);
+  let pagesRead = $state(0);
+  // The photos the last run saved, as paths inside the folder it saved to, newest
+  // day first as the run went.
+  let runPhotos = $state([]);
+  let runFolder = $state('');
+  let photosDismissed = $state(false);
 
   // Newest first, capped so very long runs stay responsive; the log file keeps every event.
   const maxShownEvents = 5000;
@@ -301,24 +310,47 @@
     return 'The number of photos in the app is not known in advance';
   });
 
-  // How the run ended, in one line for the monitor.
+  // How the run ended, for the Log tab. Its photos are counted in the figures under
+  // it and shown in the centre pane, so they are not repeated here.
   let outcome = $derived.by(() => {
-    if (busy || runCheck || !['finished', 'stopped'].includes(status) || !runMode) return null;
-    const photos = `${saved} ${saved === 1 ? 'photo' : 'photos'} saved`;
-    const reached = runMode === 'attendance' && current ? `, back to ${dayMonth(current)}` : '';
-    const late = startedLate
-      ? ` The app was open on ${shortDate(startedLate)}, so newer days were not read.`
-      : '';
-    return { title: runOutcomes[status], text: `${photos}${reached}.${late}` };
+    if (busy || runCheck || !['finished', 'stopped'].includes(status) || !runMode) return '';
+    const how = `${runMode === 'activity' ? 'Activity' : 'Attendance'} ${status}`;
+    return startedLate
+      ? `${how}. The app was open on ${shortDate(startedLate)}, so newer days were not read.`
+      : how;
   });
 
   const runOutcomes = { finished: 'Finished', stopped: 'Stopped', error: 'Failed' };
 
-  // What the run is doing now. The readable log leaves these steps out.
+  // What the run is doing now: the day it is on with its times, or its step.
   let currentStep = $derived(
     busy && !question
-      ? describeStep(events.find((event) => event.kind === 'progress')?.message ?? '')
+      ? describeStep(
+          events.find((event) => event.page && event.current === current)?.message ??
+            events.find((event) => event.kind === 'progress')?.message ??
+            ''
+        )
       : ''
+  );
+
+  // The progress block's first line: the time left once two days are read and the
+  // end is known, and until then what the run is doing.
+  let timeLeft = $derived.by(() => {
+    const left = daysTotal - daysDone;
+    const worked = elapsedSeconds - waitedSeconds;
+    if (!busy || pagesRead < 2 || daysDone < 1 || left < 1 || worked < 1) return '';
+    const minutes = Math.round(((worked / daysDone) * left) / 60);
+    return minutes < 1 ? 'Under a minute left' : `About ${minutes} min left`;
+  });
+  let progressLead = $derived(
+    question || status !== 'running' ? headerText : timeLeft || currentStep || headerText
+  );
+  let progressDetail = $derived(
+    question
+      ? `${shortDate(question.date)}, ${question.side}`
+      : progressLead === currentStep
+        ? ''
+        : currentStep
   );
 
   // The sides the day being read has a time for, so has a photo to save.
@@ -383,6 +415,29 @@
     selectedDate = next;
     sideTab = next ? 'day' : 'log';
   }
+
+  // What the owner can say about a photo that did not download. None is stronger
+  // than the others, since they have to look first.
+  const answers = [
+    {
+      id: 'missing',
+      key: 'M',
+      label: 'Photo is missing',
+      text: 'Saves a note with the time, and carries on.'
+    },
+    {
+      id: 'retry',
+      key: 'R',
+      label: 'Try again',
+      text: 'Taps the photo and downloads it once more.'
+    },
+    {
+      id: 'stop',
+      key: 'S',
+      label: 'Photo is there, stop and report',
+      text: 'Ends the run and saves what the screen showed, to find out why.'
+    }
+  ];
 
   const modes = [
     { id: 'activity', label: 'Activity', title: 'Activity photos (Ctrl+1)' },
@@ -507,24 +562,6 @@
     };
   });
 
-  let runSummary = $derived.by(() => {
-    const parts = [serial.trim()];
-    if (mode === 'activity' && feed) {
-      const range = feedFrom
-        ? `${feedMonths}, from ${shortDate(feedFrom)} (beta)`
-        : `${feedMonths} (beta)`;
-      parts.push(checking ? `check ${range}` : range);
-    } else if (mode === 'activity') parts.push(`${shortDate(date)} from ${startTime}`);
-    else {
-      const end = busy ? runUntil : until;
-      parts.push(
-        (busy ? runContinue : continueRun) ? 'from the oldest saved day' : "from the app's date"
-      );
-      parts.push(end ? `back to ${shortDate(end)}` : 'no set end');
-    }
-    return parts.join(' · ');
-  });
-
   // The preflight check as one verdict, with what failed, what passed and the
   // optional tools that are not installed.
   let doctor = $derived.by(() => {
@@ -564,13 +601,6 @@
     if (saved > 0 && elapsedSeconds >= 2) {
       const rate = elapsedSeconds / saved;
       parts.push(rate >= 10 ? `${Math.round(rate)}s / photo` : `${rate.toFixed(1)}s / photo`);
-    }
-    if (busy && !question && daysTotal > 0 && daysDone > 0 && elapsedSeconds >= 3) {
-      const remainingDays = Math.max(0, daysTotal - daysDone);
-      if (remainingDays > 0) {
-        const eta = Math.round((elapsedSeconds / daysDone) * remainingDays);
-        parts.push(eta < 60 ? 'under a minute left' : `about ${Math.round(eta / 60)} min left`);
-      }
     }
     return parts.join(' · ');
   });
@@ -656,7 +686,11 @@
         : 0;
     };
     tick();
-    const timer = setInterval(tick, 1000);
+    const timer = setInterval(() => {
+      const before = elapsedSeconds;
+      tick();
+      if (question) waitedSeconds += elapsedSeconds - before;
+    }, 1000);
     return () => clearInterval(timer);
   });
 
@@ -1016,6 +1050,7 @@
     totalEvents += 1;
     if (event.current) current = event.current;
     if (event.page) {
+      pagesRead = event.page;
       daysDone = event.daysDone ?? 0;
       daysTotal = event.daysTotal ?? 0;
       lastProgressAt = Date.now();
@@ -1028,7 +1063,11 @@
       saved += 1;
       lastProgressAt = Date.now();
       sinceProgressSeconds = 0;
-      if (event.file) showLastPhoto(event.file, item.time);
+      if (event.file) {
+        showLastPhoto(event.file, item.time);
+        const path = insideFolder(event.file, runFolder);
+        if (path) runPhotos.push(path);
+      }
     }
     if (event.kind === 'progress') {
       lastProgressAt = Date.now();
@@ -1248,6 +1287,11 @@
     lastPhoto = null;
     failureShot = '';
     elapsedSeconds = 0;
+    waitedSeconds = 0;
+    pagesRead = 0;
+    runPhotos = [];
+    runFolder = request.output.trim();
+    photosDismissed = false;
     sinceProgressSeconds = 0;
     const now = Date.now();
     runStartedAt = now;
@@ -1779,16 +1823,10 @@
       !event.altKey &&
       !isEditableTarget(event.target)
     ) {
-      const key = event.key.toLowerCase();
-      if (key === 'm') {
+      const answer = answers.find(({ key }) => key === event.key.toUpperCase());
+      if (answer) {
         event.preventDefault();
-        answerQuestion('missing');
-      } else if (key === 'r') {
-        event.preventDefault();
-        answerQuestion('retry');
-      } else if (key === 's') {
-        event.preventDefault();
-        answerQuestion('stop');
+        answerQuestion(answer.id);
       }
     }
   }
@@ -1919,12 +1957,11 @@
       </div>
     </div>
 
-    {#if busy || setupCollapsed}
-      <div class="topbar-center" aria-label={busy ? 'Active run summary' : 'Current run options'}>
-        <span class="topbar-meta">{runSummary}</span>
-        {#if output.trim()}
-          <span class="path-text topbar-path keep-end" title={output}><bdi>{output}</bdi></span>
-        {/if}
+    {#if !busy && setupCollapsed && output.trim()}
+      <div class="topbar-center">
+        <span class="path-text topbar-path keep-end" title={`Saving to ${output}`}>
+          <bdi>{output}</bdi>
+        </span>
       </div>
     {/if}
 
@@ -2459,7 +2496,10 @@
           aria-describedby="question-text"
         >
           <div class="question-head">
-            <h2 id="question-title">Is this photo missing in the app?</h2>
+            <h2 id="question-title">
+              Is the {shortDate(question.date)}
+              {question.side} photo missing?
+            </h2>
             <button
               class="question-refresh"
               type="button"
@@ -2491,39 +2531,24 @@
 
           <div class="question-answer">
             <p id="question-text">
-              The {question.side} photo for {shortDate(question.date)} ({question.time}) did not
-              download. Check the screen, then choose.
+              The app shows {question.time}, but its photo did not download. Look at the screen,
+              then choose.
             </p>
             <div class="question-actions">
-              <button
-                class="button secondary"
-                type="button"
-                disabled={answering}
-                onclick={() => answerQuestion('missing')}
-              >
-                Photo is missing <kbd>M</kbd>
-              </button>
-              <button
-                class="button secondary"
-                type="button"
-                disabled={answering}
-                onclick={() => answerQuestion('retry')}
-              >
-                Try again <kbd>R</kbd>
-              </button>
-              <button
-                class="button secondary"
-                type="button"
-                disabled={answering}
-                onclick={() => answerQuestion('stop')}
-              >
-                Photo is there, stop <kbd>S</kbd>
-              </button>
+              {#each answers as answer (answer.id)}
+                <button
+                  class="answer"
+                  type="button"
+                  disabled={answering}
+                  aria-keyshortcuts={answer.key}
+                  onclick={() => answerQuestion(answer.id)}
+                >
+                  <strong>{answer.label}</strong>
+                  <kbd aria-hidden="true">{answer.key}</kbd>
+                  <span>{answer.text}</span>
+                </button>
+              {/each}
             </div>
-            <p class="help">
-              "Photo is missing" saves a note with the time and carries on. "Photo is there, stop"
-              ends the run and saves diagnostics, to find out why it would not download.
-            </p>
           </div>
         </div>
       {:else}
@@ -2611,6 +2636,15 @@
           />
         {:else}
           <h2 id="stock-heading" class="visually-hidden">Saved days</h2>
+        {/if}
+        {#if !busy && runPhotos.length && !photosDismissed && runFolder === output.trim() && runMode === mode}
+          <NewPhotos
+            folder={runFolder}
+            photos={runPhotos}
+            onView={(index) => (viewer = { photos: [...runPhotos], index })}
+            onOpenFolder={() => openPath(runFolder)}
+            onClose={() => (photosDismissed = true)}
+          />
         {/if}
       {/if}
       <div class="stock-body" hidden={question && busy}>
@@ -2752,7 +2786,7 @@
             </h3>
           {/if}
           <!-- Its place is kept from the start, so nothing moves when it arrives. -->
-          {#if lastPhoto || (busy && !runCheck)}
+          {#if busy && !runCheck && !question}
             <div class="last-photo">
               <button
                 class="last-photo-thumb"
@@ -2781,7 +2815,8 @@
           <div class="run-card">
             {#if busy}
               <div class={['progress', { paused: question }]}>
-                <span class="progress-step" title={currentStep}>{currentStep || headerText}</span>
+                <span class="progress-step" title={progressLead}>{progressLead}</span>
+                <span class="progress-detail" title={progressDetail}>{progressDetail}</span>
                 <div
                   class={['progress-track', { indeterminate: progressPercent === null }]}
                   role="progressbar"
@@ -2809,7 +2844,7 @@
                 <p>
                   {#if outcome}
                     {#if status === 'finished'}<Icon name="check" size={18} />{/if}
-                    {outcome.title}: {outcome.text}{:else}{humaniseDates(message)}{/if}
+                    {outcome}{:else}{humaniseDates(message)}{/if}
                 </p>
                 {#if resume}
                   <button
@@ -2819,11 +2854,6 @@
                     onclick={resumeRun}
                   >
                     {resume.label}
-                  </button>
-                {/if}
-                {#if status === 'finished' && output.trim()}
-                  <button class="link-button" type="button" onclick={() => openPath(output)}>
-                    Open folder
                   </button>
                 {/if}
               </div>

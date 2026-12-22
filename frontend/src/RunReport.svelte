@@ -40,7 +40,7 @@
 
 <div class="run-summary">
   <div>
-    <span class="summary-label">Saved</span>
+    <span class="summary-label">Photos saved</span>
     <strong>{saved}</strong>
   </div>
   {#if mode === 'attendance' && (live || counts.pages)}
@@ -49,10 +49,11 @@
       <strong>{counts.pages}</strong>
     </div>
   {/if}
-  {#if current || live}
+  <!-- During a run the progress above it says the day. -->
+  {#if current && !live}
     <div>
-      <span class="summary-label">{live ? 'Current date' : 'Last date'}</span>
-      <strong>{current ? dayMonth(current) : '—'}</strong>
+      <span class="summary-label">Last date</span>
+      <strong>{dayMonth(current)}</strong>
     </div>
   {/if}
   <div>
