@@ -50,15 +50,25 @@ jobs:
           node-version: lts/*
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - name: Install Wails CLI (version from go.mod)
+      # Plain Go and pnpm: the Wails CLI only adds packaging, which is checked
+      # by building the app locally. The cli job runs the scraper and CLI tests.
+      - name: Lint and build frontend
         shell: pwsh
         run: |
-          $version = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2
-          go install "github.com/wailsapp/wails/v2/cmd/wails@$version"
-      # The cli job runs the scraper and CLI tests.
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend lint
+          pnpm --dir frontend build
       - name: Build and check desktop app
         shell: pwsh
-        run: .\build.ps1 -Target app -Check
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          go build -tags 'desktop,production' -o "$env:RUNNER_TEMP/little-taps.exe" .
+          go test -tags desktop . ./internal/desktop
+          go vet -tags desktop ./...
+          go vet -tags bindings .
       - name: Check frontend formatting
         shell: pwsh
         run: pnpm --dir frontend exec prettier --check src index.html vite.config.js
