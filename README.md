@@ -125,6 +125,12 @@ Press Enter at the prompt. Activity saves photos in `downloaded_messages/`, star
 
 `activity --feed YYYY-MM` (beta), or **Walk the feed** in the desktop app, starts from the open Activities feed instead and saves every post of a month, newest first. Without a date to resume from, it scrolls up to the end of the month before saving anything. To resume part-way, add `--from YYYY-MM-DD`, or fill in **Resume from date**: the run saves that day and older days of the month, skips photos already saved, and does not read newer days. Scrolling the feed to that day first saves time.
 
+`activity --feed --check YYYY-MM`, or **Only check saved photos** under **Walk the feed**, finds missing photos without saving any. It goes through the month's posts without opening them, reads how many photos each has (the app's **Total N** label, or the thumbnails when there are nine or fewer), and compares each day's total with the photos in the save folder and its month folders. It works for photos saved either way, and `--from` starts it part-way too. The report lists days with fewer photos saved than the app has, days with more, and any days it did not reach because the feed ended first. It compares only counts, so a photo saved twice can hide one that is missing. To save the missing photos of a day a feed run saved, run the feed again from that day. For photos saved from an open photo, a feed run does not recognise the earlier filenames and saves the day again.
+
+```powershell
+.\build\bin\little-taps-cli.exe activity --feed --check --output Photos\2026 2026-11
+```
+
 The app's photos carry no date of their own, so a feed run dates each one from its post, one second apart. Photos posted after 17:00 are dated from 17:00:00 on instead, so an evening post does not make a school-day photo look like an evening one. If a day has several posts after 17:00, their photos follow one another in the order posted. Filenames keep the time of the post.
 
 For scripting, add `--yes` before the date to skip the Enter prompt. You must still open the first unsaved photo beforehand. Ctrl+C cancels a scrape, including while the CLI is waiting for confirmation, and exits the command process. The confirmation reader belongs to that process: a blocked stdin read ends on input, EOF or process exit. It is not a reusable cancellation API for a long-lived host. Flags go before the positional activity date.

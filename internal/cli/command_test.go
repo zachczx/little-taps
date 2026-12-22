@@ -33,8 +33,10 @@ func TestScrapeArgsRoundTrip(t *testing.T) {
 	feed.Feed, feed.Month, feed.MaxItems, feed.MonthFolders = true, "2026-11", 2000, true
 	resumed := feed
 	resumed.FeedFrom = "2026-11-17"
+	check := feed
+	check.FeedCheck = true
 
-	for _, options := range []scraper.Options{attendance, activity, feed, resumed, scraper.DefaultOptions(scraper.AttendanceMode)} {
+	for _, options := range []scraper.Options{attendance, activity, feed, resumed, check, scraper.DefaultOptions(scraper.AttendanceMode)} {
 		args := ScrapeArgs(options)
 		parsed, _, err := ParseScrapeArgs(args)
 		if err != nil {
