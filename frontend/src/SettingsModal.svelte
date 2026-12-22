@@ -14,6 +14,7 @@
     stocktakePhotos = false,
     pace = $bindable(1),
     alertMode = $bindable('toast'),
+    alertPhoto = $bindable(false),
     stallEnabled = $bindable(true),
     stallValue = $bindable(1),
     activityMax = $bindable(500),
@@ -250,6 +251,27 @@
                   <p class="help" role="status">{testAlertNote}</p>
                 {/if}
               </div>
+
+              {#if alertMode === 'toast'}
+                <div class="field-group">
+                  <label class="switch" for="settings-alert-photo">
+                    <input
+                      id="settings-alert-photo"
+                      type="checkbox"
+                      role="switch"
+                      bind:checked={alertPhoto}
+                      disabled={busy}
+                    />
+                    <span class="switch-track" aria-hidden="true"></span>
+                    <span class="field-label">Show a new photo in the finished toast</span>
+                  </label>
+                  <p class="help">
+                    {alertPhoto
+                      ? 'Anyone who can see this screen, or its notifications, sees the photo.'
+                      : 'Off: the toast has words only.'}
+                  </p>
+                </div>
+              {/if}
 
               <fieldset disabled={busy}>
                 <div class="field-group">

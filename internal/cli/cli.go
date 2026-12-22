@@ -177,6 +177,7 @@ func newScrapeFlags(mode scraper.Mode) *scrapeFlags {
 	f.photoSource = string(options.PhotoSource)
 	fs.StringVar(&f.photoSource, "photo-source", f.photoSource, "photo to save: original (the server's file) or recompressed (the app's copy in Pictures)")
 	fs.StringVar(&options.Alert, "alert", options.Alert, "alert mode: toast, sound, popup, terminal, or off")
+	fs.BoolVar(&options.AlertPhoto, "alert-photo", options.AlertPhoto, "show one of the run's new photos in the toast that says it finished")
 	fs.DurationVar(&options.StallAfter, "stall-after", options.StallAfter, "alert after no progress for this long (0-24h; 0 disables stall alert)")
 	fs.BoolVar(&options.MonthFolders, "month-folders", options.MonthFolders, "save each photo in a subfolder of the output named for its month (01-12)")
 	switch options.Mode {

@@ -38,6 +38,7 @@ type scrapeRequest struct {
 	Pace             float64 `json:"pace"`
 	PhotoSource      string  `json:"photoSource"`
 	Alert            string  `json:"alert"`
+	AlertPhoto       bool    `json:"alertPhoto"`
 	// IncludeWeekends is the negative of SkipWeekends, so a request or saved
 	// setting without it keeps the default of skipping weekends.
 	IncludeWeekends bool `json:"includeWeekends"`
@@ -85,7 +86,7 @@ func (r scrapeRequest) options() (scraper.Options, error) {
 		Mode: scraper.Mode(r.Mode), Serial: r.Serial, ADBPath: r.ADBPath, Output: r.Output,
 		Date: r.Date, StartTime: r.StartTime, Until: r.Until, Profile: r.Profile,
 		MaxItems: r.MaxItems, DownloadAttempts: r.DownloadAttempts,
-		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Pace: pace, PhotoSource: source, Alert: r.Alert,
+		StallAfter: time.Duration(r.StallMinutes) * time.Minute, Pace: pace, PhotoSource: source, Alert: r.Alert, AlertPhoto: r.AlertPhoto,
 		SkipWeekends: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeWeekends,
 		SkipHolidays: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeHolidays,
 		MonthFolders: r.MonthFolders,
@@ -135,6 +136,7 @@ type appSettings struct {
 	Pace             float64 `json:"pace"`
 	PhotoSource      string  `json:"photoSource"`
 	Alert            string  `json:"alert"`
+	AlertPhoto       bool    `json:"alertPhoto"`
 	IncludeWeekends  bool    `json:"includeWeekends"`
 	IncludeHolidays  bool    `json:"includeHolidays"`
 	MonthFolders     bool    `json:"monthFolders"`
@@ -148,6 +150,8 @@ type appSettings struct {
 	// NotificationTipDismissed hides the Windows notifications tip for good.
 	NotificationTipDismissed bool `json:"notificationTipDismissed"`
 
+	// SetupOpen is whether the owner left Run options open.
+	SetupOpen       bool `json:"setupOpen"`
 	SetupWidth      int  `json:"setupWidth,omitempty"`
 	SideWidth       int  `json:"sideWidth,omitempty"`
 	WindowWidth     int  `json:"windowWidth,omitempty"`
@@ -532,6 +536,8 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	if err := alert.ValidateMode(loaded.Alert); err == nil {
 		result.Alert = loaded.Alert
 	}
+	result.AlertPhoto = loaded.AlertPhoto
+	result.SetupOpen = loaded.SetupOpen
 	result.IncludeWeekends = loaded.IncludeWeekends
 	result.IncludeHolidays = loaded.IncludeHolidays
 	result.MonthFolders = loaded.MonthFolders

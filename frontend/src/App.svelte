@@ -109,6 +109,8 @@
   let pace = $state(1);
   let photoSource = $state('original');
   let alertMode = $state('toast');
+  // Puts a new photo in the toast that says a run finished.
+  let alertPhoto = $state(false);
   let skipWeekends = $state(true);
   let skipHolidays = $state(true);
   let continueRun = $state(false);
@@ -123,7 +125,10 @@
   let setupWidth = $state(368);
   let sideWidth = $state(400);
   let doctorList = $state(null);
-  let setupCollapsed = $state(false);
+  // Run options starts closed, since the headline's button needs nothing from it.
+  // setupOpen is whether the owner left it open, and is what is saved.
+  let setupCollapsed = $state(true);
+  let setupOpen = $state(false);
   let autoCollapsedSetup = false;
   let draggingSplitter = $state('');
   let sideTab = $state('log');
@@ -251,6 +256,7 @@
   // Shown in the Settings dialog, where the Test button is.
   let testAlertNote = $state('');
   let settingsLoaded = false;
+  let formLoaded = $state(false);
   let saveTimer = null;
   let saveQueue = Promise.resolve();
   let saveFailed = false;
@@ -291,6 +297,7 @@
       monthFolders ||
       photoSource !== 'original' ||
       alertMode !== 'toast' ||
+      alertPhoto ||
       !stallEnabled ||
       Number(stallValue) !== 1 ||
       !skipWeekends ||
@@ -483,6 +490,7 @@
   function toggleSetup() {
     setupCollapsed = !setupCollapsed;
     autoCollapsedSetup = false;
+    if (!busy) setupOpen = !setupCollapsed;
   }
 
   function resetSplitter(which) {
@@ -604,6 +612,23 @@
 
   // What stops a run from starting or going on, shown at the top of the centre
   // pane. A missing-photo question has a screen of its own there.
+  // What in Run options has to be seen to before a run, if anything: it has no save
+  // folder, a device has to be picked from several, or it is an activity run, whose
+  // date and time are set for each one.
+  let optionsNeed = $derived.by(() => {
+    if (!formLoaded) return '';
+    if (!output.trim()) return 'folder';
+    if (mode === 'activity') return 'activity';
+    return devicesChecked && !ready && devices.some(({ state }) => state === 'device')
+      ? 'device'
+      : '';
+  });
+  // Opens it when that comes up. The owner can close it again, and what they last
+  // chose is still what is saved.
+  $effect(() => {
+    if (optionsNeed && !untrack(() => busy)) setupCollapsed = false;
+  });
+
   let blocker = $derived.by(() => {
     if (busy) return '';
     if (status === 'error') return 'failed';
@@ -781,6 +806,7 @@
         pace = settings.pace || 1;
         photoSource = settings.photoSource || 'original';
         alertMode = settings.alert || 'toast';
+        alertPhoto = Boolean(settings.alertPhoto);
         skipWeekends = !settings.includeWeekends;
         skipHolidays = !settings.includeHolidays;
         continueRun = Boolean(settings.continue);
@@ -797,7 +823,10 @@
           sideWidth = settings.sideWidth;
         }
         output = mode === 'activity' ? activityOutput : attendanceOutput;
+        setupOpen = Boolean(settings.setupOpen);
+        setupCollapsed = !setupOpen;
         settingsLoaded = true;
+        formLoaded = true;
         refreshDevices();
         loadRecentRuns();
       })
@@ -834,6 +863,7 @@
       pace: Number(pace),
       photoSource,
       alert: alertMode,
+      alertPhoto,
       includeWeekends: !skipWeekends,
       includeHolidays: !skipHolidays,
       continue: continueRun,
@@ -842,6 +872,7 @@
       stocktakePhotos,
       logMode,
       notificationTipDismissed: tipDismissed,
+      setupOpen,
       setupWidth,
       sideWidth
     };
@@ -890,11 +921,13 @@
       pace,
       photoSource,
       alertMode,
+      alertPhoto,
       skipWeekends,
       skipHolidays,
       continueRun,
       monthFolders,
       theme,
+      setupOpen,
       setupWidth,
       sideWidth
     ];
@@ -1382,6 +1415,7 @@
       pace: Number(pace),
       photoSource,
       alert: alertMode,
+      alertPhoto,
       includeWeekends: !skipWeekends,
       includeHolidays: !skipHolidays,
       continue: continueRun,
@@ -1564,6 +1598,8 @@
       until = chosenDate;
       filledUntil = '';
     }
+    // The date chosen is in Run options, beside the button that uses it.
+    setupCollapsed = false;
   }
 
   function formatRunStart(iso) {
@@ -2981,6 +3017,7 @@
   {stocktakePhotos}
   bind:pace
   bind:alertMode
+  bind:alertPhoto
   bind:stallEnabled
   bind:stallValue
   bind:activityMax

@@ -8,7 +8,7 @@ func playAlertSound() {
 	fmt.Print("\a")
 }
 
-func showAlertToast(message string) {
+func showAlertToast(message, photo string) {
 	fmt.Print("\a")
 }
 

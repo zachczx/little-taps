@@ -58,6 +58,9 @@ type Options struct {
 	Pace        float64
 	PhotoSource PhotoSource
 	Alert       string
+	// AlertPhoto shows one of the run's new photos in the toast that says it
+	// finished. It is off by default, since others may see the screen.
+	AlertPhoto bool
 	// SkipWeekends moves an attendance run from Monday straight to Friday
 	// without reading Saturday and Sunday.
 	SkipWeekends bool
@@ -228,6 +231,9 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 
 	report := func(event Event) {
 		recorder.Record(event)
+		if plan.options.AlertPhoto && event.Kind == "saved" {
+			notify.SetPhoto(event.File)
+		}
 		if interaction.Report != nil {
 			interaction.Report(event)
 		}

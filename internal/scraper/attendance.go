@@ -254,7 +254,7 @@ type attendanceHooks struct {
 }
 
 func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, coords attendanceCoordinates, layout saveLayout, maxPages, downloadAttempts int, until time.Time, notify *alert.Notifier, stallAfter time.Duration, hooks attendanceHooks) (runErr error) {
-	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
+	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert, notify.Finish)
 	defer monitor.Close()
 	defer func() {
 		if runErr != nil && ctx.Err() == nil {
@@ -315,13 +315,13 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		}
 		if !until.IsZero() && date.Before(until) {
 			adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Reached %s, before requested end date %s", dateKey, until.Format("2006-01-02")), Current: dateKey})
-			monitor.StopAlert("Attendance reached the requested end date.")
+			monitor.FinishAlert("Attendance reached the requested end date.")
 			return nil
 		}
 		// A run walks back in time, so a date outside a year folder ends it.
 		if yearErr := layout.outsideYear(date); yearErr != nil {
 			adb.emit(Event{Kind: "progress", Message: "Reached " + yearErr.Error(), Current: dateKey})
-			monitor.StopAlert("Attendance reached the start of the year folder.")
+			monitor.FinishAlert("Attendance reached the start of the year folder.")
 			return nil
 		}
 		signInPoint := coords.signIn
@@ -361,12 +361,12 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		}
 		monitor.Progress()
 		if !until.IsZero() && (date.Equal(until) || date.Before(until)) {
-			monitor.StopAlert("Attendance reached the requested end date.")
+			monitor.FinishAlert("Attendance reached the requested end date.")
 			return nil
 		}
 		if page+1 == maxPages {
 			adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Stopped at the %d-page limit", maxPages), Current: dateKey})
-			monitor.StopAlert(fmt.Sprintf("Attendance stopped at the %d-page limit.", maxPages))
+			monitor.FinishAlert(fmt.Sprintf("Attendance stopped at the %d-page limit.", maxPages))
 			return nil
 		}
 		previousDate = dateKey

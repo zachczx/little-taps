@@ -14,13 +14,14 @@ type progressMonitor struct {
 	stopAlerted  bool
 	after        time.Duration
 	notify       func(string)
+	finish       func(string)
 	stop         chan struct{}
 	done         chan struct{}
 }
 
-func newProgressMonitor(ctx context.Context, after time.Duration, notify func(string)) *progressMonitor {
+func newProgressMonitor(ctx context.Context, after time.Duration, notify, finish func(string)) *progressMonitor {
 	monitor := &progressMonitor{
-		lastProgress: time.Now(), after: after, notify: notify,
+		lastProgress: time.Now(), after: after, notify: notify, finish: finish,
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	if after == 0 {
@@ -70,7 +71,17 @@ func (m *progressMonitor) check(now time.Time) {
 	m.notify(fmt.Sprintf("No scraper progress for %s; check the emulator.", m.after))
 }
 
+// StopAlert says that the run failed, and FinishAlert that it ended as it should.
+// Only the first of them is delivered.
 func (m *progressMonitor) StopAlert(message string) {
+	m.endAlert(message, m.notify)
+}
+
+func (m *progressMonitor) FinishAlert(message string) {
+	m.endAlert(message, m.finish)
+}
+
+func (m *progressMonitor) endAlert(message string, deliver func(string)) {
 	m.mu.Lock()
 	if m.stopAlerted {
 		m.mu.Unlock()
@@ -78,7 +89,7 @@ func (m *progressMonitor) StopAlert(message string) {
 	}
 	m.stopAlerted = true
 	m.mu.Unlock()
-	m.notify(message)
+	deliver(message)
 }
 
 func (m *progressMonitor) Close() {

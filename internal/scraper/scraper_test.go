@@ -385,6 +385,11 @@ func TestProgressMonitorAlertsOncePerStall(t *testing.T) {
 	if len(alerts) != 3 {
 		t.Fatalf("stop alert must not fire twice, got %d alerts", len(alerts))
 	}
+	monitor.finish = func(message string) { alerts = append(alerts, "finish "+message) }
+	monitor.FinishAlert("done")
+	if len(alerts) != 3 {
+		t.Fatalf("a run that stopped must not also finish, got %d alerts", len(alerts))
+	}
 }
 
 func TestParseWMSize(t *testing.T) {

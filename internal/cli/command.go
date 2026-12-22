@@ -39,6 +39,7 @@ func ScrapeArgs(options scraper.Options) []string {
 	}
 	text("photo-source", string(options.PhotoSource), string(defaults.PhotoSource))
 	text("alert", options.Alert, defaults.Alert)
+	flag("alert-photo", options.AlertPhoto, defaults.AlertPhoto)
 	if options.StallAfter != defaults.StallAfter {
 		args = append(args, "--stall-after="+formatDuration(options.StallAfter))
 	}

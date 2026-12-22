@@ -27,7 +27,7 @@ const (
 	desktopBinary = "little-taps.exe"
 )
 
-func showAlertToast(message string) {
+func showAlertToast(message, photo string) {
 	icon, err := writeToastIcon()
 	if err != nil {
 		icon = ""
@@ -50,16 +50,17 @@ $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
-	cmd.Env = append(os.Environ(), "LITTLE_TAPS_TOAST_XML="+toastXML(message, icon, canOpen))
+	cmd.Env = append(os.Environ(), "LITTLE_TAPS_TOAST_XML="+toastXML(message, icon, photo, canOpen))
 	proc.HideWindow(cmd)
 	if err := cmd.Run(); err != nil {
 		playAlertSound()
 	}
 }
 
-// toastXML is a ToastGeneric notification. icon is the path of a picture, or
-// empty for none. With canOpen, a click or its button opens the desktop app.
-func toastXML(message, icon string, canOpen bool) string {
+// toastXML is a ToastGeneric notification. icon and photo are the full paths of
+// pictures, or empty for none; the photo is shown under the text. With canOpen, a
+// click or its button opens the desktop app.
+func toastXML(message, icon, photo string, canOpen bool) string {
 	title, detail := splitMessage(message)
 	var out strings.Builder
 	out.WriteString("<toast")
@@ -72,9 +73,11 @@ func toastXML(message, icon string, canOpen bool) string {
 			out.WriteString("<text>" + escapeXML(text) + "</text>")
 		}
 	}
+	if photo != "" {
+		out.WriteString(`<image src="` + escapeXML(fileURL(photo)) + `"/>`)
+	}
 	if icon != "" {
-		link := url.URL{Scheme: "file", Path: "/" + filepath.ToSlash(icon)}
-		out.WriteString(`<image placement="appLogoOverride" src="` + escapeXML(link.String()) + `"/>`)
+		out.WriteString(`<image placement="appLogoOverride" src="` + escapeXML(fileURL(icon)) + `"/>`)
 	}
 	out.WriteString("</binding></visual>")
 	if canOpen {
@@ -82,6 +85,16 @@ func toastXML(message, icon string, canOpen bool) string {
 	}
 	out.WriteString("</toast>")
 	return out.String()
+}
+
+// fileURL is the file: address of a full path, on a drive or a network share.
+func fileURL(path string) string {
+	path = filepath.ToSlash(path)
+	if share, ok := strings.CutPrefix(path, "//"); ok {
+		host, rest, _ := strings.Cut(share, "/")
+		return (&url.URL{Scheme: "file", Host: host, Path: "/" + rest}).String()
+	}
+	return (&url.URL{Scheme: "file", Path: "/" + path}).String()
 }
 
 func escapeXML(text string) string {
