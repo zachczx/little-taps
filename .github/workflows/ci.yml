@@ -55,9 +55,10 @@ jobs:
         run: |
           $version = go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2
           go install "github.com/wailsapp/wails/v2/cmd/wails@$version"
-      - name: Build and check CLI and desktop app
+      # The cli job runs the scraper and CLI tests.
+      - name: Build and check desktop app
         shell: pwsh
-        run: .\build.ps1 -Target all -Check
+        run: .\build.ps1 -Target app -Check
       - name: Check frontend formatting
         shell: pwsh
         run: pnpm --dir frontend exec prettier --check src index.html vite.config.js

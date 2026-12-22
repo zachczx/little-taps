@@ -54,7 +54,8 @@ try {
     }
     New-Item -ItemType Directory -Path (Join-Path $repositoryPath 'build/bin') -Force | Out-Null
 
-    if ($Check) {
+    # The app target leaves the shared packages' tests to the cli target.
+    if ($Check -and $Target -in @('cli', 'all')) {
         Invoke-Checked -Command 'go' -Arguments @('test', './...')
         Invoke-Checked -Command 'go' -Arguments @('vet', './...')
     }
@@ -68,7 +69,7 @@ try {
         }
         Invoke-Checked -Command 'wails' -Arguments @('build')
         if ($Check) {
-            # Only these packages change with the desktop tag; the run above tested the rest.
+            # Only these packages change with the desktop tag.
             Invoke-Checked -Command 'go' -Arguments @('test', '-tags', 'desktop', '.', './internal/desktop')
             Invoke-Checked -Command 'go' -Arguments @('vet', '-tags', 'desktop', './...')
         }
