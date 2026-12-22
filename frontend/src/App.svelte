@@ -84,8 +84,6 @@
   let theme = $state(storedTheme());
   let setupWidth = $state(368);
   let sideWidth = $state(400);
-  // Height of the sticky Start bar, which covers the end of the Setup pane.
-  let actionsHeight = $state(0);
   let doctorList = $state(null);
   let setupCollapsed = $state(false);
   let autoCollapsedSetup = false;
@@ -867,7 +865,7 @@
     }
   }
 
-  // The result can land below the fold, behind the Start bar, so the first
+  // The result can land below the fold, so the first
   // failure is scrolled into view, or the whole list when nothing failed.
   async function runDoctor() {
     if (checkingDoctor || busy) return;
@@ -1804,7 +1802,7 @@
           />
         </svg>
         <span>Commands</span>
-        <kbd class="trigger-kbd">Ctrl+K</kbd>
+        <kbd>Ctrl+K</kbd>
       </button>
       <button
         class="settings-trigger"
@@ -1846,13 +1844,8 @@
     style:--side-w={`${sideWidth}px`}
   >
     {#if !setupCollapsed}
-      <section
-        id="setup-pane"
-        class="setup"
-        aria-labelledby="setup-heading"
-        style:--actions-h={`${actionsHeight}px`}
-      >
-        <div class="section-heading setup-heading-row">
+      <section id="setup-pane" class="setup" aria-labelledby="setup-heading">
+        <div class="setup-heading-row">
           <h2 id="setup-heading">{busy ? 'Active run setup' : 'Set up a run'}</h2>
           {#if busy}
             <span class="setup-readonly-pill">Read-only</span>
@@ -1866,56 +1859,56 @@
             start();
           }}
         >
-          <fieldset class="setup-fields" disabled={busy}>
-            <div class="field-group">
-              <span class="field-label">Save from</span>
-              <div class="mode-switch" aria-label="Scrape mode">
-                <button
-                  type="button"
-                  class={{ selected: mode === 'activity' }}
-                  aria-pressed={mode === 'activity'}
-                  onclick={() => chooseMode('activity')}
-                  title="Activity photos (Ctrl+1)"
-                >
-                  {#if mode === 'activity'}
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                      <path
-                        d={tickIcon}
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.8"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  {/if}
-                  Activity photos
-                </button>
-                <button
-                  type="button"
-                  class={{ selected: mode === 'attendance' }}
-                  aria-pressed={mode === 'attendance'}
-                  onclick={() => chooseMode('attendance')}
-                  title="Attendance (Ctrl+2)"
-                >
-                  {#if mode === 'attendance'}
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                      <path
-                        d={tickIcon}
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.8"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  {/if}
-                  Attendance
-                </button>
+          <div class="setup-scroll">
+            <fieldset disabled={busy}>
+              <div class="field-group">
+                <span class="field-label">Save from</span>
+                <div class="mode-switch" aria-label="Scrape mode">
+                  <button
+                    type="button"
+                    class={{ selected: mode === 'activity' }}
+                    aria-pressed={mode === 'activity'}
+                    onclick={() => chooseMode('activity')}
+                    title="Activity photos (Ctrl+1)"
+                  >
+                    {#if mode === 'activity'}
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <path
+                          d={tickIcon}
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    {/if}
+                    Activity photos
+                  </button>
+                  <button
+                    type="button"
+                    class={{ selected: mode === 'attendance' }}
+                    aria-pressed={mode === 'attendance'}
+                    onclick={() => chooseMode('attendance')}
+                    title="Attendance (Ctrl+2)"
+                  >
+                    {#if mode === 'attendance'}
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                        <path
+                          d={tickIcon}
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        />
+                      </svg>
+                    {/if}
+                    Attendance
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <div class="device-row">
               <div class="field-group">
                 <div class="label-row">
                   <label class="field-label" for="device">Android device</label>
@@ -1925,285 +1918,263 @@
                     </button>
                   {/if}
                 </div>
-                {#if showDeviceInput}
-                  <input
-                    id="device"
-                    class="path-input"
-                    bind:value={serial}
-                    placeholder="emulator-5554"
-                    spellcheck="false"
-                    autocomplete="off"
-                    required
-                  />
-                {:else}
-                  <select
-                    id="device"
-                    class="path-input"
-                    value={serial}
-                    onchange={(event) => chooseDevice(event.currentTarget.value)}
-                  >
-                    {#each devices as device (device.serial)}
-                      <option value={device.serial}>{describeDevice(device)}</option>
-                    {/each}
-                    <option value="">Enter a serial manually…</option>
-                  </select>
-                {/if}
-              </div>
-              <button
-                class={['button', 'secondary', 'icon-only', 'refresh', { working: refreshing }]}
-                type="button"
-                onclick={refreshDevices}
-                disabled={refreshing}
-                aria-label="Refresh connected devices"
-                title="Refresh devices (F5)"
-              >
-                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                  <path
-                    d="M16 10a6 6 0 1 1-1.8-4.3L16.2 7.6M16.4 3.8v3.9h-3.9"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.6"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                </svg>
-              </button>
-            </div>
-            <div class={['device-note', { problem: devicesChecked && !ready }]} role="status">
-              <span class="tiny-dot"></span>
-              {ready
-                ? 'Device connected and ready'
-                : devicesChecked
-                  ? 'No device ready'
-                  : 'Looking for a device'}
-            </div>
-
-            {#if mode === 'activity'}
-              <div class="field-group">
-                <label class="switch" for="activity-feed">
-                  <input id="activity-feed" type="checkbox" role="switch" bind:checked={feed} />
-                  <span class="switch-track" aria-hidden="true"></span>
-                  <span class="field-label">Walk the feed <span class="optional">beta</span></span>
-                </label>
-                <p class="help">
-                  {checking
-                    ? 'Goes through the posts of these months in the Activities feed without opening them.'
-                    : feed
-                      ? 'Opens each post of these months in the Activities feed and saves all its photos, named by the post date and time.'
-                      : 'Saves from the photo open in the app, swiping until the photos repeat.'}
-                </p>
-              </div>
-            {/if}
-            {#if mode === 'activity' && feed}
-              <div class="field-group">
-                <label class="switch" for="feed-check">
-                  <input id="feed-check" type="checkbox" role="switch" bind:checked={feedCheck} />
-                  <span class="switch-track" aria-hidden="true"></span>
-                  <span class="field-label">Only check saved photos</span>
-                </label>
-                <p class="help">
-                  {feedCheck
-                    ? 'Compares how many photos each day has in the app with the save folder. Saves nothing.'
-                    : 'Turn on to find days with missing photos, without saving any.'}
-                </p>
-              </div>
-              <label class="field-group" for="feed-month">
-                <span class="field-label">Month</span>
-                <input
-                  id="feed-month"
-                  type="month"
-                  bind:value={feedMonth}
-                  oninput={() => {
-                    feedFrom = '';
-                    if (feedUntil > feedMonth) feedUntil = '';
-                  }}
-                  required
-                />
-              </label>
-              <div class="field-group">
-                <div class="label-row">
-                  <label class="field-label" for="feed-until">
-                    Back to month <span class="optional">optional</span>
-                  </label>
-                  {#if feedUntil}
-                    <button
-                      class="link-button"
-                      type="button"
-                      onclick={() => {
-                        feedUntil = '';
-                        feedFrom = '';
-                      }}
-                    >
-                      Clear
-                    </button>
-                  {/if}
-                </div>
-                <input
-                  id="feed-until"
-                  type="month"
-                  max={feedMonth}
-                  bind:value={feedUntil}
-                  oninput={() => (feedFrom = '')}
-                />
-                <p class="help">
-                  {feedUntil
-                    ? `Goes from ${feedMonths} in one run.`
-                    : 'Choose an older month to go through several in one run.'}
-                </p>
-              </div>
-              <div class="field-group">
-                <div class="label-row">
-                  <label class="field-label" for="feed-from">
-                    Resume from date <span class="optional">optional</span>
-                  </label>
-                  {#if feedFrom}
-                    <button class="link-button" type="button" onclick={() => (feedFrom = '')}>
-                      Clear
-                    </button>
-                  {/if}
-                </div>
-                <input
-                  id="feed-from"
-                  type="date"
-                  min={feedOldest && `${feedOldest}-01`}
-                  max={feedMonth && monthEnd(feedMonth)}
-                  bind:value={feedFrom}
-                />
-                <p class="help">
-                  {feedFrom
-                    ? `${feedCheck ? 'Checks' : 'Saves'} this day and older days. Scroll the feed to this day first to save time.`
-                    : 'If the feed already shows the month, starts from the newest date on screen. Scroll above the month first to read all of it.'}
-                </p>
-              </div>
-            {:else if mode === 'activity'}
-              <div class="paired-fields">
-                <label class="field-group" for="activity-date">
-                  <span class="field-label">Photo date</span>
-                  <input id="activity-date" type="date" bind:value={date} required />
-                </label>
-                <label class="field-group" for="start-time">
-                  <span class="field-label">First photo time</span>
-                  <input id="start-time" type="time" step="1" bind:value={startTime} required />
-                </label>
-              </div>
-              {#if activityForecast}
-                <p
-                  class={['help', 'forecast', { problem: activityForecast.problem }]}
-                  role="status"
-                >
-                  {#if activityForecast.problem}
-                    A run would not start: {humaniseDates(activityForecast.problem)}.
-                  {:else if activityForecast.saved}
-                    {activityForecast.saved} photo{activityForecast.saved === 1 ? '' : 's'} already saved
-                    for this date. The run resumes at photo {activityForecast.saved + 1}.
-                  {:else}
-                    Nothing saved for this date yet. The run starts at photo 1.
-                  {/if}
-                </p>
-              {/if}
-            {:else}
-              <div class="field-group">
-                <div class="label-row">
-                  <label class="field-label" for="until">
-                    Stop at date <span class="optional">optional</span>
-                  </label>
-                  {#if until}
-                    <button class="link-button" type="button" onclick={() => (until = '')}>
-                      Clear
-                    </button>
-                  {/if}
-                </div>
-                <input id="until" type="date" bind:value={until} />
-              </div>
-
-              <div class="field-group">
-                <label class="switch" for="continue-run">
-                  <input
-                    id="continue-run"
-                    type="checkbox"
-                    role="switch"
-                    bind:checked={continueRun}
-                  />
-                  <span class="switch-track" aria-hidden="true"></span>
-                  <span class="field-label">Continue from earliest saved date</span>
-                </label>
-                <p class="help">
-                  {continueRun
-                    ? 'Jumps straight back to the oldest saved date in this folder and carries on from there.'
-                    : 'Starts from the date the app shows, usually today.'}
-                </p>
-              </div>
-            {/if}
-
-            <div class="field-group">
-              <div class="label-row">
-                <label class="field-label" for="output">Save photos to</label>
-                <span class="optional">or drop a folder</span>
-              </div>
-              <div class="output-row">
-                <input
-                  class="path-input"
-                  id="output"
-                  bind:value={output}
-                  spellcheck="false"
-                  required
-                />
-                <button
-                  class="button secondary icon-only"
-                  type="button"
-                  onclick={chooseOutput}
-                  aria-label="Browse for a save folder"
-                  title="Browse"
-                >
-                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                    <path
-                      d="M3 15.4V5.6c0-.7.5-1.2 1.2-1.2h3.3l1.7 1.9h5.4c.7 0 1.2.5 1.2 1.2v1.3M3 15.4l1.9-5.8c.2-.5.6-.8 1.1-.8h10.7c.7 0 1.1.6.9 1.2l-1.6 4.8c-.2.5-.6.8-1.1.8H3.2"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.6"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
+                <div class="field-action">
+                  {#if showDeviceInput}
+                    <input
+                      id="device"
+                      class="path-input"
+                      bind:value={serial}
+                      placeholder="emulator-5554"
+                      spellcheck="false"
+                      autocomplete="off"
+                      required
                     />
-                  </svg>
-                </button>
+                  {:else}
+                    <select
+                      id="device"
+                      class="path-input"
+                      value={serial}
+                      onchange={(event) => chooseDevice(event.currentTarget.value)}
+                    >
+                      {#each devices as device (device.serial)}
+                        <option value={device.serial}>{describeDevice(device)}</option>
+                      {/each}
+                      <option value="">Enter a serial manually…</option>
+                    </select>
+                  {/if}
+                  <button
+                    class={['icon-button', { working: refreshing }]}
+                    type="button"
+                    onclick={refreshDevices}
+                    disabled={refreshing}
+                    aria-label="Refresh connected devices"
+                    title="Refresh devices (F5)"
+                  >
+                    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                      <path
+                        d="M16 10a6 6 0 1 1-1.8-4.3L16.2 7.6M16.4 3.8v3.9h-3.9"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
               </div>
-            </div>
+              <div class={['device-note', { problem: devicesChecked && !ready }]} role="status">
+                <span class="tiny-dot"></span>
+                {ready
+                  ? 'Device connected and ready'
+                  : devicesChecked
+                    ? 'No device ready'
+                    : 'Looking for a device'}
+              </div>
 
-            <div class="settings-summary-bar">
-              <span class="settings-summary-text" title={settingsSummary}>{settingsSummary}</span>
-              <button class="link-button" type="button" onclick={() => (settingsOpen = true)}>
-                Configure
-              </button>
-            </div>
-
-            <div class="preflight-card">
-              <div class="preflight-head">
-                <div>
-                  <strong>Preflight check</strong>
-                  <p>
-                    {mode === 'activity' && feed
-                      ? `Open Activities in the Android app. The run finds the ${feedFrom ? 'date' : 'month'} in the feed.`
-                      : mode === 'activity'
-                        ? 'Open the first unsaved activity photo in the Android app.'
-                        : 'Open the attendance grid in the Android app.'}
+              {#if mode === 'activity'}
+                <div class="field-group">
+                  <label class="switch" for="activity-feed">
+                    <input id="activity-feed" type="checkbox" role="switch" bind:checked={feed} />
+                    <span class="switch-track" aria-hidden="true"></span>
+                    <span class="field-label">
+                      Walk the feed <span class="optional">beta</span>
+                    </span>
+                  </label>
+                  <p class="help">
+                    {checking
+                      ? 'Goes through the posts of these months in the Activities feed without opening them.'
+                      : feed
+                        ? 'Opens each post of these months in the Activities feed and saves all its photos, named by the post date and time.'
+                        : 'Saves from the photo open in the app, swiping until the photos repeat.'}
                   </p>
                 </div>
-                <button
-                  class="button secondary compact"
-                  type="button"
-                  onclick={runDoctor}
-                  disabled={checkingDoctor || !serial.trim()}
-                >
-                  {checkingDoctor ? 'Checking…' : 'Check screen'}
-                </button>
+              {/if}
+              {#if mode === 'activity' && feed}
+                <div class="field-group">
+                  <label class="switch" for="feed-check">
+                    <input id="feed-check" type="checkbox" role="switch" bind:checked={feedCheck} />
+                    <span class="switch-track" aria-hidden="true"></span>
+                    <span class="field-label">Only check saved photos</span>
+                  </label>
+                  <p class="help">
+                    {feedCheck
+                      ? 'Compares how many photos each day has in the app with the save folder. Saves nothing.'
+                      : 'Turn on to find days with missing photos, without saving any.'}
+                  </p>
+                </div>
+                <div class="paired-fields">
+                  <label class="field-group" for="feed-month">
+                    <span class="field-label">Month</span>
+                    <input
+                      id="feed-month"
+                      type="month"
+                      bind:value={feedMonth}
+                      oninput={() => {
+                        feedFrom = '';
+                        if (feedUntil > feedMonth) feedUntil = '';
+                      }}
+                      required
+                    />
+                  </label>
+                  <div class="field-group">
+                    <div class="label-row">
+                      <label class="field-label" for="feed-until">
+                        Back to {#if !feedUntil}<span class="optional">optional</span>{/if}
+                      </label>
+                      {#if feedUntil}
+                        <button
+                          class="link-button"
+                          type="button"
+                          onclick={() => {
+                            feedUntil = '';
+                            feedFrom = '';
+                          }}
+                        >
+                          Clear
+                        </button>
+                      {/if}
+                    </div>
+                    <input
+                      id="feed-until"
+                      type="month"
+                      max={feedMonth}
+                      bind:value={feedUntil}
+                      oninput={() => (feedFrom = '')}
+                    />
+                  </div>
+                </div>
+                <div class="field-group paired-help">
+                  <p class="help">
+                    {feedUntil
+                      ? `Goes from ${feedMonths} in one run.`
+                      : 'Choose an older month to go through several in one run.'}
+                  </p>
+                </div>
+                <div class="field-group">
+                  <div class="label-row">
+                    <label class="field-label" for="feed-from">
+                      Resume from date <span class="optional">optional</span>
+                    </label>
+                    {#if feedFrom}
+                      <button class="link-button" type="button" onclick={() => (feedFrom = '')}>
+                        Clear
+                      </button>
+                    {/if}
+                  </div>
+                  <input
+                    id="feed-from"
+                    type="date"
+                    min={feedOldest && `${feedOldest}-01`}
+                    max={feedMonth && monthEnd(feedMonth)}
+                    bind:value={feedFrom}
+                  />
+                  <p class="help">
+                    {feedFrom
+                      ? `${feedCheck ? 'Checks' : 'Saves'} this day and older days. Scroll the feed to this day first to save time.`
+                      : 'If the feed already shows the month, starts from the newest date on screen. Scroll above the month first to read all of it.'}
+                  </p>
+                </div>
+              {:else if mode === 'activity'}
+                <div class="paired-fields">
+                  <label class="field-group" for="activity-date">
+                    <span class="field-label">Photo date</span>
+                    <input id="activity-date" type="date" bind:value={date} required />
+                  </label>
+                  <label class="field-group" for="start-time">
+                    <span class="field-label">First photo time</span>
+                    <input id="start-time" type="time" step="1" bind:value={startTime} required />
+                  </label>
+                </div>
+                {#if activityForecast}
+                  <p
+                    class={['help', 'forecast', { problem: activityForecast.problem }]}
+                    role="status"
+                  >
+                    {#if activityForecast.problem}
+                      A run would not start: {humaniseDates(activityForecast.problem)}.
+                    {:else if activityForecast.saved}
+                      {activityForecast.saved} photo{activityForecast.saved === 1 ? '' : 's'} already
+                      saved for this date. The run resumes at photo {activityForecast.saved + 1}.
+                    {:else}
+                      Nothing saved for this date yet. The run starts at photo 1.
+                    {/if}
+                  </p>
+                {/if}
+              {:else}
+                <div class="field-group">
+                  <div class="label-row">
+                    <label class="field-label" for="until">
+                      Stop at date <span class="optional">optional</span>
+                    </label>
+                    {#if until}
+                      <button class="link-button" type="button" onclick={() => (until = '')}>
+                        Clear
+                      </button>
+                    {/if}
+                  </div>
+                  <input id="until" type="date" bind:value={until} />
+                </div>
+
+                <div class="field-group">
+                  <label class="switch" for="continue-run">
+                    <input
+                      id="continue-run"
+                      type="checkbox"
+                      role="switch"
+                      bind:checked={continueRun}
+                    />
+                    <span class="switch-track" aria-hidden="true"></span>
+                    <span class="field-label">Continue from earliest saved date</span>
+                  </label>
+                  <p class="help">
+                    {continueRun
+                      ? 'Jumps straight back to the oldest saved date in this folder and carries on from there.'
+                      : 'Starts from the date the app shows, usually today.'}
+                  </p>
+                </div>
+              {/if}
+
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="field-label" for="output">Save photos to</label>
+                  <span class="optional">or drop a folder</span>
+                </div>
+                <div class="field-action">
+                  <input
+                    class="path-input"
+                    id="output"
+                    bind:value={output}
+                    spellcheck="false"
+                    required
+                  />
+                  <button
+                    class="icon-button"
+                    type="button"
+                    onclick={chooseOutput}
+                    aria-label="Browse for a save folder"
+                    title="Browse"
+                  >
+                    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                      <path
+                        d="M3 15.4V5.6c0-.7.5-1.2 1.2-1.2h3.3l1.7 1.9h5.4c.7 0 1.2.5 1.2 1.2v1.3M3 15.4l1.9-5.8c.2-.5.6-.8 1.1-.8h10.7c.7 0 1.1.6.9 1.2l-1.6 4.8c-.2.5-.6.8-1.1.8H3.2"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
               </div>
 
-              {#if !tipDismissed}
-                <p class="preflight-tip">
-                  Turn off app notifications on the device.
-                  <button class="link-button" type="button" onclick={dismissTip}>Got it</button>
-                </p>
-              {/if}
+              <div class="settings-summary-bar">
+                <span class="settings-summary-text" title={settingsSummary}>{settingsSummary}</span>
+                <button class="link-button" type="button" onclick={() => (settingsOpen = true)}>
+                  Configure
+                </button>
+              </div>
 
               {#if doctorReport}
                 <ul class="doctor-list" role="status" bind:this={doctorList}>
@@ -2294,43 +2265,63 @@
                   </span>
                 </button>
               {/if}
-            </div>
-          </fieldset>
+            </fieldset>
+          </div>
 
-          <div class="actions" bind:offsetHeight={actionsHeight}>
-            {#if busy}
-              <button
-                class="button stop primary-cta"
-                type="button"
-                onclick={stop}
-                disabled={status === 'stopping'}
-              >
-                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                  <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
-                </svg>
-                <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
-                <kbd class="cta-kbd">Ctrl+.</kbd>
-              </button>
-            {:else}
-              <button
-                class="button primary primary-cta"
-                type="submit"
-                disabled={!ready}
-                aria-describedby={blocker === 'device' ? 'blocker-text' : undefined}
-              >
-                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                  <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
-                </svg>
-                <span>
-                  {checking
-                    ? 'Check saved photos'
-                    : `Start ${mode === 'activity' ? 'activity' : 'attendance'} run`}
-                </span>
-                {#if ready}
-                  <kbd class="cta-kbd">Ctrl+Enter</kbd>
-                {/if}
-              </button>
+          <div class="actions">
+            {#if !busy}
+              <p class="help">
+                {mode === 'activity' && feed
+                  ? `Open Activities in the Android app. The run finds the ${feedFrom ? 'date' : 'month'} in the feed.`
+                  : mode === 'activity'
+                    ? 'Open the first unsaved activity photo in the Android app.'
+                    : 'Open the attendance grid in the Android app.'}
+              </p>
+              {#if !tipDismissed}
+                <p class="help preflight-tip">
+                  Turn off app notifications on the device.
+                  <button class="link-button" type="button" onclick={dismissTip}>Got it</button>
+                </p>
+              {/if}
             {/if}
+            <div class="actions-row">
+              {#if busy}
+                <button
+                  class="button stop primary-cta"
+                  type="button"
+                  onclick={stop}
+                  disabled={status === 'stopping'}
+                >
+                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                    <rect x="4.5" y="4.5" width="11" height="11" rx="2" fill="currentColor" />
+                  </svg>
+                  <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
+                  <kbd>Ctrl+.</kbd>
+                </button>
+              {:else}
+                <button
+                  class="button primary primary-cta"
+                  type="submit"
+                  disabled={!ready}
+                  aria-describedby={blocker === 'device' ? 'blocker-text' : undefined}
+                >
+                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                    <path d="M6 4.2L16.2 10 6 15.8V4.2Z" fill="currentColor" />
+                  </svg>
+                  <span>{checking ? 'Check photos' : 'Start run'}</span>
+                  {#if ready}<kbd>Ctrl+Enter</kbd>{/if}
+                </button>
+                <button
+                  class="button secondary"
+                  type="button"
+                  onclick={runDoctor}
+                  disabled={checkingDoctor || !serial.trim()}
+                  title="Check the device and the screen a run starts from"
+                >
+                  {checkingDoctor ? 'Checking…' : 'Check screen'}
+                </button>
+              {/if}
+            </div>
           </div>
         </form>
       </section>
@@ -2403,7 +2394,7 @@
                 disabled={answering}
                 onclick={() => answerQuestion('missing')}
               >
-                Photo is missing <kbd class="key-pill on-primary">M</kbd>
+                Photo is missing <kbd>M</kbd>
               </button>
               <button
                 class="button secondary"
@@ -2411,7 +2402,7 @@
                 disabled={answering}
                 onclick={() => answerQuestion('retry')}
               >
-                Try again <kbd class="key-pill">R</kbd>
+                Try again <kbd>R</kbd>
               </button>
               <button
                 class="button secondary"
@@ -2419,7 +2410,7 @@
                 disabled={answering}
                 onclick={() => answerQuestion('stop')}
               >
-                Stop run <kbd class="key-pill">S</kbd>
+                Stop run <kbd>S</kbd>
               </button>
             </div>
             <p class="help">
@@ -2625,7 +2616,7 @@
         <div class="run-card">
           {#if busy}
             <div class="progress">
-              <span class="progress-step">{currentStep || headerText}</span>
+              <span class="progress-step" title={currentStep}>{currentStep || headerText}</span>
               <div
                 class={['progress-track', { indeterminate: progressPercent === null }]}
                 role="progressbar"

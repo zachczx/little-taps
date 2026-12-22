@@ -8,14 +8,15 @@
   --font-ui: 'Google Sans Flex Variable', sans-serif;
   /* The raw log only. */
   --font-data: 'IBM Plex Mono', monospace;
-  /* Surfaces, told apart by tone: the canvas behind the panes, the outer panes,
-     the centre pane, menus and dialogs, and wells inside a pane. */
+  /* Three surfaces: the canvas the outer panes sit on, the stocktake's card on
+     it, with fields, menus and dialogs, and wells inside a card. */
   --color-canvas: #ebedeb; /* surface container */
-  --color-rail: #f2f4f2; /* surface container low */
   --color-paper: #ffffff; /* surface container lowest */
   --color-sheet: #ffffff;
+  --color-field: #ffffff;
   --color-inset: #e6e8e6; /* surface container high */
   --color-inset-hover: #dfe2e0; /* surface container highest */
+  --color-hover: color-mix(in srgb, var(--color-ink) 7%, transparent);
   --color-ink: #1a1c1b; /* on surface */
   --color-muted: #434846; /* on surface variant */
   --color-outline: #747976; /* outline: edges of controls */
@@ -52,13 +53,14 @@
   --color-toast-ink: #f0f1ef;
   --shadow-overlay: 0 24px 56px -18px #00000059;
   --shadow-float: 0 12px 28px -10px #00000047;
-  /* Five sizes: key figures, pane titles, card titles, body and labels, and
+  /* Four sizes: headlines and key figures, titles, body and labels, and
      captions. */
-  --text-figure: 36px;
   --text-title: 24px;
   --text-card: 16px;
   --text-body: 14px;
   --text-caption: 12px;
+  /* Desktop controls are 32px high, on a 4px grid. */
+  --control: 32px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -67,39 +69,13 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-10: 40px;
-  --radius-chip: 8px;
-  --radius-field: 12px;
-  --radius-card: 20px;
-  --radius-pane: 24px;
-  --radius-dialog: 28px;
+  /* Containers step down as they nest: the stocktake and dialogs, a card in
+     one, and a cell or picture in that. Controls all share one corner. */
+  --radius-pane: 16px;
+  --radius-card: 12px;
+  --radius-cell: 8px;
+  --radius-control: 8px;
   --radius-full: 999px;
-  /* Material's standard fast spatial spring, which settles without a bounce. */
-  --spring: linear(
-    0,
-    0.029,
-    0.1,
-    0.192,
-    0.291,
-    0.389,
-    0.48,
-    0.562,
-    0.634,
-    0.697,
-    0.75,
-    0.796,
-    0.834,
-    0.866,
-    0.893,
-    0.915,
-    0.933,
-    0.947,
-    0.959,
-    0.968,
-    0.976,
-    0.982,
-    0.99,
-    1
-  );
 }
 
 /* The same roles from the dark scheme. The canvas is the darkest surface, so
@@ -109,8 +85,8 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --color-canvas: #0d0f0e; /* surface container lowest */
-  --color-rail: #191c1b;
   --color-paper: #191c1b;
+  --color-field: #191c1b;
   --color-sheet: #1d201f; /* surface container */
   --color-inset: #272a29;
   --color-inset-hover: #323534;

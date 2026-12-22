@@ -50,10 +50,16 @@ strong,
 th {
   font-weight: 500;
 }
+/* Every shortcut hint looks the same, in the colour of what it sits on. */
 kbd {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
   font-family: inherit;
   font-size: var(--text-caption);
-  line-height: 1;
+  font-weight: 500;
+  line-height: 18px;
 }
 /* A fixed-height window: each column scrolls on its own and the run log fills the monitor. */
 .app-shell {
@@ -86,8 +92,8 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 46px;
-  padding: 6px var(--space-5);
+  min-height: 44px;
+  padding: 4px var(--space-4) 4px var(--space-3);
 }
 .topbar-left {
   display: flex;
@@ -131,17 +137,17 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 36px;
-  padding: 0 var(--space-4);
+  height: var(--control);
+  padding: 0 var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--corner, 18px);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-muted);
   font-size: var(--text-body);
   font-weight: 500;
 }
 .rail-toggle:hover {
-  background: var(--color-inset);
+  background: var(--color-hover);
   color: var(--color-ink);
 }
 .rail-toggle.active {
@@ -153,9 +159,9 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  height: 36px;
+  height: var(--control);
   border: 1px solid transparent;
-  border-radius: var(--corner, 18px);
+  border-radius: var(--radius-control);
   color: var(--color-muted);
   font-size: var(--text-body);
   font-weight: 500;
@@ -164,22 +170,22 @@ kbd {
    another action beside Start and Stop. */
 .palette-trigger {
   min-width: 220px;
-  padding: 0 var(--space-2) 0 var(--space-4);
-  background: var(--color-inset-hover);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  background: var(--color-hover);
 }
-.palette-trigger .trigger-kbd {
+.palette-trigger kbd {
   margin-left: auto;
 }
 .settings-trigger {
   position: relative;
   justify-content: center;
-  width: 36px;
+  width: var(--control);
   padding: 0;
   background: transparent;
 }
 .palette-trigger:hover,
 .settings-trigger:hover {
-  background: color-mix(in srgb, var(--color-ink) 8%, var(--color-inset-hover));
+  background: color-mix(in srgb, var(--color-ink) 12%, transparent);
   color: var(--color-ink);
 }
 .settings-dot {
@@ -202,7 +208,7 @@ kbd {
 }
 .run-state.waiting,
 .run-state.error {
-  padding: var(--space-1) var(--space-3);
+  padding: 2px var(--space-3);
   border-radius: var(--radius-full);
 }
 .run-state.active .state-dot {
@@ -226,7 +232,7 @@ kbd {
 }
 /* Three-zone resizable workspace: collapsible Setup rail on the left, Stocktake
    in the centre, and the non-destructive Monitor / Day side pane on the right.
-   The panes are told apart by tone and by the gap a splitter sits in. */
+   The outer panes sit on the canvas and only the stocktake is a card. */
 /* The outer panes give way before the workspace overflows. The three minimums,
    both splitters and the side padding add up to 876px, inside the 880px
    stacking breakpoint. */
@@ -286,24 +292,28 @@ kbd {
 .pane-splitter:focus-visible {
   outline: none;
 }
-.setup,
-.stock-pane,
-.side-pane {
-  border-radius: var(--radius-pane);
-}
 .setup {
   grid-area: setup;
   display: flex;
   flex-direction: column;
-  padding: var(--space-5) var(--space-6) 0;
-  background: var(--color-rail);
+  min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  scrollbar-color: var(--color-rule) transparent;
 }
-.setup-heading-row {
+/* The three panes open on one line, with one inset. */
+.setup-heading-row,
+.pane-heading,
+.side-tabs {
   display: flex;
   align-items: center;
+  flex: none;
+  min-height: 40px;
+}
+.setup-heading-row,
+.setup-scroll,
+.actions {
+  padding-inline: var(--space-4);
+}
+.setup-heading-row {
   justify-content: space-between;
   gap: var(--space-2);
 }
@@ -319,16 +329,24 @@ kbd {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-height: 0;
 }
-.setup-fields {
+/* The fields fade out at the foot, so a cut line reads as more to scroll to. */
+.setup-scroll {
   flex: 1;
+  min-height: 0;
+  padding-block: var(--space-1) var(--space-4);
+  overflow-y: auto;
+  scrollbar-color: var(--color-rule) transparent;
+  mask-image: linear-gradient(to top, transparent, #000 var(--space-4));
 }
 .stock-pane.asking {
-  padding: var(--space-4);
+  padding-top: var(--space-4);
 }
 .stock-pane {
   grid-area: stock;
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-1) var(--space-4) var(--space-4);
+  border-radius: var(--radius-pane);
   background: var(--color-paper);
   min-width: 0;
   min-height: 0;
@@ -340,28 +358,28 @@ kbd {
   grid-area: side;
   display: flex;
   flex-direction: column;
-  background: var(--color-rail);
   min-width: 0;
   min-height: 0;
+  padding-top: var(--space-1);
   overflow: hidden;
 }
+.setup {
+  padding-top: var(--space-1);
+}
 .side-tabs {
-  display: flex;
+  gap: var(--space-1);
   padding: 0 var(--space-2);
-  border-bottom: 1px solid var(--color-rule);
-  flex: none;
 }
 .side-tab {
   position: relative;
-  flex: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 44px;
-  padding: 0 var(--space-1);
+  min-height: var(--control);
+  padding: 0 var(--space-2);
   border: 0;
-  border-radius: var(--radius-field) var(--radius-field) 0 0;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-muted);
   font-size: var(--text-body);
@@ -370,7 +388,7 @@ kbd {
 }
 .side-tab:hover {
   color: var(--color-ink);
-  background: var(--color-inset);
+  background: var(--color-hover);
 }
 .side-tab[aria-selected='true'] {
   color: var(--color-ink);
@@ -378,11 +396,11 @@ kbd {
 .side-tab[aria-selected='true']::after {
   content: '';
   position: absolute;
-  right: 20%;
-  bottom: -1px;
-  left: 20%;
+  right: var(--space-2);
+  bottom: 0;
+  left: var(--space-2);
   height: 3px;
-  border-radius: 3px 3px 0 0;
+  border-radius: 3px;
   background: var(--color-secondary);
 }
 /* The tabs reach the pane's clipped edge, so their focus ring sits inside. */
@@ -421,8 +439,7 @@ kbd {
   flex-direction: column;
   flex: 1;
   gap: var(--space-3);
-  padding: var(--space-5);
-  background: var(--color-rail);
+  padding: var(--space-2) var(--space-4) var(--space-4);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -432,29 +449,20 @@ kbd {
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding: var(--space-5);
-  background: var(--color-rail);
+  padding: var(--space-2) var(--space-4) var(--space-4);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
 .pane-heading {
-  margin-bottom: var(--space-1);
-}
-.pane-heading p {
-  margin: var(--space-1) 0 0;
-  color: var(--color-muted);
-  font-size: var(--text-body);
-  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
 }
 @media (max-width: 1100px) {
   .topbar-meta {
     display: none;
   }
-}
-.section-heading {
-  margin-bottom: var(--space-3);
 }
 h2,
 h3,
@@ -463,14 +471,9 @@ p {
   margin-top: 0;
 }
 h2 {
-  margin-bottom: var(--space-1);
-  font-size: var(--text-title);
-  line-height: 1.2;
-}
-.section-heading p {
-  margin: 0;
-  color: var(--color-muted);
-  font-size: var(--text-body);
+  margin-bottom: 0;
+  font-size: var(--text-card);
+  line-height: 24px;
 }
 fieldset {
   border: 0;
@@ -481,7 +484,7 @@ fieldset {
 .field-group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
   margin-bottom: var(--space-3);
 }
@@ -498,11 +501,11 @@ input,
 select {
   min-width: 0;
   width: 100%;
-  height: 40px;
+  height: var(--control);
   border: 1px solid var(--color-outline);
-  background: transparent;
+  background: var(--color-field);
   color: var(--color-ink);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   padding: 0 var(--space-3);
 }
 input:hover,
@@ -528,49 +531,54 @@ input[type='number'] {
 .path-input {
   font-size: var(--text-body);
 }
-/* Connected button groups for a choice of two: the ends are round, the inner
-   corners are tight, and the chosen one is a full pill. */
+/* A choice of two: the chosen half is filled and has a tick. */
 .mode-switch {
   display: grid;
   gap: 2px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.mode-switch button {
-  min-height: 40px;
-  padding: 0 var(--space-1);
-  border: 0;
-  border-radius: var(--radius-chip);
-  background: var(--color-inset-hover);
-  color: var(--color-muted);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.mode-switch button:first-child {
-  border-radius: var(--radius-card) var(--radius-chip) var(--radius-chip) var(--radius-card);
-}
-.mode-switch button:last-child {
-  border-radius: var(--radius-chip) var(--radius-card) var(--radius-card) var(--radius-chip);
-}
-.mode-switch button:hover:not(:disabled) {
-  color: var(--color-ink);
-}
-.mode-switch button.selected,
-.mode-switch button.selected:hover {
-  border-radius: var(--radius-card);
-  background: var(--color-tonal);
-  color: var(--color-tonal-ink);
+  padding: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-hover);
 }
 .mode-switch button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: 28px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted);
+  font-weight: 500;
+  white-space: nowrap;
 }
-.device-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: var(--space-3);
+.mode-switch button:hover:not(:disabled) {
+  color: var(--color-ink);
+}
+.mode-switch button.selected,
+.mode-switch button.selected:hover {
+  background: var(--color-tonal);
+  color: var(--color-tonal-ink);
+}
+/* A field with its button inside, at the end. */
+.field-action {
+  position: relative;
+}
+.field-action > :is(input, select) {
+  padding-right: 36px;
+}
+.field-action .icon-button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.icon-button.working svg {
+  animation: toast-spin 800ms linear infinite;
 }
 .output-row {
   display: grid;
@@ -654,12 +662,12 @@ input.slider:disabled {
 }
 .switch-track {
   position: relative;
-  width: 52px;
-  height: 32px;
+  width: 40px;
+  height: 20px;
   flex: none;
-  border: 2px solid var(--color-outline);
+  border: 1px solid var(--color-outline);
   border-radius: var(--radius-full);
-  background: var(--color-inset-hover);
+  background: var(--color-field);
   transition:
     background-color 140ms ease,
     border-color 140ms ease;
@@ -667,10 +675,10 @@ input.slider:disabled {
 .switch-track::after {
   content: '';
   position: absolute;
-  top: 6px;
-  left: 6px;
-  width: 16px;
-  height: 16px;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: var(--color-outline);
   transition:
@@ -682,7 +690,7 @@ input.slider:disabled {
   background: var(--color-action);
 }
 .switch input:checked + .switch-track::after {
-  transform: translateX(20px) scale(1.5);
+  transform: translateX(20px) scale(1.17);
   background: var(--color-action-ink);
 }
 .switch input:focus-visible + .switch-track {
@@ -703,33 +711,20 @@ input.slider:disabled {
 .stall-minutes input {
   width: 76px;
 }
-.device-row .field-group {
-  margin-bottom: var(--space-2);
-}
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
-  min-height: 40px;
-  padding: 0 var(--space-5);
-  border-radius: var(--corner, 20px);
+  min-height: var(--control);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   font-weight: 500;
   white-space: nowrap;
 }
 .button.compact {
-  --corner: 16px;
-  min-height: 32px;
-  padding: 0 var(--space-4);
-}
-.button.icon-only {
-  flex: none;
-  width: 40px;
-  padding: 0;
-}
-.button.icon-only.working svg {
-  animation: toast-spin 800ms linear infinite;
+  padding: 0 var(--space-3);
 }
 .button.primary {
   background: var(--color-action);
@@ -763,25 +758,22 @@ input.slider:disabled {
 .button.stop:disabled {
   opacity: 0.6;
 }
-/* Commanding primary Start/Stop button */
+/* Start and Stop, the one large control. */
 .button.primary-cta {
-  width: 100%;
-  --corner: 28px;
-  min-height: 56px;
-  padding: 0 var(--space-5);
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
   font-size: var(--text-card);
 }
-.cta-kbd {
+.primary-cta kbd {
   margin-left: auto;
-  padding: 3px 7px;
-  border-radius: var(--radius-chip);
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  color: inherit;
-  font-weight: 500;
+}
+.primary-cta ~ .button {
+  min-height: 48px;
 }
 /* A narrow Setup pane has no room for the shortcut beside the label. */
-@container (max-width: 300px) {
-  .cta-kbd {
+@container (max-width: 320px) {
+  .primary-cta kbd {
     display: none;
   }
 }
@@ -790,27 +782,23 @@ input.slider:disabled {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: var(--control);
+  height: var(--control);
   border: 1px solid transparent;
-  border-radius: var(--corner, 18px);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-muted);
 }
 .icon-button:hover {
-  background: var(--color-inset);
+  background: var(--color-hover);
   color: var(--color-ink);
-}
-.refresh {
-  margin-bottom: var(--space-2);
 }
 .device-note {
   color: var(--color-muted);
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  min-height: 20px;
-  margin-bottom: var(--space-3);
+  margin: calc(-1 * var(--space-1)) 0 var(--space-3);
   font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
@@ -833,65 +821,33 @@ input.slider:disabled {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-3);
 }
-/* Compact active-settings strip in Setup */
+/* The settings that shape the run, in as many lines as they need. */
+.paired-help {
+  margin-top: calc(-1 * var(--space-2));
+}
 .settings-summary-bar {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
   margin-bottom: var(--space-3);
-  border-radius: var(--radius-field);
-  background: var(--color-inset);
 }
 .settings-summary-text {
+  min-width: 0;
   color: var(--color-muted);
   font-size: var(--text-caption);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Preflight check card */
-.preflight-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--color-inset);
-  border-radius: var(--radius-card);
-  margin-bottom: var(--space-4);
-}
-.preflight-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-}
-.preflight-head > div {
-  flex: 1 1 150px;
-}
-.preflight-head strong {
-  display: block;
-  font-size: var(--text-body);
-}
-.preflight-head p {
-  margin: 2px 0 0;
-  color: var(--color-muted);
-  font-size: var(--text-body);
+  text-wrap: pretty;
 }
 .preflight-tip {
   margin: 0;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--color-rule);
   color: var(--color-alert);
-  font-size: var(--text-body);
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 .doctor-list {
   list-style: none;
   margin: 0;
-  padding: var(--space-2) 0 0;
+  padding: var(--space-3) 0 0;
   border-top: 1px solid var(--color-rule);
   display: flex;
   flex-direction: column;
@@ -899,7 +855,7 @@ input.slider:disabled {
 }
 .doctor-list,
 .doctor-list li {
-  scroll-margin-bottom: calc(var(--actions-h, 0px) + var(--space-4));
+  scroll-margin-bottom: var(--space-4);
 }
 .doctor-list li {
   display: flex;
@@ -928,57 +884,46 @@ input.slider:disabled {
 }
 .actions {
   container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin: auto calc(-1 * var(--space-6)) 0;
-  padding: var(--space-4) var(--space-6) var(--space-5);
-  background: var(--color-rail);
+  flex: none;
+  padding-block: var(--space-2) var(--space-3);
 }
-/* The form fades out under the Start bar, so a cut line reads as more to scroll to. */
-.actions::before {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: 100%;
-  left: 0;
-  height: var(--space-4);
-  background: linear-gradient(to top, var(--color-rail), transparent);
-  pointer-events: none;
+.actions-row {
+  display: flex;
+  gap: var(--space-2);
+}
+.actions .help {
+  margin-bottom: var(--space-2);
 }
 /* Run Monitor */
-/* One card for the run: the filled part says what it is doing and how far it
-   is, and the figures sit attached below. Between runs only the figures show. */
+/* A run's step and progress are the one filled block. The figures sit under it
+   on the canvas, and show alone between runs. */
 .run-card {
   flex: none;
   margin-bottom: var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-card);
-  background: var(--color-inset);
-  overflow: hidden;
 }
 .progress {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-4) var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
   background: var(--color-run);
   color: var(--color-run-ink);
 }
+/* One line, so the block keeps its height as the steps change. */
 .progress-step {
   font-size: var(--text-card);
   font-weight: 500;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
+  line-height: 24px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .progress-track {
   position: relative;
   flex: none;
-  height: 8px;
+  height: 4px;
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-run-ink) 26%, transparent);
   overflow: hidden;
@@ -1015,7 +960,6 @@ input.slider:disabled {
   display: flex;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
 }
 .summary-label {
   display: block;
@@ -1034,7 +978,6 @@ input.slider:disabled {
 @container (max-width: 379px) {
   .run-summary {
     gap: var(--space-2);
-    padding-inline: var(--space-3);
   }
   .run-summary strong {
     font-size: var(--text-card);
@@ -1059,13 +1002,13 @@ input.slider:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
 }
 .telemetry-chip {
-  min-height: 32px;
+  min-height: 28px;
   padding: 0 var(--space-3);
   border: 1px solid var(--color-outline);
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-muted);
   font-weight: 500;
@@ -1108,7 +1051,7 @@ input.slider:disabled {
   height: 64px;
   padding: 0;
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: var(--color-inset);
   overflow: hidden;
   cursor: zoom-in;
@@ -1132,9 +1075,9 @@ input.slider:disabled {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-5);
-  margin-bottom: var(--space-5);
-  padding: var(--space-4) var(--space-5);
+  gap: var(--space-4);
+  margin: var(--space-3) 0 var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius-card);
   background: var(--color-warn-surface);
@@ -1172,7 +1115,7 @@ input.slider:disabled {
   width: 88px;
   padding: 0;
   border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: var(--color-inset);
   overflow: hidden;
   cursor: zoom-in;
@@ -1202,7 +1145,7 @@ input.slider:disabled {
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(250px, 1fr);
   align-content: start;
-  gap: var(--space-4) var(--space-6);
+  gap: var(--space-4);
 }
 .question.no-shot {
   grid-template-columns: minmax(0, 1fr);
@@ -1214,20 +1157,22 @@ input.slider:disabled {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius-card);
   background: var(--color-warn-surface);
   color: var(--color-warn-ink);
 }
-.question-head h2 {
-  margin: 0;
+.question-head h2,
+.blocker h2 {
+  font-size: var(--text-title);
+  line-height: 32px;
 }
 .question-refresh {
   min-height: 32px;
   padding: 0 var(--space-4);
   border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
-  border-radius: var(--corner, 16px);
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   font-weight: 500;
@@ -1252,7 +1197,7 @@ input.slider:disabled {
   max-width: 100%;
   max-height: calc(100vh - 210px);
   object-fit: contain;
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
 }
 .shot-zoom-label {
   position: absolute;
@@ -1271,28 +1216,15 @@ input.slider:disabled {
 .question-answer > p:first-child {
   font-size: var(--text-card);
 }
+/* The answers sit in a row, each as wide as its words. */
 .question-actions {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: var(--space-2);
   margin: var(--space-4) 0 var(--space-3);
 }
 .question-actions .button {
-  --corner: 24px;
-  justify-content: space-between;
-  min-height: 48px;
-  padding: 0 var(--space-4) 0 var(--space-5);
-  font-size: var(--text-card);
-}
-.key-pill {
-  padding: 1px 5px;
-  border-radius: var(--radius-chip);
-  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
-  font-weight: 500;
-}
-.key-pill.on-primary {
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  color: inherit;
+  min-height: 40px;
 }
 .notice {
   flex: none;
@@ -1301,11 +1233,11 @@ input.slider:disabled {
   align-items: center;
   gap: var(--space-2) var(--space-3);
   padding: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-3);
   border: 1px solid transparent;
   background: var(--color-warn-surface);
   color: var(--color-warn-ink);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -1318,7 +1250,7 @@ input.slider:disabled {
   font-weight: 500;
 }
 .notice.success-message {
-  background: var(--color-inset);
+  background: var(--color-hover);
   color: var(--color-ink);
 }
 .event-heading {
@@ -1385,10 +1317,11 @@ input.slider:disabled {
 }
 .event-list li {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2);
   padding: 6px 0;
+  line-height: 20px;
 }
 /* The icon carries the kind of event. Only one that needs a look is filled; a
    saved photo is a bare tick. A hidden word says it to a screen reader. */
@@ -1396,9 +1329,8 @@ input.slider:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  align-self: start;
-  width: 28px;
-  height: 28px;
+  width: 20px;
+  height: 20px;
   border: 1px solid transparent;
   border-radius: 50%;
   color: var(--color-muted);
@@ -1471,16 +1403,19 @@ input.slider:disabled {
   color: var(--color-ink);
 }
 /* Stocktake */
+.stock-body {
+  container-type: inline-size;
+}
 .stocktake {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
-/* Attendance keeps to one centred column so the calendar's day cells stay near
-   square however wide the pane is dragged. The pane heading moves with it. */
+/* Attendance keeps to one centred column so the calendar's day cells stay in
+   proportion however wide the pane is dragged. The pane heading moves with it. */
 .stocktake.attendance,
-.stock-pane:has(.stocktake.attendance) > .pane-heading {
-  max-width: 700px;
+.stock-pane:has(.stocktake.attendance) > :is(.pane-heading, .blocker) {
+  max-width: 860px;
   margin-inline: auto;
 }
 .stock-empty,
@@ -1494,56 +1429,18 @@ input.slider:disabled {
   margin: 0;
   color: var(--color-muted);
 }
-/* The month and year, then the buttons that move through the months, which wrap
-   under them in a narrow pane. */
+/* The month with a step to each side, then the way back to the latest. */
 .calendar-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-}
-.calendar-jump,
-.calendar-steps {
-  display: flex;
-  align-items: center;
-}
-.calendar-steps {
   gap: var(--space-1);
-  margin-left: auto;
 }
-.calendar-steps .link-button {
-  margin-right: var(--space-2);
-}
-.calendar-select {
+.calendar-head select {
   width: auto;
-  height: 36px;
-  padding: 0 var(--space-2);
-  border-color: transparent;
-  font-size: var(--text-card);
-  font-weight: 500;
+  min-width: 168px;
 }
-.calendar-select:hover {
-  border-color: transparent;
-  background: var(--color-inset);
-}
-.calendar-select.year {
-  font-variant-numeric: tabular-nums;
-}
-.month-step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border: 1px solid transparent;
-  border-radius: var(--corner, 18px);
-  background: transparent;
-  color: var(--color-muted);
-}
-.month-step:hover {
-  background: var(--color-inset);
-  color: var(--color-ink);
+.calendar-head .link-button {
+  margin-left: auto;
 }
 /* The negative margin cancels the outer border-spacing, so the day cells line
    up with the edges of the blocks above. */
@@ -1563,7 +1460,7 @@ input.slider:disabled {
 }
 .calendar td {
   padding: 0;
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
 }
 /* The date being run and the selected date get a ring, with the fill set in
    from it. The strong green is the run's. */
@@ -1575,16 +1472,16 @@ input.slider:disabled {
   outline: 3px solid var(--color-ink);
   outline-offset: -3px;
 }
-/* Six weeks at the full height fit the default window without scrolling. */
+/* The weeks share the height the window has left, so a month fits without
+   scrolling and does not leave a gap under it. A narrow pane keeps them short,
+   in proportion to their width. */
 .day-button {
   container-type: inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
-  aspect-ratio: 1;
-  min-height: 48px;
-  max-height: 64px;
+  height: clamp(52px, calc((100vh - 372px) / var(--weeks, 5)), 20cqi);
   padding: 6px var(--space-2);
   border: 0;
   border-radius: inherit;
@@ -1593,7 +1490,7 @@ input.slider:disabled {
   text-align: left;
 }
 .day-button:hover {
-  background: var(--color-inset);
+  background: var(--color-hover);
 }
 .day-button:focus-visible {
   z-index: 1;
@@ -1612,7 +1509,7 @@ input.slider:disabled {
 .calendar td.current .sides,
 .calendar td.selected .sides {
   inset: 5px;
-  border-radius: var(--radius-chip);
+  border-radius: 4px;
 }
 .side {
   background: var(--color-inset);
@@ -1698,7 +1595,7 @@ input.slider:disabled {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3) var(--space-3) var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius-card);
   background: var(--color-inset);
@@ -1750,10 +1647,10 @@ input.slider:disabled {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: 28px;
   padding: 0 var(--space-3);
   border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
 }
@@ -1767,7 +1664,7 @@ input.slider:disabled {
 .day-inspector {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 .inspector-head {
   display: flex;
@@ -1776,8 +1673,7 @@ input.slider:disabled {
   gap: var(--space-3);
 }
 .inspector-head h2 {
-  margin: 0;
-  font-size: var(--text-title);
+  line-height: var(--control);
 }
 .inspector-actions {
   display: flex;
@@ -1800,7 +1696,7 @@ input.slider:disabled {
 .inspector-sides {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 .inspector-slot {
   display: flex;
@@ -1822,7 +1718,7 @@ input.slider:disabled {
   margin: 0;
   padding: var(--space-4);
   border: 1px dashed var(--color-rule);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   color: var(--color-muted);
   font-size: var(--text-body);
   text-align: center;
@@ -1835,7 +1731,7 @@ input.slider:disabled {
   height: 156px;
   padding: 0;
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: var(--color-inset);
   overflow: hidden;
 }
@@ -1877,8 +1773,8 @@ input.slider:disabled {
   gap: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-field);
-  background: var(--color-paper);
+  border-radius: var(--radius-control);
+  background: var(--color-field);
 }
 /* Two slots share a narrow pane, so the button's words wrap. */
 .slot-missing-card .button {
@@ -1890,7 +1786,7 @@ input.slider:disabled {
   display: inline-block;
   width: fit-content;
   padding: 2px 7px;
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-control);
   background: var(--color-warn-surface);
   color: var(--color-warn-ink);
   font-size: var(--text-caption);
@@ -1941,16 +1837,16 @@ input.slider:disabled {
   width: 100%;
   padding: var(--space-2) var(--space-1);
   border: 0;
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: transparent;
   color: inherit;
   text-align: left;
 }
 .activity-row-button:hover {
-  background: var(--color-inset);
+  background: var(--color-hover);
 }
 .activity-days li.selected .activity-row-button {
-  background: var(--color-inset);
+  background: var(--color-tonal);
 }
 .activity-days li.current time {
   color: var(--color-action);
@@ -1989,7 +1885,7 @@ input.slider:disabled {
   aspect-ratio: 1 / 1;
   padding: 0;
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: var(--color-inset);
   overflow: hidden;
   font-size: var(--text-caption);
@@ -2009,7 +1905,7 @@ input.slider:disabled {
   margin-top: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border: 1px solid transparent;
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: var(--color-warn-surface);
   color: var(--color-warn-ink);
   font-size: var(--text-body);
@@ -2036,7 +1932,7 @@ input.slider:disabled {
   margin: auto;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-dialog);
+  border-radius: var(--radius-pane);
   width: min(560px, calc(100vw - 48px));
   max-width: 560px;
   max-height: min(86vh, 760px);
@@ -2052,7 +1948,7 @@ input.slider:disabled {
   flex-direction: column;
   width: 100%;
   max-height: min(86vh, 760px);
-  border-radius: var(--radius-dialog);
+  border-radius: var(--radius-pane);
   background: var(--color-canvas);
   box-shadow: var(--shadow-overlay);
   overflow: hidden;
@@ -2083,7 +1979,7 @@ input.slider:disabled {
   margin: 0 0 var(--space-4);
   padding: var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: var(--color-warn-surface);
   color: var(--color-warn-ink);
   font-size: var(--text-body);
@@ -2120,7 +2016,7 @@ input.slider:disabled {
   transform: translateX(-50%);
   z-index: 70;
   padding: 7px var(--space-4);
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-control);
   background: var(--color-toast);
   color: var(--color-toast-ink);
   font-size: var(--text-body);
@@ -2147,26 +2043,12 @@ input.slider:disabled {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .button.icon-only.working svg,
+  .icon-button.working svg,
   .toast-spinner {
     animation-duration: 2.4s;
   }
 }
 /* Responsive rules */
-@media (max-width: 900px) {
-  .setup,
-  .stock-pane,
-  .monitor {
-    padding: var(--space-5);
-  }
-  .setup {
-    padding-bottom: 0;
-  }
-  .actions {
-    margin-inline: calc(-1 * var(--space-5));
-    padding-inline: var(--space-5);
-  }
-}
 @media (max-width: 880px) {
   .app-shell {
     height: auto;
@@ -2193,6 +2075,9 @@ input.slider:disabled {
   .workspace.setup-collapsed {
     grid-template-areas: 'stock' 'side';
   }
+  .workspace:has(.blocker.failed) {
+    grid-template-areas: 'stock' 'setup' 'side';
+  }
   .question {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2202,8 +2087,9 @@ input.slider:disabled {
   .question-shot {
     order: 2;
   }
-  .setup {
+  .setup-scroll {
     overflow-y: visible;
+    mask-image: none;
   }
   .stock-pane {
     overflow-y: visible;
@@ -2242,9 +2128,8 @@ input.slider:disabled {
   .calendar td.today .day-number {
     outline: 1px solid CanvasText;
   }
-  .setup,
   .stock-pane,
-  .side-pane {
+  .progress {
     border: 1px solid CanvasText;
   }
   .button,
@@ -2254,7 +2139,6 @@ input.slider:disabled {
   .palette-trigger,
   .settings-trigger,
   .telemetry-chip,
-  .month-step,
   .gap-chip,
   .activity-row-button,
   .context-menu,
@@ -2339,14 +2223,14 @@ input.slider:disabled {
   flex-direction: column;
   min-width: 200px;
   padding: var(--space-1);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: var(--color-sheet);
   box-shadow: var(--shadow-float);
 }
 .context-menu button {
   padding: 6px var(--space-3);
   border: 0;
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-ink);
   font-size: var(--text-body);
@@ -2475,7 +2359,7 @@ input.slider:disabled {
   left: 0;
   max-width: none;
   transform-origin: 0 0;
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-control);
   user-select: none;
   image-rendering: auto;
 }
@@ -2572,7 +2456,7 @@ input.slider:disabled {
   margin: 0;
   padding: var(--space-3);
   overflow: auto;
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: var(--color-inset);
   font-family: var(--font-data);
   font-size: var(--text-caption);
@@ -2611,7 +2495,7 @@ input.slider:disabled {
     margin-block: 4px;
     padding: 4px;
     border: 1px solid var(--color-rule);
-    border-radius: var(--radius-field);
+    border-radius: var(--radius-control);
     background: var(--color-sheet);
     color: var(--color-ink);
     box-shadow: var(--shadow-float);
@@ -2621,7 +2505,7 @@ input.slider:disabled {
     gap: var(--space-2);
     min-height: 30px;
     padding: 0 var(--space-3) 0 var(--space-2);
-    border-radius: var(--radius-chip);
+    border-radius: var(--radius-control);
     font-weight: 400;
   }
   option:hover,
@@ -2661,14 +2545,11 @@ input.slider:disabled {
     opacity: 0;
   }
 }
-/* Corners tighten on hover and again on press, on Material's standard spring.
-   --corner is half the control's height at rest: easing from 999px would do
-   nothing until the last frame. With reduced motion the corners stay put. */
+/* Controls ease between colours, and dip on a press. */
 @media (prefers-reduced-motion: no-preference) {
   .button,
   .mode-switch button,
   .icon-button,
-  .month-step,
   .rail-toggle,
   .palette-trigger,
   .settings-trigger,
@@ -2677,41 +2558,17 @@ input.slider:disabled {
       background-color 140ms ease,
       border-color 140ms ease,
       color 140ms ease,
-      border-radius 250ms var(--spring);
+      scale 90ms ease;
   }
   :is(
       .button,
       .icon-button,
-      .month-step,
-      .rail-toggle,
-      .palette-trigger,
-      .settings-trigger,
-      .question-refresh
-    ):hover:not(:disabled) {
-    border-radius: 12px;
-  }
-  :is(
-      .button,
-      .icon-button,
-      .month-step,
       .rail-toggle,
       .palette-trigger,
       .settings-trigger,
       .question-refresh
     ):active:not(:disabled) {
-    border-radius: 8px;
-  }
-  .mode-switch button:first-child:hover:not(:disabled, .selected) {
-    border-radius: var(--radius-card) 14px 14px var(--radius-card);
-  }
-  .mode-switch button:last-child:hover:not(:disabled, .selected) {
-    border-radius: 14px var(--radius-card) var(--radius-card) 14px;
-  }
-  .mode-switch button:first-child:active:not(:disabled, .selected) {
-    border-radius: var(--radius-card) 4px 4px var(--radius-card);
-  }
-  .mode-switch button:last-child:active:not(:disabled, .selected) {
-    border-radius: 4px var(--radius-card) var(--radius-card) 4px;
+    scale: 0.97;
   }
   .setup > * {
     animation: enter-left 150ms cubic-bezier(0, 0, 0, 1);
@@ -2742,7 +2599,7 @@ input.slider:disabled {
   margin: 12vh auto auto;
   padding: 0;
   border: 1px solid var(--color-rule);
-  border-radius: var(--radius-dialog);
+  border-radius: var(--radius-pane);
   background: var(--color-sheet);
   color: var(--color-ink);
   box-shadow: var(--shadow-float);
@@ -2759,10 +2616,11 @@ input.slider:disabled {
 .palette-input {
   flex: none;
   width: 100%;
-  height: 56px;
+  height: 48px;
   padding: 0 var(--space-5);
   border: 0;
   border-bottom: 1px solid var(--color-rule-subtle);
+  border-radius: 0;
   background: transparent;
   color: var(--color-ink);
   font: inherit;
@@ -2785,7 +2643,7 @@ input.slider:disabled {
   align-items: center;
   gap: var(--space-3);
   padding: 8px var(--space-3);
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 .palette-item.active {
@@ -2812,28 +2670,10 @@ input.slider:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.palette-item kbd {
-  padding: 2px 6px;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-chip);
-  background: var(--color-paper);
-  color: var(--color-muted);
-  font-size: var(--text-caption);
-  font-weight: 500;
-}
 .palette-empty {
   padding: var(--space-4);
   color: var(--color-muted);
   text-align: center;
-}
-.trigger-kbd {
-  padding: 1px 5px;
-  border: 1px solid var(--color-rule);
-  border-radius: var(--radius-chip);
-  background: var(--color-sheet);
-  color: var(--color-muted);
-  font-size: var(--text-caption);
-  font-weight: 500;
 }
 /* Preflight screenshot with the points a run taps */
 .preflight-shot {
@@ -2842,7 +2682,7 @@ input.slider:disabled {
   margin: var(--space-3) auto 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   background: transparent;
   cursor: zoom-in;
 }
@@ -2850,7 +2690,7 @@ input.slider:disabled {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--radius-field);
+  border-radius: var(--radius-control);
   box-shadow: 0 0 0 1px var(--color-rule-subtle);
 }
 .preflight-shot-frame {
@@ -2947,7 +2787,7 @@ input.slider:disabled {
   bottom: 3px;
   left: 3px;
   padding: 1px 4px;
-  border-radius: var(--radius-chip);
+  border-radius: var(--radius-control);
   background: #000000b3;
   color: #ffffff;
   font-size: var(--text-caption);
