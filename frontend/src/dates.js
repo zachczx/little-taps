@@ -45,3 +45,12 @@ export function monthEnd(month) {
 export function humaniseDates(text) {
   return text.replace(/(?<![\w\\/.-])\d{4}-\d{2}-\d{2}(?![\w\\/-]|\.\w)/g, (iso) => shortDate(iso));
 }
+
+// A run's step as a headline. The attendance step quotes the times it read, and
+// an empty one means the app shows none for that side.
+export function describeStep(message) {
+  const read = /^Attendance (\S+): sign-in "(.*?)", sign-out "(.*?)"$/.exec(message);
+  if (!read) return humaniseDates(message);
+  const [, date, signIn, signOut] = read;
+  return `${shortDate(date)}: ${signIn ? `in ${signIn}` : 'no sign-in'}, ${signOut ? `out ${signOut}` : 'no sign-out'}`;
+}

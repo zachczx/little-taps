@@ -203,8 +203,8 @@
       label: (n) =>
         skipWeekends ? `weekday${n === 1 ? '' : 's'} missing` : `day${n === 1 ? '' : 's'} missing`
     },
-    { key: 'oneSided', label: () => 'one-sided' },
-    { key: 'noted', label: (n) => `no-photo note${n === 1 ? '' : 's'}` }
+    { key: 'oneSided', label: () => 'half saved' },
+    { key: 'noted', label: () => 'with no photo' }
   ];
 
   // The earliest date a run from today needs to reach to cover every gap.
@@ -429,16 +429,22 @@
       : `${name}: photo (${entry.time})`;
   }
 
-  // The word or tick in a day's cell: { text, end } where end puts it on the
-  // sign-out side, or null when there is nothing to say.
+  // The word or tick in a day's cell, or null when there is nothing to say. A
+  // tick goes at the end, clear of the number in a narrow cell.
   function dayMark(gap, record) {
     if (gap) return { text: 'Missing' };
     if (!record) return null;
     const { signIn, signOut } = record;
     if (signIn?.status === 'missing' || signOut?.status === 'missing') {
-      return { text: 'Noted', end: signIn?.status !== 'missing' };
+      return { text: 'No photo' };
     }
-    return signIn && signOut ? { tick: true, end: true } : { text: '1 of 2', end: !signIn };
+    return signIn && signOut ? { tick: true, end: true } : { text: 'Half saved' };
+  }
+
+  // A half with nothing beside a saved one is a gap, so it is told apart from a
+  // day that has nothing yet.
+  function sideState(record, side) {
+    return record && (record[side]?.status ?? 'empty');
   }
 
   function cellLabel(cell) {
@@ -460,7 +466,7 @@
     <p class="stock-empty">{error}</p>
   {:else if stock && mode === 'attendance'}
     <p class="stock-summary">
-      {summary.dates} date{summary.dates === 1 ? '' : 's'} saved, {summary.both} with both photos
+      {summary.dates} date{summary.dates === 1 ? '' : 's'} saved, {summary.both} complete
     </p>
 
     {#if summary.dates}
@@ -585,11 +591,18 @@
                   >
                     {#if cell.record || (cell.expected && cell.key <= today)}
                       <span
-                        class={['sides', { gap: cell.gap, saved: cell.mark?.tick }]}
+                        class={[
+                          'sides',
+                          {
+                            gap: cell.gap,
+                            saved: cell.mark?.tick,
+                            worded: cell.record && cell.mark?.text
+                          }
+                        ]}
                         aria-hidden="true"
                       >
-                        <span class={['side', cell.record?.signIn?.status]}></span>
-                        <span class={['side', cell.record?.signOut?.status]}></span>
+                        <span class={['side', sideState(cell.record, 'signIn')]}></span>
+                        <span class={['side', sideState(cell.record, 'signOut')]}></span>
                       </span>
                     {/if}
                     <span class="day-number">

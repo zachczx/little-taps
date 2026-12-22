@@ -1,7 +1,14 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
-  import { dayMonth, humaniseDates, monthEnd, monthName, shortDate } from './dates.js';
+  import {
+    dayMonth,
+    describeStep,
+    humaniseDates,
+    monthEnd,
+    monthName,
+    shortDate
+  } from './dates.js';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
   import DayInspector from './DayInspector.svelte';
@@ -273,10 +280,12 @@
     return 'The number of photos in the app is not known in advance';
   });
 
+  const runOutcomes = { finished: 'Finished', stopped: 'Stopped', error: 'Failed' };
+
   // What the run is doing now. The readable log leaves these steps out.
   let currentStep = $derived(
     busy && !question
-      ? humaniseDates(events.find((event) => event.kind === 'progress')?.message ?? '')
+      ? describeStep(events.find((event) => event.kind === 'progress')?.message ?? '')
       : ''
   );
 
@@ -1679,13 +1688,12 @@
         <li class={`recent-${record.status}`} oncontextmenu={(event) => runMenu(event, record)}>
           <span class="recent-dot" aria-hidden="true"></span>
           <div class="recent-main">
-            <strong>
-              {record.mode === 'attendance' ? 'Attendance' : 'Activity'}
-              <span class="recent-status">{record.status}</span>
-            </strong>
+            <strong>{record.mode === 'attendance' ? 'Attendance' : 'Activity'}</strong>
+            <span class="recent-figure">{record.saved} saved</span>
+            <span class="recent-figure">{formatElapsed(record.seconds)}</span>
             <span class="recent-meta">
-              {formatRunStart(record.started)} · {record.saved} saved · {formatElapsed(
-                record.seconds
+              {runOutcomes[record.status] ?? record.status} · {formatRunStart(
+                record.started
               )}{record.retries ? ` · ${countRetries(record.retries)}` : ''}
             </span>
             {#if record.status === 'error' && record.message}
@@ -2652,7 +2660,9 @@
               </div>
             {/if}
             <div>
-              <span class="summary-label">Elapsed</span>
+              <span class="summary-label">
+                {lastRecord && !runStartedAt ? 'Last run took' : 'Elapsed'}
+              </span>
               <strong class="summary-time">
                 {runStartedAt
                   ? formatElapsed(elapsedSeconds)
@@ -2712,7 +2722,7 @@
                 aria-pressed={logFilter === 'noted'}
                 onclick={() => toggleLogFilter('noted')}
               >
-                {notedCount} noted missing
+                {notedCount} with no photo
               </button>
             {/if}
             {#if retryCount}
