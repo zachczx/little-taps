@@ -32,8 +32,6 @@
   /* Compact pills and status badges. */
   --color-alert-fill: #ffdea5;
   --color-alert-fill-ink: #412d00;
-  --color-missing: #ba8810;
-  --color-missing-ink: #261900;
   --color-error: #ba1a1a; /* error */
   --color-on-error: #ffffff;
   --color-success: #176b53;
@@ -52,7 +50,6 @@
   --color-scrim: #00000052;
   --color-toast: #2c322f; /* inverse surface */
   --color-toast-ink: #ecf2ed;
-  --shadow-panel: 0 14px 34px -20px #00000045;
   --shadow-overlay: 0 24px 56px -18px #00000059;
   --shadow-float: 0 12px 28px -10px #00000047;
   /* Five sizes: key figures, pane titles, card titles, body and labels, and
@@ -106,8 +103,6 @@
   --color-alert: #f6be48;
   --color-alert-fill: #5d4200;
   --color-alert-fill-ink: #ffdea5;
-  --color-missing: #d7a32f;
-  --color-missing-ink: #261900;
   --color-error: #ffb4ab;
   --color-on-error: #690005;
   --color-success: #89d6b9;
@@ -123,7 +118,6 @@
   --color-scrim: #0000008c;
   --color-toast: #dee4df;
   --color-toast-ink: #2c322f;
-  --shadow-panel: 0 14px 34px -20px #000000aa;
   --shadow-overlay: 0 26px 60px -18px #000000cc;
   --shadow-float: 0 14px 32px -10px #000000b8;
 }

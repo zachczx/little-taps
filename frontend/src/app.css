@@ -340,7 +340,7 @@ kbd {
 }
 .stock-pane {
   grid-area: stock;
-  padding: var(--space-6) var(--space-6) var(--space-8);
+  padding: var(--space-5) var(--space-6);
   background: var(--color-paper);
   min-width: 0;
   min-height: 0;
@@ -445,7 +445,7 @@ kbd {
   scrollbar-color: var(--color-rule) transparent;
 }
 .pane-heading {
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-1);
 }
 .pane-heading p {
   margin: var(--space-1) 0 0;
@@ -1555,25 +1555,37 @@ input.slider:disabled {
 .stock-summary span {
   color: var(--color-muted);
 }
+/* The month and year, then the buttons that move through the months, which wrap
+   under them in a narrow pane. */
 .calendar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.calendar-jump {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
+  justify-content: space-between;
+}
+.calendar-jump,
+.calendar-steps {
+  display: flex;
+  align-items: center;
+}
+.calendar-steps {
+  gap: var(--space-1);
+  margin-left: auto;
+}
+.calendar-steps .link-button {
+  margin-right: var(--space-2);
 }
 .calendar-select {
   width: auto;
   height: 36px;
   padding: 0 var(--space-2);
-  font-size: var(--text-body);
+  border-color: transparent;
+  font-size: var(--text-card);
   font-weight: 500;
+}
+.calendar-select:hover {
+  border-color: transparent;
+  background: var(--color-inset);
 }
 .calendar-select.year {
   font-variant-numeric: tabular-nums;
@@ -1597,7 +1609,7 @@ input.slider:disabled {
 /* The negative margin cancels the outer border-spacing, so the day cells line
    up with the edges of the blocks above. */
 .calendar {
-  --calendar-gap: 6px;
+  --calendar-gap: 4px;
   width: calc(100% + 2 * var(--calendar-gap));
   table-layout: fixed;
   border-collapse: separate;
@@ -1605,66 +1617,104 @@ input.slider:disabled {
   margin: calc(-1 * var(--calendar-gap));
 }
 .calendar th {
+  padding: 0;
   color: var(--color-muted);
   font-size: var(--text-caption);
   font-weight: 500;
-  padding-bottom: 2px;
 }
-/* A working day is a bordered tile; days a run skips sit back as flat wells. */
 .calendar td {
   padding: 0;
-  vertical-align: top;
-  border: 1px solid var(--color-rule);
   border-radius: var(--radius-field);
-  background: var(--color-sheet);
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
 }
-.calendar td:not(.pad):hover {
-  border-color: var(--color-muted);
+/* The date being run and the selected date get a ring, with the fill set in
+   from it. The strong green is the run's. */
+.calendar td.current {
+  outline: 3px solid var(--color-action);
+  outline-offset: -3px;
 }
-.calendar td.weekend,
-.calendar td.holiday,
-.calendar td.rest {
+.calendar td.selected {
+  outline: 3px solid var(--color-ink);
+  outline-offset: -3px;
+}
+/* Six weeks at the full height fit the default window without scrolling. */
+.day-button {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  aspect-ratio: 1;
+  min-height: 48px;
+  max-height: 64px;
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--color-muted);
+  text-align: left;
+}
+.day-button:hover {
   background: var(--color-inset);
 }
-.calendar td.rest {
-  border-color: transparent;
+.day-button:focus-visible {
+  z-index: 1;
 }
-.calendar td.rest .day-number {
-  color: var(--color-muted);
-  font-weight: 400;
+/* The whole cell is the mark: the left half is sign-in, the right half is
+   sign-out. A day a run skips, or has not come yet, has no fill. */
+.sides {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  border-radius: inherit;
+  overflow: hidden;
 }
-.calendar td.holiday {
-  border-color: var(--color-muted);
-  border-style: dashed;
+.calendar td.current .sides,
+.calendar td.selected .sides {
+  inset: 5px;
+  border-radius: var(--radius-chip);
 }
-.calendar td.future {
-  border-color: color-mix(in srgb, var(--color-muted) 45%, var(--color-rule));
-  border-style: dotted;
-  background: transparent;
+.side {
+  background: var(--color-inset);
 }
-.calendar td.future .day-number {
-  color: var(--color-muted);
-  font-weight: 400;
+.side.photo {
+  background: var(--color-success-surface);
 }
-.calendar td.future .sides {
-  visibility: hidden;
+.side.missing,
+.sides.gap .side {
+  background: var(--color-warn-surface);
 }
-.calendar td.rest:not(:has(.side.photo, .side.missing)) .sides {
-  visibility: hidden;
+.sides.saved,
+.sides.gap {
+  gap: 0;
 }
-.calendar td.gap {
-  border-color: var(--color-missing);
-  border-style: dashed;
-  background: color-mix(in srgb, var(--color-missing) 9%, var(--color-sheet));
+.day-button:hover .sides {
+  filter: brightness(0.96);
 }
-.side.gap,
-.calendar td.gap .side {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--color-missing);
-  opacity: 1;
+:root[data-theme='dark'] .day-button:hover .sides {
+  filter: brightness(1.15);
+}
+.day-number,
+.holiday-name,
+.day-mark {
+  position: relative;
+  display: block;
+  line-height: 20px;
+}
+.day-number {
+  font-size: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+.sides ~ .day-number {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+.sides.saved ~ :is(.day-number, .day-mark) {
+  color: var(--color-success-ink);
+}
+.sides.gap ~ :is(.day-number, .day-mark) {
+  color: var(--color-warn-ink);
 }
 /* Today is a filled pill around the number, which fits a cell of any width. */
 .calendar td.today .day-number {
@@ -1676,21 +1726,50 @@ input.slider:disabled {
   color: var(--color-action-ink);
   font-weight: 500;
 }
-.rest-swatch {
-  width: 14px;
-  height: 10px;
-  border: 1px dashed var(--color-muted);
-  border-radius: var(--radius-full);
-  background: var(--color-inset);
+.holiday-name {
+  font-size: var(--text-caption);
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-/* Gaps summary */
+.day-mark {
+  position: absolute;
+  bottom: 6px;
+  left: var(--space-2);
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.day-mark.end {
+  right: var(--space-2);
+  left: auto;
+}
+.day-mark svg {
+  display: block;
+}
+/* A narrow cell has no room for a word, but keeps its tick, so a saved day still
+   differs from the others by more than its fill. */
+@container (max-width: 44px) {
+  .day-mark:not(.tick) {
+    display: none;
+  }
+}
+/* Gaps summary: amber while something is missing, quiet when nothing is. */
 .gaps {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border: 1px solid transparent;
   border-radius: var(--radius-card);
   background: var(--color-inset);
+}
+.gaps.open {
+  background: var(--color-warn-soft);
+  color: var(--color-warn-ink);
 }
 .gaps-head {
   display: flex;
@@ -1699,14 +1778,31 @@ input.slider:disabled {
   gap: var(--space-3);
 }
 .gaps-head h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
   margin: 0;
   font-size: var(--text-card);
 }
 .gaps-head h3 span {
-  margin-left: var(--space-2);
   color: var(--color-muted);
   font-size: var(--text-caption);
   font-weight: 400;
+}
+.gaps.open :is(.gaps-head h3 span, .stock-note) {
+  color: var(--color-warn-muted);
+}
+.gaps .button {
+  background: var(--color-warn-surface);
+  color: var(--color-warn-ink);
+}
+.gaps .button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-warn-ink) 8%, var(--color-warn-surface));
+}
+.gaps .button:disabled {
+  background: color-mix(in srgb, var(--color-warn-ink) 10%, transparent);
+  color: color-mix(in srgb, var(--color-warn-ink) 50%, transparent);
 }
 .gap-list {
   display: flex;
@@ -1719,118 +1815,16 @@ input.slider:disabled {
   gap: 6px;
   min-height: 32px;
   padding: 0 var(--space-3);
-  border: 1px solid var(--color-outline);
+  border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
   border-radius: var(--radius-chip);
   background: transparent;
-  color: var(--color-ink);
-  font-size: var(--text-body);
+  color: inherit;
 }
 .gap-chip:hover {
-  background: var(--color-inset-hover);
-}
-.gap-chip i {
-  width: 14px;
-  height: 8px;
-  border-radius: var(--radius-full);
-}
-.gap-chip.missing i {
-  box-shadow: inset 0 0 0 1.5px var(--color-missing);
-}
-.gap-chip.oneSided i {
-  background: linear-gradient(90deg, var(--color-success) 50%, var(--color-rule) 50%);
-}
-.gap-chip.noted i {
-  background: var(--color-missing);
+  background: color-mix(in srgb, currentColor 8%, transparent);
 }
 .gap-chip strong {
   font-variant-numeric: tabular-nums;
-}
-.calendar td.pad {
-  border: 0;
-  background: transparent;
-}
-.calendar td.current {
-  border-color: var(--color-action);
-  box-shadow: inset 0 0 0 1px var(--color-action);
-}
-.calendar td.selected {
-  border-color: var(--color-ink);
-  border-style: solid;
-  box-shadow: inset 0 0 0 1px var(--color-ink);
-}
-.day-button {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  aspect-ratio: 1;
-  min-height: 56px;
-  max-height: 88px;
-  padding: 6px 8px 8px;
-  border: 0;
-  border-radius: var(--radius-field);
-  background: transparent;
-  color: inherit;
-  text-align: left;
-}
-.holiday-name {
-  display: block;
-  margin-top: -1px;
-  color: var(--color-muted);
-  font-size: var(--text-caption);
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.holiday-swatch {
-  width: 14px;
-  height: 10px;
-  border: 1px dashed var(--color-muted);
-  border-radius: var(--radius-full);
-  background: var(--color-inset);
-}
-.day-number {
-  display: block;
-  font-size: var(--text-body);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink);
-}
-.sides {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  margin-top: auto;
-}
-.side {
-  display: block;
-  height: 10px;
-  border-radius: var(--radius-full);
-  background: var(--color-rule);
-  opacity: 0.55;
-}
-.side.photo {
-  background: var(--color-success);
-  opacity: 1;
-}
-.side.missing {
-  background: var(--color-missing);
-  opacity: 1;
-}
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  color: var(--color-muted);
-  font-size: var(--text-caption);
-}
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.legend .side {
-  width: 16px;
 }
 /* Attendance day inspector */
 .day-inspector {
@@ -1960,8 +1954,8 @@ input.slider:disabled {
   width: fit-content;
   padding: 2px 7px;
   border-radius: var(--radius-chip);
-  background: var(--color-missing);
-  color: var(--color-missing-ink);
+  background: var(--color-warn-surface);
+  color: var(--color-warn-ink);
   font-size: var(--text-caption);
   font-weight: 500;
 }
@@ -2362,15 +2356,12 @@ input.slider:disabled {
   .telemetry-chip,
   .month-step,
   .gap-chip,
-  .calendar td,
-  .day-button,
   .activity-row-button,
   .context-menu,
   .modal {
     border: 1px solid ButtonText;
   }
   .side,
-  .gap-chip i,
   .progress-fill,
   .state-dot,
   .tiny-dot,
@@ -2379,22 +2370,35 @@ input.slider:disabled {
   .activity-days .bar span {
     forced-color-adjust: none;
   }
-  .side.photo,
   .progress-fill,
   .activity-days .bar span {
     background: Highlight;
   }
-  .side.missing,
-  .gap-chip.noted i {
-    background: Mark;
+  /* A solid fill would fight the text over it, so a bar along the foot of each
+     half carries the mark. */
+  .sides {
+    border: 1px solid CanvasText;
   }
-  .side {
+  .side,
+  .side.photo,
+  .side.missing,
+  .sides.gap .side {
+    border-bottom: 6px solid Canvas;
     background: Canvas;
-    box-shadow: inset 0 0 0 1px CanvasText;
+  }
+  .side.photo {
+    border-bottom-color: Highlight;
+  }
+  .side.missing,
+  .sides.gap .side {
+    border-bottom-color: Mark;
+  }
+  .day-mark {
+    bottom: 10px;
   }
   .calendar td.selected,
   .calendar td.current {
-    outline: 2px solid Highlight;
+    outline-color: Highlight;
   }
   .switch-track {
     border-color: ButtonText;
