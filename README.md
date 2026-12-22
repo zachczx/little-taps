@@ -50,6 +50,8 @@ wails version
 
 Ensure Go's bin directory, usually `%USERPROFILE%\go\bin`, is on `PATH`. The app build installs frontend dependencies through `pnpm install --frozen-lockfile`.
 
+New to this? [Set up an emulator](docs/emulator-setup.md) goes from a PC with nothing installed to a Pixel 8 Pro emulator that Little Taps can use.
+
 Before running either interface, start the emulator and sign into the Android app. With ADB on `PATH`, check the device:
 
 ```powershell
@@ -70,7 +72,7 @@ just app
 In the desktop window:
 
 1. Choose **Activity** or **Attendance**.
-2. Pick the device from the list of connected devices, which also refreshes when the window regains focus. The note under it says what to do if the device is not ready, for example allowing USB debugging. To type a serial instead, choose **Enter a serial manually…**. If ADB was not found, enter its path under **Advanced settings** and press **Refresh**.
+2. Pick the device from the list of connected devices, which also refreshes when the window regains focus. The note under it says what to do if the device is not ready, for example allowing USB debugging. To type a serial instead, choose **Enter a serial manually…**. If ADB was not found, enter its path as the **ADB executable** in Settings and press **Refresh devices**. When no device is connected or ADB is missing, **How to set up an emulator** opens the [setup guide](docs/emulator-setup.md) in your browser.
 3. Choose a save folder. Activity needs a photo date and starting time; Attendance needs a screen profile and optionally a stop date.
 4. In the Android app, open the first **unsaved** activity photo or the attendance grid.
 5. Press **Start activity run** or **Start attendance run**; it is enabled once the selected device is ready. Follow progress, retries, saves, errors, and alerts in the monitor. Use **Stop run** to cancel.
