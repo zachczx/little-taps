@@ -1,0 +1,41 @@
+// Dates as the window writes them for people. ISO dates stay in filenames, the
+// run log and Copy date. Each function takes an ISO date such as 2026-12-10 and
+// returns anything else unchanged.
+
+function format(iso, options) {
+  const date = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return iso;
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return date.toLocaleDateString('en-GB', { year, ...options }).replace(',', '');
+}
+
+// "Thursday 10 December", with the year when it is not this year.
+export function longDate(iso) {
+  return format(iso, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+// "Thu 10 Dec", with the year when it is not this year.
+export function shortDate(iso) {
+  return format(iso, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+// "10 Dec", with the year when it is not this year.
+export function dayMonth(iso) {
+  return format(iso, { day: 'numeric', month: 'short' });
+}
+
+// "Thu 10", for a row under a month heading.
+export function dayInMonth(iso) {
+  return `${format(iso, { weekday: 'short', year: undefined })} ${Number(iso.slice(8))}`;
+}
+
+// "December 2026", from a month such as 2026-12.
+export function monthName(month) {
+  return month && format(`${month}-01`, { month: 'long', year: 'numeric' });
+}
+
+// Rewrites the ISO dates inside a message, and leaves those that are part of a
+// filename or a path.
+export function humaniseDates(text) {
+  return text.replace(/(?<![\w\\/.-])\d{4}-\d{2}-\d{2}(?![\w\\/-]|\.\w)/g, (iso) => shortDate(iso));
+}

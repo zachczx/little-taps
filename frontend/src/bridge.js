@@ -27,11 +27,3 @@ export function photoURL(kind, folder, path, width) {
   if (width) query.set('w', String(width));
   return `/${kind}?${query}`;
 }
-
-// The ISO date the window shows everywhere, with the weekday when asked:
-// "Wed 2026-12-09".
-export function formatDate(iso, withWeekday = false) {
-  if (!withWeekday) return iso;
-  const weekday = new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short' });
-  return `${weekday} ${iso}`;
-}

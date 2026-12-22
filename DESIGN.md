@@ -6,6 +6,8 @@ The look is Material 3: a Tonal Spot scheme generated from the evergreen `#1d5c4
 
 The interface is set in Google Sans Flex, bundled with the app, in five sizes: 36px for key figures, 24px for pane titles, 16px for card titles, 14px for body and labels, and 12px for captions and help. Weight 500 marks headings and labels; nothing is bolder. IBM Plex Mono is for the raw log only; dates, times, paths and device IDs use the interface face with tabular figures. Corners come from a short scale: 8px for chips, 12px for fields and cells, 20px for cards, 24px for panes, 28px for dialogs, and full for buttons.
 
+Buttons are pills. The strong green is kept for Start, the current date and progress; other buttons use the pale green container, and a control that is on, such as a switch or the chosen half of a two-way choice, uses the grey-green secondary. Fields, chips and switches have an outline of at least 3:1. Dates are written for people ("Thursday 10 December", or "Fri 18" under a month heading), from the helpers in `frontend/src/dates.js`. ISO dates stay in filenames, the log and Copy date.
+
 The target is a desktop window. Design for the default 1360×840 and keep half of a 1920px screen (960px) working, since the window often sits beside the emulator. There is no phone layout, because runs need ADB on a computer.
 
 The window title names the app, so the single unified command bar holds the Setup rail toggle, run state, active-run summary and Stop (when running or collapsed), Copy CLI, and Settings. Avoid decorative imagery: the real data is the device state, save destination, and progress log.

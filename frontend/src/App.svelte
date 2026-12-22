@@ -1,6 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { callGo, onFolderDrop, onScrapeEvent } from './bridge.js';
+  import { dayMonth, humaniseDates, monthName, shortDate } from './dates.js';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
   import DayInspector from './DayInspector.svelte';
@@ -245,7 +246,7 @@
   );
   let progressText = $derived.by(() => {
     if (progressPercent !== null) {
-      const end = until || `the start of the ${outputYear} folder`;
+      const end = until ? shortDate(until) : `the start of the ${outputYear} folder`;
       return `Day ${Math.min(daysDone + 1, daysTotal)} of ${daysTotal}, back to ${end}`;
     }
     if (runMode === 'attendance') {
@@ -258,7 +259,9 @@
 
   // What the run is doing now. The readable log leaves these steps out.
   let currentStep = $derived(
-    busy && !question ? (events.find((event) => event.kind === 'progress')?.message ?? '') : ''
+    busy && !question
+      ? humaniseDates(events.find((event) => event.kind === 'progress')?.message ?? '')
+      : ''
   );
 
   let inspectedRecord = $derived.by(() => {
@@ -274,6 +277,27 @@
   function selectDate(next) {
     selectedDate = next;
     sideTab = next ? 'day' : 'monitor';
+  }
+
+  const sideTabs = [
+    { id: 'monitor', label: 'Run monitor' },
+    { id: 'day', label: 'Day details' }
+  ];
+
+  // Left and Right move between the side pane's tabs, Home and End to its ends.
+  function handleTabKey(event) {
+    const index = sideTabs.findIndex((tab) => tab.id === sideTab);
+    const last = sideTabs.length - 1;
+    const next = {
+      ArrowLeft: index ? index - 1 : last,
+      ArrowRight: index < last ? index + 1 : 0,
+      Home: 0,
+      End: last
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    sideTab = sideTabs[next].id;
+    document.getElementById(`side-tab-${sideTab}`)?.focus();
   }
 
   function toggleSetup() {
@@ -337,21 +361,24 @@
   let resume = $derived.by(() => {
     if (busy || !['error', 'stopped'].includes(status) || runMode !== mode) return null;
     if (mode === 'activity')
-      return { label: `Resume ${feed ? feedMonth : date}`, continueRun: false };
+      return {
+        label: `Resume ${feed ? monthName(feedMonth) : shortDate(date)}`,
+        continueRun: false
+      };
     const earliest = stock?.attendance?.[0]?.date;
     if (earliest && current && earliest >= current) {
-      return { label: `Resume from ${earliest}`, continueRun: true };
+      return { label: `Resume from ${shortDate(earliest)}`, continueRun: true };
     }
     return { label: "Run again from the app's date", continueRun: false };
   });
 
   let runSummary = $derived.by(() => {
     const parts = [serial.trim()];
-    if (mode === 'activity' && feed) parts.push(`every post of ${feedMonth} (beta)`);
-    else if (mode === 'activity') parts.push(`${date} from ${startTime}`);
+    if (mode === 'activity' && feed) parts.push(`every post of ${monthName(feedMonth)} (beta)`);
+    else if (mode === 'activity') parts.push(`${shortDate(date)} from ${startTime}`);
     else {
       parts.push(continueRun ? 'from the earliest saved date' : "from the app's date");
-      parts.push(until ? `back to ${until}` : 'no stop date');
+      parts.push(until ? `back to ${shortDate(until)}` : 'no stop date');
     }
     return parts.join(' · ');
   });
@@ -1144,7 +1171,7 @@
     }
     if (event.current) {
       items.push({
-        label: `Show ${event.current} in the stocktake`,
+        label: `Show ${shortDate(event.current)} in the stocktake`,
         action: () => selectDate(event.current)
       });
     }
@@ -1802,14 +1829,23 @@
                 {/if}
               </div>
               <button
-                class="button secondary refresh"
+                class={['button', 'secondary', 'icon-only', 'refresh', { working: refreshing }]}
                 type="button"
                 onclick={refreshDevices}
                 disabled={refreshing}
                 aria-label="Refresh connected devices"
                 title="Refresh devices (F5)"
               >
-                {refreshing ? 'Checking…' : 'Refresh'}
+                <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                  <path
+                    d="M16 10a6 6 0 1 1-1.8-4.3L16.2 7.6M16.4 3.8v3.9h-3.9"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
               </button>
             </div>
             <div class={['device-note', { problem: !ready }]} role="status">
@@ -1852,7 +1888,7 @@
                   role="status"
                 >
                   {#if activityForecast.problem}
-                    A run would not start: {activityForecast.problem}.
+                    A run would not start: {humaniseDates(activityForecast.problem)}.
                   {:else if activityForecast.saved}
                     {activityForecast.saved} photo{activityForecast.saved === 1 ? '' : 's'} already saved
                     for this date. The run resumes at photo {activityForecast.saved + 1}.
@@ -1908,8 +1944,23 @@
                   spellcheck="false"
                   required
                 />
-                <button class="button secondary" type="button" onclick={chooseOutput}>
-                  Browse
+                <button
+                  class="button secondary icon-only"
+                  type="button"
+                  onclick={chooseOutput}
+                  aria-label="Browse for a save folder"
+                  title="Browse"
+                >
+                  <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                    <path
+                      d="M3 15.4V5.6c0-.7.5-1.2 1.2-1.2h3.3l1.7 1.9h5.4c.7 0 1.2.5 1.2 1.2v1.3M3 15.4l1.9-5.8c.2-.5.6-.8 1.1-.8h10.7c.7 0 1.1.6.9 1.2l-1.6 4.8c-.2.5-.6.8-1.1.8H3.2"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
                 </button>
               </div>
             </div>
@@ -2122,8 +2173,8 @@
             </button>
           </div>
           <p id="question-text">
-            The {question.side} photo for {question.date} ({question.time}) did not download. Check
-            the screen, then choose.
+            The {question.side} photo for {shortDate(question.date)} ({question.time}) did not
+            download. Check the screen, then choose.
           </p>
 
           {#if question.screenshot}
@@ -2133,7 +2184,7 @@
               onclick={() =>
                 viewScreenshot(
                   question.screenshot,
-                  `Device screen · ${question.date} ${question.side}`
+                  `Device screen · ${shortDate(question.date)} ${question.side}`
                 )}
               title="Click to enlarge screenshot"
             >
@@ -2212,34 +2263,37 @@
     </button>
 
     <section class="side-pane" aria-label="Run monitor and day details">
-      <div class="side-tabs" role="group" aria-label="Side pane view">
-        <button
-          class="side-tab"
-          type="button"
-          aria-pressed={sideTab === 'monitor'}
-          onclick={() => (sideTab = 'monitor')}
-          title="Run monitor (Ctrl+3)"
-        >
-          <span>Run monitor</span>
-          {#if busy}
-            <span class="side-tab-badge live"><span class="tiny-dot"></span>{saved}</span>
-          {/if}
-        </button>
-        <button
-          class="side-tab"
-          type="button"
-          aria-pressed={sideTab === 'day'}
-          onclick={() => (sideTab = 'day')}
-          title="Day details (Ctrl+3)"
-        >
-          <span>Day details</span>
-          {#if selectedDate}
-            <span class="side-tab-badge">{selectedDate.slice(5)}</span>
-          {/if}
-        </button>
+      <div class="side-tabs" role="tablist" aria-label="Side pane view">
+        {#each sideTabs as tab (tab.id)}
+          <button
+            id={`side-tab-${tab.id}`}
+            class="side-tab"
+            type="button"
+            role="tab"
+            aria-selected={sideTab === tab.id}
+            aria-controls={`side-panel-${tab.id}`}
+            tabindex={sideTab === tab.id ? 0 : -1}
+            onclick={() => (sideTab = tab.id)}
+            onkeydown={handleTabKey}
+            title={`${tab.label} (Ctrl+3)`}
+          >
+            <span>{tab.label}</span>
+            {#if tab.id === 'monitor' && busy}
+              <span class="side-tab-badge live"><span class="tiny-dot"></span>{saved}</span>
+            {:else if tab.id === 'day' && selectedDate}
+              <span class="side-tab-badge">{dayMonth(selectedDate)}</span>
+            {/if}
+          </button>
+        {/each}
       </div>
 
-      <div class="side-body inspector-pane" hidden={sideTab !== 'day'}>
+      <div
+        id="side-panel-day"
+        class="side-body inspector-pane"
+        role="tabpanel"
+        aria-labelledby="side-tab-day"
+        hidden={sideTab !== 'day'}
+      >
         {#if selectedDate}
           <DayInspector
             {mode}
@@ -2266,7 +2320,13 @@
         {/if}
       </div>
 
-      <div class="side-body monitor" hidden={sideTab !== 'monitor'}>
+      <div
+        id="side-panel-monitor"
+        class="side-body monitor"
+        role="tabpanel"
+        aria-labelledby="side-tab-monitor"
+        hidden={sideTab !== 'monitor'}
+      >
         <div class="pane-heading monitor-heading">
           <div class="log-mode monitor-views" role="group" aria-label="Run monitor view">
             <button
@@ -2351,7 +2411,7 @@
             {/if}
             <div>
               <span class="summary-label">Current date</span>
-              <strong class="summary-date">{current || '—'}</strong>
+              <strong class="summary-date">{current ? shortDate(current) : '—'}</strong>
             </div>
             <div>
               <span class="summary-label">Elapsed</span>
@@ -2473,7 +2533,7 @@
               ]}
               role={status === 'error' ? 'alert' : 'status'}
             >
-              <p>{message}</p>
+              <p>{humaniseDates(message)}</p>
               {#if resume}
                 <button
                   class="button primary compact"

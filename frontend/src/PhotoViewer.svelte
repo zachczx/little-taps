@@ -1,5 +1,6 @@
 <script>
   import { callGo, photoURL } from './bridge.js';
+  import { humaniseDates } from './dates.js';
   import { useContextMenu } from './menu.js';
 
   // The one full-window image viewer. Saved photos come as photos, paths
@@ -344,7 +345,9 @@
       {#if info}
         <span>{formatBytes(info.bytes)}</span>
         <span>
-          {info.captured ? `Captured ${info.captured} SGT` : 'No capture date in the photo'}
+          {info.captured
+            ? `Captured ${humaniseDates(info.captured)} SGT`
+            : 'No capture date in the photo'}
         </span>
       {/if}
     </span>

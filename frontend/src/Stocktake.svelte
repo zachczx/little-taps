@@ -1,6 +1,7 @@
 <script>
   import { tick } from 'svelte';
   import { callGo } from './bridge.js';
+  import { dayInMonth, dayMonth, longDate, shortDate } from './dates.js';
   import { useContextMenu } from './menu.js';
 
   // refresh changes whenever the folder may have changed, such as after a save.
@@ -211,7 +212,9 @@
   });
   let missingSet = $derived(new Set(gaps.missing));
   let gapCount = $derived(gaps.missing.length + gaps.oneSided.length);
-  let gapRange = $derived(gapWindow ? `${gapWindow.first} to ${gapWindow.last}` : '');
+  let gapRange = $derived(
+    gapWindow ? `${dayMonth(gapWindow.first)} to ${dayMonth(gapWindow.last)}` : ''
+  );
 
   const gapKinds = [
     {
@@ -284,7 +287,7 @@
   function fillGaps() {
     if (!fillTarget || busy) return;
     onFillGaps(fillTarget);
-    fillNote = `Stop date set to ${fillTarget} and Continue turned off. Start walks back from the app's date to it, skipping photos already saved.`;
+    fillNote = `Stop date set to ${shortDate(fillTarget)} and Continue turned off. Start walks back from the app's date to it, skipping photos already saved.`;
   }
 
   // Available years for the year selector: saved years + current + shown year.
@@ -456,11 +459,7 @@
   }
 
   function cellLabel(cell) {
-    const date = new Date(month.year, month.month, cell.day).toLocaleDateString([], {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long'
-    });
+    const date = longDate(cell.key);
     let named = cell.holiday ? `${date} (${cell.holiday})` : date;
     if (cell.key === today) named += ', today';
     if (!cell.record) {
@@ -676,7 +675,7 @@
                     aria-pressed={day.date === selectedDate}
                     onclick={() => toggleDate(day.date)}
                   >
-                    <time>{day.date}</time>
+                    <time datetime={day.date}>{dayInMonth(day.date)}</time>
                     <span class="bar">
                       <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
                     </span>

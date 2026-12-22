@@ -1,5 +1,6 @@
 <script>
-  import { callGo, formatDate, photoURL } from './bridge.js';
+  import { callGo, photoURL } from './bridge.js';
+  import { longDate, shortDate } from './dates.js';
   import { useContextMenu } from './menu.js';
 
   // The details of one stocktake date, shown in the side pane: its photos,
@@ -69,7 +70,7 @@
 
   function useForRun() {
     onPickDate(date);
-    note = mode === 'attendance' ? `Stop date set to ${date}.` : `Photo date set to ${date}.`;
+    note = `${mode === 'attendance' ? 'Stop' : 'Photo'} date set to ${shortDate(date)}.`;
   }
 
   function view(relPath) {
@@ -128,7 +129,7 @@
 <div class="day-inspector" role="region" aria-labelledby="inspector-title">
   <div class="inspector-head">
     <div>
-      <h2 id="inspector-title">{formatDate(date, true)}</h2>
+      <h2 id="inspector-title">{longDate(date)}</h2>
       {#if holiday}<span class="inspector-badge">{holiday}</span>{/if}
     </div>
     <button class="icon-button" type="button" onclick={onClose} aria-label="Close day details">
@@ -162,7 +163,12 @@
           {#if !slot.entry}
             <p class="slot-empty">Nothing saved</p>
           {:else if slot.entry.status === 'photo'}
-            {@render thumb(slot.entry.file, `${slot.title} photo for ${date}`, 480, 'thumb-button')}
+            {@render thumb(
+              slot.entry.file,
+              `${slot.title} photo for ${shortDate(date)}`,
+              480,
+              'thumb-button'
+            )}
             <div class="slot-meta">
               <span class="path-text" title={slot.entry.file}>{slot.entry.file}</span>
               <div class="slot-links">
