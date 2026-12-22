@@ -191,7 +191,7 @@ func imageExt(file, fallback string) (string, error) {
 	switch {
 	case bytes.HasPrefix(head, []byte{0xFF, 0xD8, 0xFF}):
 		return ".jpg", nil
-	case bytes.HasPrefix(head, []byte("\x89PNG\r\n\x1a\n")):
+	case bytes.HasPrefix(head, pngHeader):
 		return ".png", nil
 	case bytes.HasPrefix(head, []byte("GIF8")):
 		return ".gif", nil

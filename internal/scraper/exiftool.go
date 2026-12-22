@@ -20,6 +20,8 @@ func exifToolAvailable() bool {
 	return err == nil
 }
 
+// exifToolArgs writes the capture date to XMP as well as EXIF, because Windows
+// shows no Date taken for a PNG that has it only in EXIF.
 func exifToolArgs(file string, timestamp time.Time) []string {
 	stamp := timestamp.Format("2006:01:02 15:04:05")
 	fileStamp := timestamp.Format("2006:01:02 15:04:05-07:00")
@@ -27,6 +29,7 @@ func exifToolArgs(file string, timestamp time.Time) []string {
 		"-overwrite_original",
 		"-DateTimeOriginal=" + stamp,
 		"-CreateDate=" + stamp,
+		"-XMP-exif:DateTimeOriginal=" + stamp,
 		"-FileModifyDate=" + fileStamp,
 	}
 	if runtime.GOOS == "windows" {

@@ -33,7 +33,10 @@ const (
 	exifDateLength = 20 // "YYYY:MM:DD HH:MM:SS" plus NUL
 )
 
-var exifHeader = []byte("Exif\x00\x00")
+var (
+	exifHeader = []byte("Exif\x00\x00")
+	pngHeader  = []byte("\x89PNG\r\n\x1a\n")
+)
 
 // errNotJPEG marks a file the scraper cannot write EXIF dates into.
 var errNotJPEG = errors.New("not a JPEG file")
@@ -322,9 +325,9 @@ func setTIFFDates(original []byte, stamp time.Time) ([]byte, error) {
 	return t.data, nil
 }
 
-// ReadCaptureTime returns a JPEG's EXIF DateTimeOriginal as a Singapore
-// wall-clock time, as the scraper writes it. ok is false when the file is not
-// a JPEG or has no such tag. Only the start of the file is read.
+// ReadCaptureTime returns the EXIF DateTimeOriginal of a JPEG or PNG as a
+// Singapore wall-clock time, as the scraper and ExifTool write it. ok is false
+// when the file is another format or has no such tag. Only the start of the file is read.
 func ReadCaptureTime(file string) (stamp time.Time, ok bool, err error) {
 	f, err := os.Open(file)
 	if err != nil {
@@ -337,6 +340,9 @@ func ReadCaptureTime(file string) (stamp time.Time, ok bool, err error) {
 		return time.Time{}, false, err
 	}
 	raw, found := jpegCaptureDate(head[:n])
+	if !found {
+		raw, found = pngCaptureDate(head[:n])
+	}
 	if !found {
 		return time.Time{}, false, nil
 	}
@@ -375,6 +381,26 @@ func jpegCaptureDate(data []byte) (string, bool) {
 			return tiffCaptureDate(content[len(exifHeader):])
 		}
 		pos = end
+	}
+	return "", false
+}
+
+// pngCaptureDate finds DateTimeOriginal in the eXIf chunk of the start of a
+// PNG. ExifTool writes that chunk before the image data.
+func pngCaptureDate(data []byte) (string, bool) {
+	if !bytes.HasPrefix(data, pngHeader) {
+		return "", false
+	}
+	// A chunk is a four-byte length, a four-byte type, the content and a CRC.
+	for rest := data[len(pngHeader):]; len(rest) >= 8; {
+		length, kind := uint64(binary.BigEndian.Uint32(rest)), string(rest[4:8])
+		if kind == "IDAT" || length+12 > uint64(len(rest)) {
+			return "", false
+		}
+		if kind == "eXIf" {
+			return tiffCaptureDate(rest[8 : 8+length])
+		}
+		rest = rest[length+12:]
 	}
 	return "", false
 }

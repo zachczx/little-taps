@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -193,6 +195,43 @@ func TestExifToolWrite(t *testing.T) {
 	}
 	if delta := info.ModTime().Sub(stamp); delta < -time.Second || delta > time.Second {
 		t.Fatalf("file modified at %v, expected %v", info.ModTime(), stamp)
+	}
+}
+
+// Windows reads a PNG's Date taken from XMP, not EXIF, so the date must be there.
+func TestExifToolWriteAddsXMPDate(t *testing.T) {
+	if _, err := exec.LookPath("exiftool"); err != nil {
+		t.Skip("ExifTool is not installed")
+	}
+	stamp, err := ParseActivityStart("2025-12-19", "11:00:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	photo := image.NewPaletted(image.Rect(0, 0, 2, 2), color.Palette{color.Black, color.White})
+	for name, encode := range map[string]func(io.Writer) error{
+		"test.png": func(w io.Writer) error { return png.Encode(w, photo) },
+		"test.gif": func(w io.Writer) error { return gif.Encode(w, photo, nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var data bytes.Buffer
+			if err := encode(&data); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(t.TempDir(), name)
+			if err := os.WriteFile(file, data.Bytes(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := exifToolWrite(context.Background(), file, stamp); err != nil {
+				t.Fatal(err)
+			}
+			actual, err := exec.Command("exiftool", "-s3", "-XMP-exif:DateTimeOriginal", file).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.TrimSpace(string(actual)) != "2025:12:19 11:00:00" {
+				t.Fatalf("XMP DateTimeOriginal = %q", actual)
+			}
+		})
 	}
 }
 
