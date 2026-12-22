@@ -121,7 +121,7 @@ func startTaskbarWorker() {
 }
 
 func findOwnWindow() uintptr {
-	title, err := syscall.UTF16PtrFromString("Small Wonder Scraper")
+	title, err := syscall.UTF16PtrFromString("Little Taps")
 	if err != nil {
 		return 0
 	}

@@ -12,8 +12,8 @@ import (
 	"os/signal"
 	"strings"
 
-	"small-app-scraper/internal/alert"
-	"small-app-scraper/internal/scraper"
+	"little-taps/internal/alert"
+	"little-taps/internal/scraper"
 )
 
 func Run(args []string) error {
@@ -129,14 +129,14 @@ func Run(args []string) error {
 		if err != nil {
 			return err
 		}
-		notify.Alert("This is a test alert from the Small Wonder scraper.")
+		notify.Alert("This is a test alert from Little Taps.")
 		notify.Wait()
 		return nil
 	case "help", "-h", "--help":
 		usage()
 		return nil
 	case "gui":
-		return errors.New("desktop window is not included in this CLI build; open small-wonder-scraper.exe or run wails build")
+		return errors.New("desktop window is not included in this CLI build; open little-taps.exe or run wails build")
 	default:
 		usage()
 		return fmt.Errorf("unknown command %q", args[0])
@@ -226,7 +226,7 @@ func printCLIEventTo(stdout, stderr io.Writer, event scraper.Event) {
 // confirmActivityStart is called once by a CLI command that exits after it returns.
 // A terminal read cannot be interrupted through io.Reader. On cancellation the
 // stdin goroutine remains blocked until input, EOF, or command-process exit;
-// cmd/small-app-scraper owns that exit. This helper must not be used by a long-lived host.
+// cmd/little-taps-cli owns that exit. This helper must not be used by a long-lived host.
 func confirmActivityStart(ctx context.Context, photo int) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -388,8 +388,8 @@ func printOrganized(w io.Writer, result scraper.Organized) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Usage: small-app-scraper [attendance|activity|stocktake|organize|doctor|retime|alert-test] [flags]")
-	fmt.Fprintln(os.Stderr, "  CLI build; open small-wonder-scraper.exe for the desktop app")
+	fmt.Fprintln(os.Stderr, "Usage: little-taps-cli [attendance|activity|stocktake|organize|doctor|retime|alert-test] [flags]")
+	fmt.Fprintln(os.Stderr, "  CLI build; open little-taps.exe for the desktop app")
 	fmt.Fprintln(os.Stderr, "  attendance [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--profile emulator|pixel8pro] [--max-pages N] [--until YYYY-MM-DD] [--skip-weekends=false] [--skip-holidays=false] [--continue] [--month-folders]")
 	fmt.Fprintln(os.Stderr, "  activity [--serial ID] [--adb PATH] [--download-attempts N] [--alert toast|sound|popup|terminal|off] [--stall-after 1m] [--pace 1] [--photo-source original|recompressed] [--start HH:MM:SS] [--max-photos N] [--month-folders] [--yes] YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  activity --feed [--serial ID] [--adb PATH] [--download-attempts N] [--alert ...] [--stall-after 1m] [--pace 1] [--photo-source ...] [--max-photos N] [--month-folders] YYYY-MM   (beta: walks the Activities feed)")

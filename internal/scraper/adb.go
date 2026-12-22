@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"small-app-scraper/internal/proc"
+	"little-taps/internal/proc"
 )
 
 const picturesDir = "/storage/emulated/0/Pictures"
@@ -19,7 +19,7 @@ const picturesDir = "/storage/emulated/0/Pictures"
 // appDownloadDir is where the app writes each photo as the server sent it,
 // before saving a re-encoded copy named <name>.jpg to picturesDir.
 const appDownloadDir = "/storage/emulated/0/Android/data/" + appPackageName + "/files/busybees/download"
-const uiDumpPath = "/data/local/tmp/small-app-scraper-ui.xml"
+const uiDumpPath = "/data/local/tmp/little-taps-ui.xml"
 
 // readAttempts bounds retries of ADB commands that only read device state.
 const readAttempts = 3

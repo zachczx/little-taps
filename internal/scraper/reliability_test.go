@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"small-app-scraper/internal/alert"
+	"little-taps/internal/alert"
 )
 
 func TestAttendancePhotoSavedHandlesGlobCharacters(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"small-app-scraper/internal/alert"
+	"little-taps/internal/alert"
 )
 
 // drawBandText draws text with the glyph templates, as the app draws a date

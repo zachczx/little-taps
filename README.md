@@ -1,6 +1,6 @@
-# Small Wonder photo scraper (Go)
+# Little Taps
 
-A Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and writes JPEG capture dates and file timestamps itself. It does not need Python or ExifTool.
+Little Taps is a Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and writes JPEG capture dates and file timestamps itself. It does not need Python or ExifTool.
 
 The `main` branch contains the Go CLI and desktop app. The original Python implementation is archived on `legacy-python-v1`.
 
@@ -12,10 +12,10 @@ Both interfaces use the same Go runner for validation, tool checks, downloads, r
 
 | Interface | Executable | Role | Build dependencies |
 | --- | --- | --- | --- |
-| CLI | `build/bin/small-app-scraper.exe` | Full commands, scripting and troubleshooting | Go |
-| Desktop app | `build/bin/small-wonder-scraper.exe` | Activity/Attendance setup, Start/Stop and a live monitor | Go, Node.js, pnpm and Wails |
+| CLI | `build/bin/little-taps-cli.exe` | Full commands, scripting and troubleshooting | Go |
+| Desktop app | `build/bin/little-taps.exe` | Activity/Attendance setup, Start/Stop and a live monitor | Go, Node.js, pnpm and Wails |
 
-The CLI is independently supported: building, testing and running it does not require the frontend or WebView2. The app is an optional interface over the runner. Advanced commands such as `retime` can remain CLI-only. The executables have separate entrypoints, `cmd/small-app-scraper` for the CLI and the root `main` package for the desktop app: the CLI accepts commands; the desktop app accepts no arguments or `gui`. Console commands passed to the desktop executable are rejected with a visible error dialog.
+The CLI is independently supported: building, testing and running it does not require the frontend or WebView2. The app is an optional interface over the runner. Advanced commands such as `retime` can remain CLI-only. The executables have separate entrypoints, `cmd/little-taps-cli` for the CLI and the root `main` package for the desktop app: the CLI accepts commands; the desktop app accepts no arguments or `gui`. Console commands passed to the desktop executable are rejected with a visible error dialog.
 
 From this directory, build either interface or both:
 
@@ -64,7 +64,7 @@ From this directory, build the Windows executable:
 
 ```powershell
 just app
-.\build\bin\small-wonder-scraper.exe
+.\build\bin\little-taps.exe
 ```
 
 In the desktop window:
@@ -77,7 +77,7 @@ In the desktop window:
 
 Beside the setup are two panes, side by side on a wide screen and one above the other on a narrower one. **Run monitor** follows the current run; its log is **Readable** by default, showing saved photos, notes, warnings, errors and skipped days, or **Verbose**, adding every step and each file's path. **Stocktake**, the main pane, reads the save folder's filenames and shows what it already holds: for attendance, a month calendar with a bar for each date's sign-in and sign-out (photo saved, no photo noted, or nothing saved), public holidays marked, and totals; for activity, the number of photos per date. It reloads after each saved photo or note and when a run ends, so it also shows where to start the next run. It reads month folders `01` to `12` one level down too, and lists any file whose date does not match its month folder, or its year when the save folder is named for one, such as `2026`.
 
-**While it runs** holds the settings that shape a run: the Pace slider, the alert method with a **Test** button that checks it without starting a scrape, and a switch with a minutes field for the stall alert. Maximum items, download attempts, the photo to save and the ADB path are under **Advanced settings**. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Small Wonder Scraper` in your user folder. Settings (device, folders, profile, ADB path, limits, and alert mode) are saved between sessions under your user config folder (`%APPDATA%\Small Wonder Scraper\settings.json`), alongside full per-run logs (`logs\`) and failure diagnostics (`diagnostics\`). Use **Open folder**, **Open log**, and **Open diagnostics** to inspect outputs directly in Explorer. The Run monitor's **History** view lists the last ten runs, and **Log** shows a past run's log in the window. If **Check screen** finds another app on the device, **Open Small Wonder** starts it and checks again. **Copy the CLI command** is in the command palette (`Ctrl+K`).
+**While it runs** holds the settings that shape a run: the Pace slider, the alert method with a **Test** button that checks it without starting a scrape, and a switch with a minutes field for the stall alert. Maximum items, download attempts, the photo to save and the ADB path are under **Advanced settings**. Activity starts from the window without a terminal prompt. Default save folders are under `Pictures\Little Taps` in your user folder. Settings (device, folders, profile, ADB path, limits, and alert mode) are saved between sessions under your user config folder (`%APPDATA%\Little Taps\settings.json`), alongside full per-run logs (`logs\`) and failure diagnostics (`diagnostics\`). Use **Open folder**, **Open log**, and **Open diagnostics** to inspect outputs directly in Explorer. The Run monitor's **History** view lists the last ten runs, and **Log** shows a past run's log in the window. If **Check screen** finds another app on the device, **Open Small Wonder** starts it and checks again. **Copy the CLI command** is in the command palette (`Ctrl+K`).
 
 For local development after installing the desktop build dependencies, run `just dev`.
 
@@ -89,8 +89,8 @@ From this directory:
 
 ```powershell
 just cli
-.\build\bin\small-app-scraper.exe help
-.\build\bin\small-app-scraper.exe doctor --serial emulator-5554
+.\build\bin\little-taps-cli.exe help
+.\build\bin\little-taps-cli.exe doctor --serial emulator-5554
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
 ```
 
@@ -103,8 +103,8 @@ If ADB is already on `PATH`, `adb devices` works as well.
 Open the attendance grid in the app, then run:
 
 ```powershell
-.\build\bin\small-app-scraper.exe attendance --serial emulator-5554 --max-pages 30
-.\build\bin\small-app-scraper.exe attendance --until 2025-12-01
+.\build\bin\little-taps-cli.exe attendance --serial emulator-5554 --max-pages 30
+.\build\bin\little-taps-cli.exe attendance --until 2025-12-01
 ```
 
 Attendance saves `YYYY-MM-DD_HHMM_sign-in.jpg` and `YYYY-MM-DD_HHMM_sign-out.jpg` in `downloaded_photos/`. It skips a photo already saved under that name or the earlier `_left`/`_right` name, and retries a missing download on the same photo. When the app shows a sign-in or sign-out time but no photo downloads, which happens when no photo was uploaded, the run asks whether the photo is missing in the app. It alerts first, then waits: in the desktop window a panel in the monitor offers **Photo is missing**, **Try again** and **Stop run**, and an interactive CLI asks `[m]/[r]/[s]`. It asks after the first failed download instead of retrying blind. **Photo is missing** writes `YYYY-MM-DD_HHMM_sign-in.no-photo.txt` (or `_sign-out`) with that time and carries on once it is back on the grid; **Stop run** ends the run with diagnostics. A CLI run without a terminal does not ask: it notes the photo after the configured attempts. Later runs skip a photo with a note; delete the note to try it again. It stops on other download errors, if it cannot return to the grid, or on an unchanged date.
@@ -118,7 +118,7 @@ With `--month-folders`, or **Save into month folders** in the desktop app, each 
 Open the **first** activity photo, then run:
 
 ```powershell
-.\build\bin\small-app-scraper.exe activity --serial emulator-5554 --max-photos 100 2025-12-19
+.\build\bin\little-taps-cli.exe activity --serial emulator-5554 --max-photos 100 2025-12-19
 ```
 
 Press Enter at the prompt. Activity saves photos in `downloaded_messages/`, starting at 11:00:00 Singapore time and advancing one second per successfully saved distinct photo. Use `--start HH:MM:SS` to change the starting time. To resume, open the first **unsaved** photo; the CLI counts existing files for that date and continues the sequence. It rejects gaps or conflicting filenames so timestamps do not silently shift. A missing download is retried on the same photo; after all attempts, the run stops without swiping past it. The CLI also stops after two consecutive duplicate downloads or `--max-photos` total saved photos. Set `--download-attempts` to change the default of three taps per photo. Activity duplicate detection compares decoded pixels of consecutive JPEG, PNG or GIF files; other formats need a decoder before activity mode can reliably detect the end.
@@ -128,8 +128,8 @@ For scripting, add `--yes` before the date to skip the Enter prompt. You must st
 For example, after preparing the Android app screen:
 
 ```powershell
-.\build\bin\small-app-scraper.exe activity --serial emulator-5554 --yes --alert terminal --max-photos 100 2025-12-19
-.\build\bin\small-app-scraper.exe activity --help
+.\build\bin\little-taps-cli.exe activity --serial emulator-5554 --yes --alert terminal --max-photos 100 2025-12-19
+.\build\bin\little-taps-cli.exe activity --help
 ```
 
 Both download commands alert when they stop or make no progress for one minute. The default alert (`toast`) shows a persistent Windows toast notification (falling back to the Windows warning sound if toast delivery fails). Use `--alert sound`, `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. Stop and failure alerts still fire even after an earlier stall alert, unless `--alert off` is set.
@@ -140,12 +140,12 @@ Both download commands alert when they stop or make no progress for one minute. 
 
 Both interfaces accept item limits from 1 to 10,000, download attempts from 1 to 10, and stall intervals from 0 to 24 hours. The app enters stall intervals in whole minutes; the CLI accepts Go durations such as `30s` or `2m`. The CLI now applies the same upper limits as the app.
 
-Use `.\build\bin\small-app-scraper.exe alert-test` to check the Windows toast without connecting an emulator. Add `--alert sound` or `--alert popup` to test other alert modes.
+Use `.\build\bin\little-taps-cli.exe alert-test` to check the Windows toast without connecting an emulator. Add `--alert sound` or `--alert popup` to test other alert modes.
 
 To set capture dates and file times again from the filenames of a file or a directory's immediate files:
 
 ```powershell
-.\build\bin\small-app-scraper.exe retime .\downloaded_photos
+.\build\bin\little-taps-cli.exe retime .\downloaded_photos
 ```
 
 `retime` reads the Singapore time from activity names (`YYYY-MM-DD_HHMMSS_NNN`) and attendance names (`YYYY-MM-DD_HHMM_sign-in`, `_sign-out`, or the earlier `_left` and `_right`). Older names with only a date and `left` or `right` get 08:30 or 17:00. JPEGs are written directly; PNG, GIF and other formats need ExifTool on `PATH` and are skipped without it. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Only Windows can set the file creation time.
@@ -153,7 +153,7 @@ To set capture dates and file times again from the filenames of a file or a dire
 ## Operational notes
 
 - Before the first tap, both modes run preflight checks on the screen resolution (`wm size`) and foreground package (`com.taidii.diibear.busybees`). Attendance uses UI node bounds for the grid's photo thumbnails and previous-date arrow when available, falling back to profile coordinates, and automatically taps **Wait** if Android shows an "isn't responding" (ANR) dialog.
-- Every run writes a full log under `%APPDATA%\Small Wonder Scraper\logs\`. If a run stops on an error (rather than user cancellation), a diagnostics folder (`run.log`, `ui.xml`, and `screen.png`) is saved under `%APPDATA%\Small Wonder Scraper\diagnostics\`, outside the repository.
+- Every run writes a full log under `%APPDATA%\Little Taps\logs\`. If a run stops on an error (rather than user cancellation), a diagnostics folder (`run.log`, `ui.xml`, and `screen.png`) is saved under `%APPDATA%\Little Taps\diagnostics\`, outside the repository.
 - ADB waits up to eight seconds for a newly downloaded filename under the device's Pictures directory, then waits for its size to settle. The Pictures file is a copy the app re-encodes. With the `original` photo source, the scraper pulls the file the app keeps under `Android/data/com.taidii.diibear.busybees/files/busybees/download` instead, the photo as the server sent it. If that file is missing, it saves the Pictures copy and warns once. The saved extension follows the file's contents: the app's copy ends in `.png` but holds a JPEG. It compares device and local sizes after the pull. Attendance leaves device downloads in place; activity checks the device sizes again before removing both copies of a verified download.
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Their capture dates (EXIF `DateTimeOriginal` and `CreateDate`) and file times must be written before the file is moved to its final name. Existing EXIF data is kept. A sideways original is rotated with `jpegtran -perfect`, which fails rather than trim edge pixels; then the photo keeps its rotation tag. Existing final names are not overwritten.
@@ -167,6 +167,6 @@ To set capture dates and file times again from the filenames of a file or a dire
 - `internal/alert` delivers toast, sound, popup and terminal alerts.
 - `internal/cli` translates CLI flags, prints events and supplies process-scoped activity confirmation. The engine does not read terminal input.
 - `internal/desktop` translates form values, persists settings and manages a concrete active-run handle. It releases the run slot before publishing completion; the old run's cleanup cannot overwrite a restarted run. It builds only with the `desktop` or `bindings` tag, so the CLI never compiles Wails.
-- `cmd/small-app-scraper` is the CLI entrypoint. The root `main.go` (tag `desktop`) embeds `frontend/dist` and opens the window; `bindings.go` (tag `bindings`) is what Wails builds to generate frontend bindings, without assets or a window. Wails builds from the repository root, so the desktop entrypoint stays there.
+- `cmd/little-taps-cli` is the CLI entrypoint. The root `main.go` (tag `desktop`) embeds `frontend/dist` and opens the window; `bindings.go` (tag `bindings`) is what Wails builds to generate frontend bindings, without assets or a window. Wails builds from the repository root, so the desktop entrypoint stays there.
 - Keep new core behavior available through the CLI. Add app controls when they help the normal workflow; the app does not need a control for every advanced flag.
 - Build and distribute both executables when publishing a release. A desktop build failure should not prevent building or distributing the CLI.

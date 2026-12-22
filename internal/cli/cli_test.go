@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"small-app-scraper/internal/scraper"
+	"little-taps/internal/scraper"
 )
 
 // TestMain doubles as the subprocess for the confirmation tests.

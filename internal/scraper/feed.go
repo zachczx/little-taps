@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"small-app-scraper/internal/alert"
+	"little-taps/internal/alert"
 )
 
 // A feed run (beta) walks the Activities feed instead of starting from an

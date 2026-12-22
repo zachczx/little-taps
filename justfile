@@ -1,10 +1,10 @@
-# Small Wonder Scraper tasks. Run `just` to list them.
+# Little Taps tasks. Run `just` to list them.
 # The CLI recipes need only Go; desktop recipes also need pnpm and the Wails CLI.
 
 set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 set shell := ["bash", "-cu"]
 
-cli_out := "build/bin/small-app-scraper" + if os_family() == "windows" { ".exe" } else { "" }
+cli_out := "build/bin/little-taps-cli" + if os_family() == "windows" { ".exe" } else { "" }
 
 # List recipes.
 [private]
@@ -14,7 +14,7 @@ default:
 # Run the CLI from source, e.g. `just run doctor --serial emulator-5554`.
 [group('dev')]
 run *args:
-    go run ./cmd/small-app-scraper {{ args }}
+    go run ./cmd/little-taps-cli {{ args }}
 
 # Start the desktop app with live frontend reload.
 [group('dev')]
@@ -24,7 +24,7 @@ dev:
 # Build the CLI into build/bin.
 [group('build')]
 cli:
-    go build -o {{ cli_out }} ./cmd/small-app-scraper
+    go build -o {{ cli_out }} ./cmd/little-taps-cli
 
 # Build the desktop app into build/bin.
 [group('build')]

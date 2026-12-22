@@ -6,7 +6,7 @@ The `main` branch is the supported Go implementation. Work from the repository r
 
 - `internal/scraper`: shared options, validation, prepared plans, execution, and scraper behavior with device/file operations (`runner.go`, `activity.go`, `attendance.go`, `adb.go`, `media.go`).
 - `internal/alert`: toast, sound, popup and terminal alerts.
-- `internal/cli`, `cmd/small-app-scraper`: CLI arguments, events, process-scoped confirmation, and the CLI entrypoint.
+- `internal/cli`, `cmd/little-taps-cli`: CLI arguments, events, process-scoped confirmation, and the CLI entrypoint.
 - `internal/desktop`, `main.go`, `bindings.go`: desktop lifecycle, Wails window, and binding generation. Wails builds the root package, so the desktop entrypoint stays at the root.
 - `frontend/`: plain Svelte UI. Generated bindings and build output are ignored.
 - `justfile`: day-to-day build, run and check recipes. `build.ps1`: isolated CLI/app builds and validation, used by CI.

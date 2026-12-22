@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"small-app-scraper/internal/scraper"
+	"little-taps/internal/scraper"
 )
 
 // photoInfo describes a saved photo for the photo viewer. Captured is the

@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"small-app-scraper/internal/alert"
+	"little-taps/internal/alert"
 )
 
 // readJPEGExif returns the tags of a JPEG's IFD0 and Exif directory, with
