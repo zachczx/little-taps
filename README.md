@@ -94,6 +94,8 @@ just cli
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" devices
 ```
 
+`help` lists the commands and their flags, and `COMMAND --help` says what each flag does. A run marks each saved photo with ✓, each retry, warning and alert with !, and each error with ✗, in colour on a terminal. Set `NO_COLOR` to turn the colour off.
+
 `stocktake [--mode attendance|activity] FOLDER` lists what a save folder holds, read from the filenames: each attendance date's sign-in and sign-out (photo or no-photo note, with the time), or each activity date's photo count, with totals and the number of other files. It reads month folders `01` to `12` inside FOLDER too and lists misplaced files. `organize FOLDER` moves the photos and notes the scraper named into FOLDER's month folders: those saved straight into FOLDER and those in the wrong month folder. It leaves a file whose month folder already has one of that name, and, in a year folder, files from another year. It does nothing while a run is using the folder.
 
 `doctor` runs the same preflight checks used before a scrape: ADB discovery, whether the optional ExifTool and jpegtran are installed, device readiness, screen resolution against the selected profile, foreground app (`com.taidii.diibear.busybees`), and (for attendance mode) grid visibility.

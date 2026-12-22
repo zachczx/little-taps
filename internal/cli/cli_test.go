@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"io"
 	"os"
 	"os/exec"
@@ -115,13 +116,64 @@ func TestParseScrapeArgs(t *testing.T) {
 	}
 }
 
-func TestCLIEventStreams(t *testing.T) {
+func TestEventMarksAndStreams(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	printCLIEventTo(&stdout, &stderr, scraper.Event{Kind: "saved", Message: "Saved photo", File: "photos/a.png"})
-	printCLIEventTo(&stdout, &stderr, scraper.Event{Kind: "warning", Message: "Cleanup failed"})
-	printCLIEventTo(&stdout, &stderr, scraper.Event{Kind: "alert", Message: "Stopped"})
-	if stdout.String() != "Saved photo: photos/a.png\n" || stderr.String() != "Warning: Cleanup failed\nALERT: Stopped\n" {
+	printer := eventPrinter{stdout: &stdout, stderr: &stderr}
+	printer.print(scraper.Event{Kind: "progress", Message: "Checking ADB"})
+	printer.print(scraper.Event{Kind: "saved", Message: "Saved photo", File: "photos/a.png"})
+	printer.print(scraper.Event{Kind: "warning", Message: "Cleanup failed"})
+	printer.print(scraper.Event{Kind: "alert", Message: "Stopped"})
+	printer.print(scraper.Event{Kind: "error", Message: "No device"})
+	if stdout.String() != "  Checking ADB\n✓ Saved photo: photos/a.png\n" || stderr.String() != "! Warning: Cleanup failed\n! ALERT: Stopped\n✗ No device\n" {
 		t.Fatalf("events went to wrong streams: stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	printer.colourStdout = true
+	printer.print(scraper.Event{Kind: "saved", Message: "Saved photo"})
+	printer.print(scraper.Event{Kind: "warning", Message: "Cleanup failed"})
+	if stdout.String() != "\x1b[32m✓\x1b[0m Saved photo\n" || strings.Contains(stderr.String(), "\x1b") {
+		t.Fatalf("only a coloured stream takes colour: stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+}
+
+func TestHelpFitsTheTerminal(t *testing.T) {
+	var all bytes.Buffer
+	printHelp(&all)
+	for _, group := range commandGroups {
+		for _, cmd := range group.commands {
+			if !strings.Contains(all.String(), "  "+cmd.forms[0]+"\n") {
+				t.Errorf("help does not list %s", cmd.name)
+			}
+			cmd.flags().VisitAll(func(f *flag.Flag) {
+				_, isBool := f.Value.(interface{ IsBoolFlag() bool })
+				if isBool == (flagValues[f.Name] != "") {
+					t.Errorf("%s --%s: a flag needs a value name in flagValues unless it is a switch", cmd.name, f.Name)
+				}
+			})
+			printCommandHelp(&all, cmd)
+		}
+	}
+	for _, line := range strings.Split(all.String(), "\n") {
+		if len(line) > helpWidth {
+			t.Errorf("line is %d wide: %q", len(line), line)
+		}
+	}
+	for _, want := range []string{"--stall-after TIME", "Default 1m.", "--skip-weekends=false turns it off."} {
+		if !strings.Contains(strings.Join(strings.Fields(all.String()), " "), want) {
+			t.Errorf("help lacks %q", want)
+		}
+	}
+}
+
+func TestUnknownFlagPointsAtTheHelp(t *testing.T) {
+	_, _, err := ParseScrapeArgs([]string{"attendance", "--util", "2026-01-05"})
+	if err == nil || !strings.Contains(err.Error(), "-util") || !strings.Contains(err.Error(), "attendance --help") {
+		t.Fatalf("unhelpful error: %v", err)
+	}
+	if _, _, err := ParseScrapeArgs([]string{"attendance", "--help"}); !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("--help should be reported as flag.ErrHelp, got %v", err)
 	}
 }
 
