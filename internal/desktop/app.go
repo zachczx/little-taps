@@ -48,7 +48,10 @@ type scrapeRequest struct {
 	// Activities feed and saves every post of Month, YYYY-MM.
 	Feed  bool   `json:"feed"`
 	Month string `json:"month"`
-	// FeedFrom is the day of Month a feed run resumes at, or empty for all of it.
+	// FeedUntil is the oldest month a feed run goes back to, or empty for only
+	// Month.
+	FeedUntil string `json:"feedUntil"`
+	// FeedFrom is the day a feed run resumes at, or empty for all days.
 	FeedFrom string `json:"feedFrom"`
 	// FeedCheck makes a feed run compare photo counts instead of saving.
 	FeedCheck bool `json:"feedCheck"`
@@ -89,6 +92,7 @@ func (r scrapeRequest) options() (scraper.Options, error) {
 		Continue:     scraper.Mode(r.Mode) == scraper.AttendanceMode && r.Continue,
 		Feed:         scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed,
 		Month:        r.Month,
+		FeedUntil:    r.FeedUntil,
 		FeedFrom:     r.FeedFrom,
 		FeedCheck:    scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed && r.FeedCheck,
 	}, nil

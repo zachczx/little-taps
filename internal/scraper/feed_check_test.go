@@ -16,7 +16,7 @@ import (
 // checkFakeFeed runs a check and returns its messages from the first day
 // reported, warnings marked with "! ". It fails if the check saved, opened
 // or removed anything.
-func checkFakeFeed(t *testing.T, feed *fakeFeed, folder, month, from string) []string {
+func checkFakeFeed(t *testing.T, feed *fakeFeed, folder, month, until, from string) []string {
 	t.Helper()
 	before := treeFiles(t, folder)
 	var messages []string
@@ -37,7 +37,7 @@ func checkFakeFeed(t *testing.T, feed *fakeFeed, folder, month, from string) []s
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(*testing.T) {
-		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: folder}, month, from, true, 1, 1, notify, 0)
+		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: folder}, month, until, from, true, 1, 1, notify, 0)
 	})
 	if err != nil {
 		t.Fatalf("check: %v\n%v", err, messages)
@@ -95,7 +95,7 @@ func TestFeedCheckMatchesWhatAFeedRunSaved(t *testing.T) {
 		"Checked 2026-11-03: 4 of 4 saved",
 		"Checked November 2026: 17 photos in the app on 2 day(s), none missing.",
 	}
-	if got := checkFakeFeed(t, feed, folder, "2026-11", ""); !slices.Equal(got, want) {
+	if got := checkFakeFeed(t, feed, folder, "2026-11", "", ""); !slices.Equal(got, want) {
 		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
@@ -122,7 +122,7 @@ func TestFeedCheckReportsDifferences(t *testing.T) {
 			"! More photos on 2026-11-03 than the app shows: 5 saved, 4 in the app",
 			"Checked November 2026: 17 photos in the app on 3 day(s), 2 missing: 2026-11-17 (2). More saved than the app shows: 2026-11-10 (1), 2026-11-03 (1).",
 		}
-		if got := checkFakeFeed(t, feed, folder, "2026-11", ""); !slices.Equal(got, want) {
+		if got := checkFakeFeed(t, feed, folder, "2026-11", "", ""); !slices.Equal(got, want) {
 			t.Fatalf("overshoot %d: got\n%s\nwant\n%s", overshoot, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	}
@@ -134,7 +134,39 @@ func TestFeedCheckFromADate(t *testing.T) {
 		"! Missing photos on 2026-11-03: 0 of 4 saved",
 		"Checked November 2026: 4 photos in the app on 1 day(s), 4 missing: 2026-11-03 (4).",
 	}
-	if got := checkFakeFeed(t, newFakeFeed(t, sampleFeed()), t.TempDir(), "2026-11", "2026-11-16"); !slices.Equal(got, want) {
+	if got := checkFakeFeed(t, newFakeFeed(t, sampleFeed()), t.TempDir(), "2026-11", "", "2026-11-16"); !slices.Equal(got, want) {
+		t.Fatalf("got\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestFeedCheckFromTheDayOnScreen(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	// The run does not read 17 November, so it must not report its photo.
+	writePhotos(t, folder, classicNames("2026-11-17", 1)...)
+	feed := newFakeFeed(t, longFeed())
+	feed.offset = feed.tops[6] - fakeBand
+	want := []string{
+		"! Missing photos on 2026-11-03: 0 of 4 saved",
+		"Checked November 2026: 4 photos in the app on 1 day(s), 4 missing: 2026-11-03 (4). The run started from 2026-11-03, the newest date on screen, so any newer posts of November 2026 were not read.",
+	}
+	if got := checkFakeFeed(t, feed, folder, "2026-11", "", ""); !slices.Equal(got, want) {
+		t.Fatalf("got\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestFeedCheckOfSeveralMonths(t *testing.T) {
+	t.Parallel()
+	want := []string{
+		"! Missing photos on 2026-12-18: 0 of 2 saved",
+		"! Missing photos on 2026-12-02: 0 of 1 saved",
+		"! Missing photos on 2026-11-17: 0 of 13 saved",
+		"! Missing photos on 2026-11-03: 0 of 4 saved",
+		"Checked November 2026 to December 2026: 20 photos in the app on 4 day(s), 20 missing: 2026-12-18 (2), 2026-12-02 (1), 2026-11-17 (13), 2026-11-03 (4).",
+	}
+	feed := newFakeFeed(t, longFeed())
+	feed.offset = feed.tops[7]
+	if got := checkFakeFeed(t, feed, t.TempDir(), "2026-12", "2026-11", ""); !slices.Equal(got, want) {
 		t.Fatalf("got\n%s", strings.Join(got, "\n"))
 	}
 }
@@ -149,7 +181,7 @@ func TestFeedCheckSaysWhichDaysTheFeedDidNotReach(t *testing.T) {
 		"Checked 2026-10-30: 3 of 3 saved",
 		"Checked October 2026: 3 photos in the app on 1 day(s), none missing. The feed ended there, so 2026-10-01 to 2026-10-29 was not checked.",
 	}
-	if got := checkFakeFeed(t, newFakeFeed(t, sampleFeed()), folder, "2026-10", ""); !slices.Equal(got, want) {
+	if got := checkFakeFeed(t, newFakeFeed(t, sampleFeed()), folder, "2026-10", "", ""); !slices.Equal(got, want) {
 		t.Fatalf("got\n%s", strings.Join(got, "\n"))
 	}
 }

@@ -44,10 +44,18 @@
   let output = $state('');
   let date = $state(todayLocalISO());
   let startTime = $state('11:00:00');
-  // A feed run (beta) walks the Activities feed and saves a whole month.
+  // A feed run (beta) walks the Activities feed and saves whole months.
   let feed = $state(false);
   let feedMonth = $state(todayLocalISO().slice(0, 7));
-  // The day of feedMonth a feed run resumes at, or empty for the whole month.
+  // The oldest month a feed run goes back to, or empty for only feedMonth.
+  let feedUntil = $state('');
+  let feedOldest = $derived(feedUntil || feedMonth);
+  let feedMonths = $derived(
+    feedOldest === feedMonth
+      ? monthName(feedMonth)
+      : `${monthName(feedMonth)} back to ${monthName(feedOldest)}`
+  );
+  // The day a feed run resumes at, or empty for all days of its months.
   let feedFrom = $state('');
   // Makes a feed run compare photo counts with the save folder and save
   // nothing. It is not kept between sessions, so a run saves by default.
@@ -158,8 +166,8 @@
   let daysTotal = $state(0);
   // The mode of the last run, whose result the monitor shows.
   let runMode = $state('');
-  // The month of the last run when it walked the feed, or empty.
-  let runFeedMonth = $state('');
+  // The months of the last run when it walked the feed, or empty.
+  let runFeedMonths = $state('');
   // Whether the last run only checked the saved photos.
   let runCheck = $state(false);
   // The date inspected in the side pane, and the latest stocktake of the folder.
@@ -374,11 +382,12 @@
       // The run goes from new to old, so days newer than the one it stopped
       // on are done. It can stop while still passing days newer than feedFrom.
       // A check and a run that saves do not carry on from each other.
-      const sameRun = runFeedMonth === feedMonth && runCheck === feedCheck;
-      const reached = sameRun && current.startsWith(feedMonth) ? current : '';
+      const sameRun = runFeedMonths === feedMonths && runCheck === feedCheck;
+      const month = current.slice(0, 7);
+      const reached = sameRun && month >= feedOldest && month <= feedMonth ? current : '';
       const from = reached && (!feedFrom || reached < feedFrom) ? reached : feedFrom;
       return {
-        label: `Resume ${from ? `from ${shortDate(from)}` : monthName(feedMonth)}`,
+        label: `Resume ${from ? `from ${shortDate(from)}` : feedMonths}`,
         continueRun: false,
         feedFrom: from
       };
@@ -395,8 +404,8 @@
     const parts = [serial.trim()];
     if (mode === 'activity' && feed) {
       const range = feedFrom
-        ? `${monthName(feedMonth)} back from ${shortDate(feedFrom)} (beta)`
-        : `every post of ${monthName(feedMonth)} (beta)`;
+        ? `${feedMonths}, from ${shortDate(feedFrom)} (beta)`
+        : `${feedMonths} (beta)`;
       parts.push(checking ? `check ${range}` : range);
     } else if (mode === 'activity') parts.push(`${shortDate(date)} from ${startTime}`);
     else {
@@ -1124,7 +1133,7 @@
     daysDone = 0;
     daysTotal = 0;
     runMode = mode;
-    runFeedMonth = mode === 'activity' && feed ? feedMonth : '';
+    runFeedMonths = mode === 'activity' && feed ? feedMonths : '';
     runCheck = checking;
     if (lastPhotoTimer) {
       clearTimeout(lastPhotoTimer);
@@ -1180,6 +1189,7 @@
       monthFolders,
       feed: mode === 'activity' && feed,
       month: feedMonth,
+      feedUntil,
       feedFrom,
       feedCheck: checking
     };
@@ -1311,7 +1321,11 @@
   function pickDateFromStocktake(chosenDate) {
     if (busy) return;
     if (mode === 'activity' && feed) {
-      feedMonth = chosenDate.slice(0, 7);
+      const month = chosenDate.slice(0, 7);
+      if (month < feedOldest || month > feedMonth) {
+        feedMonth = month;
+        feedUntil = '';
+      }
       feedFrom = chosenDate;
     } else if (mode === 'activity') {
       date = chosenDate;
@@ -1929,9 +1943,9 @@
                 </label>
                 <p class="help">
                   {checking
-                    ? 'Goes through the posts of the month in the Activities feed without opening them.'
+                    ? 'Goes through the posts of these months in the Activities feed without opening them.'
                     : feed
-                      ? 'Opens each post of the month in the Activities feed and saves all its photos, named by the post date and time.'
+                      ? 'Opens each post of these months in the Activities feed and saves all its photos, named by the post date and time.'
                       : 'Saves from the photo open in the app, swiping until the photos repeat.'}
                 </p>
               </div>
@@ -1955,10 +1969,44 @@
                   id="feed-month"
                   type="month"
                   bind:value={feedMonth}
-                  oninput={() => (feedFrom = '')}
+                  oninput={() => {
+                    feedFrom = '';
+                    if (feedUntil > feedMonth) feedUntil = '';
+                  }}
                   required
                 />
               </label>
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="field-label" for="feed-until">
+                    Back to month <span class="optional">optional</span>
+                  </label>
+                  {#if feedUntil}
+                    <button
+                      class="link-button"
+                      type="button"
+                      onclick={() => {
+                        feedUntil = '';
+                        feedFrom = '';
+                      }}
+                    >
+                      Clear
+                    </button>
+                  {/if}
+                </div>
+                <input
+                  id="feed-until"
+                  type="month"
+                  max={feedMonth}
+                  bind:value={feedUntil}
+                  oninput={() => (feedFrom = '')}
+                />
+                <p class="help">
+                  {feedUntil
+                    ? `Goes from ${feedMonths} in one run.`
+                    : 'Choose an older month to go through several in one run.'}
+                </p>
+              </div>
               <div class="field-group">
                 <div class="label-row">
                   <label class="field-label" for="feed-from">
@@ -1973,14 +2021,14 @@
                 <input
                   id="feed-from"
                   type="date"
-                  min={feedMonth && `${feedMonth}-01`}
+                  min={feedOldest && `${feedOldest}-01`}
                   max={feedMonth && monthEnd(feedMonth)}
                   bind:value={feedFrom}
                 />
                 <p class="help">
                   {feedFrom
-                    ? `${feedCheck ? 'Checks' : 'Saves'} this day and older days of the month. Scroll the feed to this day first to save time.`
-                    : 'Reads the whole month from its newest post.'}
+                    ? `${feedCheck ? 'Checks' : 'Saves'} this day and older days. Scroll the feed to this day first to save time.`
+                    : 'If the feed already shows the month, starts from the newest date on screen. Scroll above the month first to read all of it.'}
                 </p>
               </div>
             {:else if mode === 'activity'}

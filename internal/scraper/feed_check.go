@@ -15,7 +15,7 @@ import (
 // posts because photos saved from an open photo are not named for their post.
 // Only the counts are compared: a photo saved twice can hide one not saved.
 type feedCheck struct {
-	first time.Time
+	first, last time.Time
 	// next is the newest day not yet reported.
 	next  time.Time
 	saved map[string]int
@@ -33,7 +33,7 @@ func newFeedCheck(folder string, first, last time.Time, emit func(Event)) (*feed
 	if err != nil {
 		return nil, fmt.Errorf("count the saved photos: %w", err)
 	}
-	check := &feedCheck{first: first, next: last, saved: map[string]int{}, app: map[string]int{}, emit: emit}
+	check := &feedCheck{first: first, last: last, next: last, saved: map[string]int{}, app: map[string]int{}, emit: emit}
 	for _, day := range stock.Activity {
 		// A photo both in its month folder and straight in the folder is one
 		// photo.
@@ -101,7 +101,7 @@ func (c *feedCheck) report(day string) {
 
 // summary says how the days read compare, and which days were not reached.
 func (c *feedCheck) summary() string {
-	text := fmt.Sprintf("Checked %s: %d photos in the app on %d day(s)", c.first.Format("January 2006"), c.photos, c.days)
+	text := fmt.Sprintf("Checked %s: %d photos in the app on %d day(s)", feedMonths(c.first, c.last), c.photos, c.days)
 	if len(c.short) == 0 {
 		text += ", none missing."
 	} else {

@@ -17,7 +17,7 @@ import (
 )
 
 // A feed run (beta) walks the Activities feed instead of starting from an
-// open photo. For each post dated in the chosen month it opens the post's
+// open photo. For each post dated in the chosen months it opens the post's
 // first photo, saves as many photos as the post has, and closes the viewer.
 // A check walks the same posts but opens none: it compares how many photos
 // they have with the save folder.
@@ -297,21 +297,44 @@ func feedMonth(month string) (time.Time, time.Time, error) {
 	return first, first.AddDate(0, 1, -1), nil
 }
 
-// feedRange is the first and last days a feed run saves: the whole month, or
-// up to from, YYYY-MM-DD, when an earlier run already saved the newer days.
-func feedRange(month, from string) (time.Time, time.Time, error) {
+// feedRange is the first and last days a feed run saves: month and the months
+// before it back to until, or only month when until is empty. The last day is
+// from, YYYY-MM-DD, when an earlier run already saved the newer days.
+func feedRange(month, until, from string) (time.Time, time.Time, error) {
 	first, last, err := feedMonth(month)
-	if err != nil || from == "" {
+	if err != nil {
 		return first, last, err
+	}
+	if until != "" {
+		oldest, _, err := feedMonth(until)
+		if err != nil {
+			return time.Time{}, time.Time{}, err
+		}
+		if oldest.After(first) {
+			return time.Time{}, time.Time{}, fmt.Errorf("the feed is read from new to old, so the month to go back to, %s, must not be after %s", until, month)
+		}
+		first = oldest
+	}
+	if from == "" {
+		return first, last, nil
 	}
 	day, err := time.ParseInLocation("2006-01-02", from, first.Location())
 	if err != nil || day.Format("2006-01-02") != from {
 		return time.Time{}, time.Time{}, fmt.Errorf("the date to resume from must be YYYY-MM-DD: %q", from)
 	}
 	if day.Before(first) || day.After(last) {
-		return time.Time{}, time.Time{}, fmt.Errorf("the date to resume from, %s, is not in %s", from, first.Format("January 2006"))
+		return time.Time{}, time.Time{}, fmt.Errorf("the date to resume from, %s, is not in %s", from, feedMonths(first, last))
 	}
 	return first, day, nil
+}
+
+// feedMonths names the months from first to last for messages.
+func feedMonths(first, last time.Time) string {
+	oldest, newest := first.Format("January 2006"), last.Format("January 2006")
+	if oldest == newest {
+		return oldest
+	}
+	return oldest + " to " + newest
 }
 
 // errFeedRepeated means the feed showed a newer date below an older one: the
@@ -319,11 +342,16 @@ func feedRange(month, from string) (time.Time, time.Time, error) {
 var errFeedRepeated = errors.New("the feed repeated newer posts")
 
 type feedRun struct {
-	adb        *adbClient
-	undated    *undatedPhotos
-	layout     saveLayout
-	first      time.Time
-	last       time.Time
+	adb     *adbClient
+	undated *undatedPhotos
+	layout  saveLayout
+	first   time.Time
+	last    time.Time
+	// resumed says the user chose the last day, so the run looks for it
+	// wherever the feed is.
+	resumed bool
+	// startNote says that the run started from the day on screen, or is empty.
+	startNote  string
 	maxPhotos  int
 	attempts   int
 	monitor    *progressMonitor
@@ -347,8 +375,8 @@ type feedAnchor struct {
 	handled bool
 }
 
-func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month, from string, check bool, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
-	first, last, err := feedRange(month, from)
+func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month, until, from string, check bool, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
+	first, last, err := feedRange(month, until, from)
 	if err != nil {
 		return err
 	}
@@ -356,7 +384,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 		return err
 	}
 	run := &feedRun{
-		adb: adb, undated: undated, layout: layout, first: first, last: last,
+		adb: adb, undated: undated, layout: layout, first: first, last: last, resumed: from != "",
 		maxPhotos: maxPhotos, attempts: attempts,
 		minuteUse: map[string]int{}, ordinals: map[string]int{},
 	}
@@ -375,7 +403,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	if err := run.leaveOpenViewer(ctx); err != nil {
 		return err
 	}
-	finding := "Finding the start of " + first.Format("January 2006") + " in the feed"
+	finding := "Finding " + last.Format("January 2006") + " in the feed"
 	if from != "" {
 		finding = "Finding " + from + " in the feed to resume from; newer posts are not read"
 	}
@@ -389,13 +417,16 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 		return err
 	}
 	if run.check != nil {
-		message = run.check.summary()
+		message = run.check.summary() + run.startNote
 		adb.emit(Event{Kind: "progress", Message: message})
 		run.monitor.StopAlert(message)
 		return nil
 	}
+	if run.startNote != "" {
+		message += "." + run.startNote
+	}
 	adb.emit(Event{Kind: "progress", Message: message, Saved: run.saved})
-	run.monitor.StopAlert(fmt.Sprintf("Activity feed finished %s: %d photos saved. %s", first.Format("January 2006"), run.saved, message))
+	run.monitor.StopAlert(fmt.Sprintf("Activity feed finished %s: %d photos saved. %s", feedMonths(first, last), run.saved, message))
 	return nil
 }
 
@@ -495,12 +526,17 @@ func (r *feedRun) scroll(ctx context.Context, screen feedScreen, distance int) e
 // screen are of later days, so they can be passed over only when that band's
 // date is the last day to save or later, or at the top of the feed, where
 // nothing is above the first band. Otherwise the feed is scrolled back until one holds.
+//
+// A feed the user left on a day of the newest month is taken as the place to
+// start, without scrolling back for newer days. The first date found decides
+// that: one from an older month means the user did not go to the month.
 func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
+	screen, err := r.readFeed(ctx)
+	if err != nil {
+		return feedAnchor{}, err
+	}
+	dated := false
 	for attempt := 0; attempt < 60; attempt++ {
-		screen, err := r.readFeed(ctx)
-		if err != nil {
-			return feedAnchor{}, err
-		}
 		var start *feedAnchor
 		for _, post := range screen.posts {
 			if !post.bandFull || !post.hasHeader {
@@ -514,6 +550,11 @@ func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
 			if !date.Before(r.last) {
 				return *start, nil
 			}
+			if !dated && !r.resumed && date.Format("2006-01") == r.last.Format("2006-01") {
+				r.startOnScreen(date)
+				return *start, nil
+			}
+			dated = true
 			break
 		}
 		if err := r.scroll(ctx, screen, -feedMaxScroll); err != nil {
@@ -530,15 +571,27 @@ func (r *feedRun) seek(ctx context.Context) (feedAnchor, error) {
 			}
 			return *start, nil
 		}
+		screen = after
 	}
 	return feedAnchor{}, errors.New("could not find where to start in the feed; scroll the Activities feed near the month, or near the date to resume from, and start again")
+}
+
+// startOnScreen starts the run from date, the newest day on screen, and notes
+// that newer days of the month were left out.
+func (r *feedRun) startOnScreen(date time.Time) {
+	day, month := date.Format("2006-01-02"), date.Format("January 2006")
+	r.adb.emit(Event{Kind: "progress", Message: "Starting from " + day + ", the newest date on screen", Current: day})
+	r.startNote = fmt.Sprintf(" The run started from %s, the newest date on screen, so any newer posts of %s were not read.", day, month)
+	if r.check != nil {
+		r.check.next = date
+	}
 }
 
 // errFeedLimit stops a feed run at its photo limit.
 var errFeedLimit = errors.New("photo limit reached")
 
-// walk goes down the feed from anchor, saving or checking each post of the month, and
-// returns why it stopped.
+// walk goes down the feed from anchor, saving or checking each post of the
+// chosen months, and returns why it stopped.
 func (r *feedRun) walk(ctx context.Context, anchor feedAnchor) (string, error) {
 	// lost counts the times the run lost the anchor; reach shortens scrolls
 	// after that, for a device whose scrolls carry on past the finger.
@@ -630,7 +683,7 @@ walking:
 				continue
 			default:
 				if err := r.savePost(ctx, post, date); errors.Is(err, errFeedLimit) {
-					return fmt.Sprintf("Stopped at the %d-photo limit", r.maxPhotos), nil
+					return fmt.Sprintf("Stopped at the %d-photo limit on %s", r.maxPhotos, date.Format("2006-01-02")), nil
 				} else if err != nil {
 					return "", err
 				}

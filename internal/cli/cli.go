@@ -172,7 +172,8 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 		fs.IntVar(&options.MaxItems, "max-photos", options.MaxItems, "maximum distinct photos to save (1-10000)")
 		fs.BoolVar(&yes, "yes", false, "start without the Enter prompt; open the first unsaved photo beforehand")
 		fs.BoolVar(&options.Feed, "feed", options.Feed, "(beta) walk the open Activities feed and save every post of a month, given as YYYY-MM instead of a date")
-		fs.StringVar(&options.FeedFrom, "from", options.FeedFrom, "with --feed, resume at this day of the month (YYYY-MM-DD) and go on to older ones")
+		fs.StringVar(&options.FeedFrom, "from", options.FeedFrom, "with --feed, resume at this day (YYYY-MM-DD) and go on to older ones")
+		fs.StringVar(&options.FeedUntil, "until", options.FeedUntil, "with --feed, go on to older months, up to and including this one (YYYY-MM)")
 		fs.BoolVar(&options.FeedCheck, "check", options.FeedCheck, "with --feed, save nothing: compare how many photos each day has in the app with the output directory")
 	case scraper.AttendanceMode:
 		fs.StringVar(&options.Profile, "profile", options.Profile, "coordinate profile: emulator or pixel8pro")
@@ -190,6 +191,9 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 	case scraper.ActivityMode:
 		if options.FeedFrom != "" && !options.Feed {
 			return options, yes, errors.New("--from needs --feed")
+		}
+		if options.FeedUntil != "" && !options.Feed {
+			return options, yes, errors.New("--until needs --feed")
 		}
 		if options.FeedCheck && !options.Feed {
 			return options, yes, errors.New("--check needs --feed")
