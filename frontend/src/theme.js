@@ -21,3 +21,14 @@ export function applyTheme(theme) {
 export function storedTheme() {
   return localStorage.getItem('theme') || 'system';
 }
+
+// Whether the window sits on Windows' Mica backdrop, so the canvas is left clear
+// for it. Kept like the theme, for the first paint; the app then says for certain.
+export function applyMica(on) {
+  localStorage.setItem('mica', on ? '1' : '');
+  document.documentElement.toggleAttribute('data-mica', on);
+}
+
+export function storedMica() {
+  return localStorage.getItem('mica') === '1';
+}

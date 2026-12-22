@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
+
 	"little-taps/internal/cli"
 	"little-taps/internal/scraper"
 )
@@ -1019,5 +1021,16 @@ func TestPhotoInfoStaysInsideTheFolder(t *testing.T) {
 	}
 	if _, err := app.PhotoInfo(dir, "../outside.jpg"); err == nil {
 		t.Fatal("PhotoInfo must not read outside the save folder")
+	}
+}
+
+func TestWindowOptionsKeepASolidWindowWithoutMica(t *testing.T) {
+	solid := windowOptions(windows.Dark, false)
+	if solid.WindowIsTranslucent || solid.WebviewIsTransparent || solid.CustomTheme.DarkModeTitleBar != 0x000E0F0D {
+		t.Fatalf("without Mica the window should be solid with a coloured title bar: %+v", solid)
+	}
+	mica := windowOptions(windows.Dark, true)
+	if !mica.WindowIsTranslucent || !mica.WebviewIsTransparent || mica.BackdropType != windows.Mica || mica.CustomTheme.DarkModeTitleBar != -1 || mica.CustomTheme.LightModeTitleBar != -1 {
+		t.Fatalf("with Mica the title bar and the page should show the backdrop: %+v", mica)
 	}
 }

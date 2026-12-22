@@ -210,7 +210,9 @@ type App struct {
 	runID    int
 	// runOutput is the save folder of the latest run, whose saved photos
 	// the window may read back.
-	runOutput     string
+	runOutput string
+	// mica is whether the window opened on Windows' Mica backdrop.
+	mica          bool
 	thumbs        *thumbCache
 	shuttingDown  bool
 	retiming      bool
@@ -447,6 +449,12 @@ func windowBackground(dark bool) (r, g, b uint8) {
 		return 13, 15, 14
 	}
 	return 235, 237, 235
+}
+
+// UsesMica tells the page whether the window sits on Mica, so it leaves its
+// canvas clear. It is settled when the window opens.
+func (a *App) UsesMica() bool {
+	return a.mica
 }
 
 // SetTheme applies a theme setting, system, light or dark, to the title bar
