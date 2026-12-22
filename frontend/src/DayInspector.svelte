@@ -187,7 +187,7 @@
               aria-label={`${slot.title}: no photo noted`}
               oncontextmenu={(event) => noteMenu(event, slot.entry.file)}
             >
-              <span class="slot-missing-label">No photo noted</span>
+              <span class="slot-missing-label">No photo</span>
               <span class="path-text" title={slot.entry.file}>{slot.entry.file}</span>
               <div class="slot-links">
                 <button

@@ -19,6 +19,7 @@
   --color-hover: color-mix(in srgb, var(--color-ink) 7%, transparent);
   --color-ink: #1a1c1b; /* on surface */
   --color-muted: #434846; /* on surface variant */
+  --color-subtle: #5b615e; /* metadata: times, counts and paths */
   --color-outline: #747976; /* outline: edges of controls */
   --color-rule: #c3c8c5; /* outline variant: decorative edges */
   --color-rule-subtle: #e0e3e1;
@@ -54,7 +55,7 @@
   --shadow-overlay: 0 24px 56px -18px #00000059;
   --shadow-float: 0 12px 28px -10px #00000047;
   /* Four sizes: headlines and key figures, titles, body and labels, and
-     captions. */
+     captions. Their line heights are whole pixels: 32, 24, 20 and 16. */
   --text-title: 24px;
   --text-card: 16px;
   --text-body: 14px;
@@ -92,6 +93,7 @@
   --color-inset-hover: #323534;
   --color-ink: #e1e3e1;
   --color-muted: #c3c8c5;
+  --color-subtle: #9da3a0;
   --color-outline: #8d9290;
   --color-rule: #434846;
   --color-rule-subtle: #323534;
