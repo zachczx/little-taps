@@ -8,6 +8,7 @@
   // the last run and one opened from History all read the same way. events are
   // newest first; total is how many there were when some are no longer kept. head is
   // how far the run has got or how it ended, on one sheet with its figures and pace.
+  // The log and its filters have a sheet of their own.
   // posts says the run saves only posts, before it has saved any.
   let {
     mode,
@@ -73,50 +74,51 @@
   {@render pace?.()}
 </div>
 
-{#if chips.length || filter !== 'all'}
-  <div class="telemetry-strip" role="group" aria-label="Filter run log">
-    {#if filter !== 'all'}
-      <button
-        class="telemetry-chip"
-        type="button"
-        aria-pressed={false}
-        onclick={() => (filter = 'all')}
-      >
-        All
-      </button>
-    {/if}
-    {#each chips as [id, count, label] (id)}
-      <button
-        class="telemetry-chip"
-        type="button"
-        aria-pressed={filter === id}
-        onclick={() => toggle(id)}
-      >
-        {count}
-        {label}
-      </button>
-    {/each}
+<section class="log-sheet">
+  <div class="event-heading">
+    <h3>Run log</h3>
+    <span>
+      {#if total > events.length}
+        {total} events, latest {events.length} shown
+      {:else if total}
+        {total} {total === 1 ? 'event' : 'events'}
+      {/if}
+    </span>
+    <button
+      class="icon-button"
+      type="button"
+      onclick={(event) => onMenu(event, { filter, toggle })}
+      aria-label="Run log options"
+      aria-haspopup="menu"
+      title="Run log options"
+    >
+      <Icon name="more" size={18} />
+    </button>
   </div>
-{/if}
-
-<div class="event-heading">
-  <h3>Run log</h3>
-  <span>
-    {#if total > events.length}
-      {total} events, latest {events.length} shown
-    {:else if total}
-      {total} {total === 1 ? 'event' : 'events'}
-    {/if}
-  </span>
-  <button
-    class="icon-button"
-    type="button"
-    onclick={(event) => onMenu(event, { filter, toggle })}
-    aria-label="Run log options"
-    aria-haspopup="menu"
-    title="Run log options"
-  >
-    <Icon name="more" size={18} />
-  </button>
-</div>
-<RunLog {events} {verbose} {filter} {live} {current} onMenu={onEventMenu} />
+  {#if chips.length || filter !== 'all'}
+    <div class="telemetry-strip" role="group" aria-label="Filter run log">
+      {#if filter !== 'all'}
+        <button
+          class="telemetry-chip"
+          type="button"
+          aria-pressed={false}
+          onclick={() => (filter = 'all')}
+        >
+          All
+        </button>
+      {/if}
+      {#each chips as [id, count, label] (id)}
+        <button
+          class="telemetry-chip"
+          type="button"
+          aria-pressed={filter === id}
+          onclick={() => toggle(id)}
+        >
+          {count}
+          {label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+  <RunLog {events} {verbose} {filter} {live} {current} onMenu={onEventMenu} />
+</section>

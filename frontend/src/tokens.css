@@ -10,8 +10,8 @@
   --font-round: 'ROND' 100;
   /* The raw log only. */
   --font-data: 'IBM Plex Mono', monospace;
-  /* Three surfaces: the canvas the outer panes sit on, the stocktake's card on
-     it, with fields, menus and dialogs, and wells inside a card. */
+  /* Three surfaces: the canvas the outer panes sit on, the sheets on it, with
+     fields, menus and dialogs, and wells inside a sheet. */
   --color-canvas: #ebedeb; /* surface container */
   --color-paper: #ffffff; /* surface container lowest */
   --color-sheet: #ffffff;

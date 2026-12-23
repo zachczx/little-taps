@@ -56,7 +56,8 @@ strong,
 th {
   font-weight: 500;
 }
-/* Every shortcut hint looks the same, in the colour of what it sits on. */
+/* A shortcut hint, in the colour of what it sits on. Only a question's answers have
+   larger ones. */
 kbd {
   flex: none;
   padding: 0 6px;
@@ -67,7 +68,7 @@ kbd {
   font-weight: 500;
   line-height: 18px;
 }
-/* A fixed-height window: each column scrolls on its own and the run log fills the monitor. */
+/* A fixed-height window: each column scrolls on its own, and so does the run log. */
 .app-shell {
   position: relative;
   display: flex;
@@ -121,10 +122,11 @@ kbd {
   font-weight: 500;
   white-space: nowrap;
 }
-.topbar-path {
+.topbar .topbar-path {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--color-subtle);
+  font-size: var(--text-caption);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -285,7 +287,7 @@ kbd {
 }
 /* Three-zone resizable workspace: collapsible Setup rail on the left, Stocktake
    in the centre, and the non-destructive Monitor / Day side pane on the right.
-   The outer panes sit on the canvas and only the stocktake is a card. */
+   The outer panes sit on the canvas; the stocktake, a run and its log are sheets. */
 /* The outer panes give way before the workspace overflows. The three minimums,
    both splitters and the side padding add up to 876px, inside the 880px
    stacking breakpoint. */
@@ -399,21 +401,25 @@ kbd {
   scrollbar-color: var(--color-rule) transparent;
   mask-image: linear-gradient(to top, transparent, #000 var(--space-4));
 }
-.stock-pane.asking {
-  padding: var(--space-4);
+.stock-pane,
+.run-sheet,
+.log-sheet {
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-pane);
+  background: var(--color-paper);
+  box-shadow: var(--shadow-sheet);
 }
 .stock-pane {
   container: stock / inline-size;
   grid-area: stock;
   padding: var(--space-2) var(--space-6) var(--space-5);
-  border: 1px solid var(--color-edge);
-  border-radius: var(--radius-pane);
-  background: var(--color-paper);
-  box-shadow: var(--shadow-sheet);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
+}
+.stock-pane.asking {
+  padding-top: var(--space-5);
 }
 .side-pane {
   container-type: inline-size;
@@ -430,7 +436,7 @@ kbd {
 }
 .side-tabs {
   gap: var(--space-1);
-  margin: 0 var(--space-4);
+  padding-inline: var(--space-4);
   border-bottom: 1px solid var(--color-rule);
 }
 /* Its word starts where the pane's content does. */
@@ -541,11 +547,15 @@ kbd {
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding: var(--space-3) var(--space-4) var(--space-3);
+  padding-top: var(--space-3);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
+}
+/* The sheets are as wide as the pane, and what is not on one lines up with their text. */
+.monitor > :not(.run-sheet, .log-sheet) {
+  margin-inline: var(--space-4);
 }
 h2,
 h3,
@@ -1077,12 +1087,20 @@ input.slider:disabled {
    figures. The step and progress are the one filled block in it. */
 .run-sheet {
   flex: none;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-2);
   overflow: hidden;
-  border: 1px solid var(--color-edge);
-  border-radius: var(--radius-card);
-  background: var(--color-paper);
-  box-shadow: var(--shadow-sheet);
+}
+/* As tall as its log, up to what the pane has left. */
+.log-sheet {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  /* Room for the heading and a few lines. In a lower window the pane scrolls. */
+  min-height: 200px;
+  padding: var(--space-2) var(--space-4) 0;
+}
+.log-sheet:has(.telemetry-strip) {
+  min-height: 280px;
 }
 .run-card:not(:has(*)) {
   display: none;
@@ -1175,20 +1193,20 @@ input.slider:disabled {
 @container (max-width: 379px) {
   .run-summary {
     gap: var(--space-2);
-    padding-inline: var(--space-3);
   }
   .run-summary strong {
     font-size: var(--text-card);
     line-height: 24px;
   }
 }
+/* The pace is a part of the time above it, so it goes at that end. */
 .run-pace-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-flow: row-reverse wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  margin: calc(-1 * var(--space-1)) var(--space-4) 10px;
+  margin: calc(-1 * var(--space-2)) var(--space-4) 10px;
   color: var(--color-subtle);
   font-size: var(--text-caption);
   line-height: 16px;
@@ -1202,7 +1220,7 @@ input.slider:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: var(--space-2);
+  margin-block: var(--space-1) var(--space-2);
 }
 .telemetry-chip {
   min-height: var(--control);
@@ -1258,6 +1276,7 @@ input.slider:disabled {
 /* The sheet cuts off a ring outside it. */
 .last-photo-thumb:focus-visible {
   outline-offset: -3px;
+  border-radius: var(--radius-pane) var(--radius-pane) 0 0;
 }
 .last-photo-thumb:disabled {
   cursor: default;
@@ -1381,21 +1400,17 @@ input.slider:disabled {
 .question {
   scroll-margin: var(--space-4);
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(250px, 1fr);
+  /* The phone is as wide as its height in the window allows, up to half the pane. */
+  grid-template-columns: min(48%, (100vh - 212px) * 0.45) minmax(0, 1fr);
   align-content: start;
-  gap: var(--space-4);
+  gap: var(--space-4) var(--space-6);
 }
 .question.no-shot {
   grid-template-columns: minmax(0, 1fr);
 }
 .question-head {
   grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-5);
   border: 1px solid transparent;
   border-radius: var(--radius-card);
   background: var(--color-warn-surface);
@@ -1409,25 +1424,36 @@ input.slider:disabled {
 #question-title:focus {
   outline: none;
 }
+.question-device {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
 .question-refresh {
-  min-height: 32px;
-  padding: 0 var(--space-4);
-  border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control);
+  padding: 0 var(--space-4) 0 var(--space-3);
+  border: 1px solid var(--color-outline);
   border-radius: var(--radius-button);
   background: transparent;
-  color: inherit;
+  color: var(--color-ink);
   font-weight: 500;
+  white-space: nowrap;
 }
 .question-refresh:hover:not(:disabled) {
-  background: color-mix(in srgb, currentColor 8%, transparent);
+  background: var(--color-hover);
+}
+.question-refresh:disabled {
+  opacity: 0.55;
 }
 .question-shot {
   position: relative;
   display: flex;
-  justify-content: center;
-  align-self: start;
-  padding: var(--space-3);
-  border: 1px solid transparent;
+  padding: 0;
+  border: 1px solid var(--color-rule);
   border-radius: var(--radius-card);
   background: var(--color-inset);
   overflow: hidden;
@@ -1436,9 +1462,8 @@ input.slider:disabled {
 .question-shot img {
   display: block;
   max-width: 100%;
-  max-height: calc(100vh - 210px);
+  max-height: calc(100vh - 212px);
   object-fit: contain;
-  border-radius: var(--radius-cell);
 }
 .shot-zoom-label {
   position: absolute;
@@ -1456,22 +1481,23 @@ input.slider:disabled {
   margin: 0;
 }
 .question-answer > p:first-child {
+  text-wrap: pretty;
   font-size: var(--text-card);
   line-height: 24px;
 }
-/* The answers are stacked, each with what it does and its key, and none is
-   stronger than the others. */
+/* The answers are stacked, each led by its key, with what it does. None is stronger
+   than the others. */
 .question-actions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   margin-top: var(--space-4);
 }
 .answer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 var(--space-4);
+  padding: var(--space-4);
   border: 1px solid var(--color-outline);
   border-radius: var(--radius-card);
   background: transparent;
@@ -1490,11 +1516,34 @@ input.slider:disabled {
   line-height: 24px;
 }
 .answer kbd {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   grid-row: span 2;
   align-self: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: var(--text-body);
 }
 .answer span {
   color: var(--color-muted);
+}
+/* Too narrow for the phone beside the answers, so it goes under them, and Tab with it. */
+@container stock (max-width: 420px) {
+  .question {
+    grid-template-columns: minmax(0, 1fr);
+    reading-flow: grid-order;
+  }
+  .question-answer {
+    order: 1;
+  }
+  .question-device {
+    order: 2;
+  }
+  .question-shot {
+    max-width: 320px;
+  }
 }
 /* The new photos, above the calendar. */
 .new-photos {
@@ -1533,6 +1582,11 @@ input.slider:disabled {
   overflow-x: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--color-rule) transparent;
+  /* The end fades, so a cut photo reads as more to scroll to. The last one stops
+     short of it. */
+  padding-right: var(--space-8);
+  scroll-padding-right: var(--space-8);
+  mask-image: linear-gradient(to left, transparent, #000 var(--space-8));
 }
 .new-photos-day {
   flex: none;
@@ -1546,6 +1600,7 @@ input.slider:disabled {
   position: sticky;
   left: 0;
   margin-block: -4px;
+  color: var(--color-muted);
   font-size: var(--text-caption);
   line-height: 16px;
 }
@@ -1604,6 +1659,9 @@ input.slider:disabled {
   border: 0;
   border-radius: 0;
 }
+.run-sheet .notice.outcome p {
+  flex: 1 1 auto;
+}
 /* How a run ended is what the owner comes back for. */
 .notice.outcome p {
   display: flex;
@@ -1621,6 +1679,8 @@ input.slider:disabled {
   color: var(--color-ink);
 }
 .run-sheet .notice:is(.success-message, .past-result:not(.failed)) {
+  min-height: 56px;
+  padding-block: var(--space-2);
   border-bottom: 1px solid var(--color-rule-subtle);
 }
 .run-sheet .notice:is(.success-message, .past-result) svg {
@@ -1642,6 +1702,7 @@ input.slider:disabled {
   line-height: 16px;
 }
 .event-heading .icon-button {
+  margin-right: calc(-1 * var(--space-2));
   margin-left: auto;
 }
 .link-button {
@@ -1664,8 +1725,8 @@ input.slider:disabled {
   position: relative;
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 160px;
+  flex: 0 1 auto;
+  min-height: 0;
 }
 .log-freeze-banner {
   align-self: center;
@@ -1689,10 +1750,15 @@ input.slider:disabled {
   list-style: none;
   padding: 0;
   margin: 0;
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
+  scroll-padding-bottom: var(--space-6);
   scrollbar-color: var(--color-rule) transparent;
+  /* The foot fades, so a cut line reads as more to scroll to. The last one stops
+     short of it. */
+  padding-bottom: var(--space-6);
+  mask-image: linear-gradient(to top, transparent, #000 var(--space-6));
 }
 .event-list li {
   display: grid;
@@ -1720,6 +1786,10 @@ input.slider:disabled {
   color: inherit;
   text-align: left;
   line-height: 20px;
+}
+/* The list cuts off a ring outside it. */
+.log-day-head:focus-visible {
+  outline-offset: -3px;
 }
 .log-day-head:hover {
   background: var(--color-inset);
@@ -1805,6 +1875,11 @@ input.slider:disabled {
   text-align: center;
   color: var(--color-muted);
   padding: var(--space-6);
+}
+/* On the log's sheet it takes what is left there. */
+.log-sheet .empty-events {
+  min-height: 0;
+  padding: var(--space-2) 0 var(--space-5);
 }
 .empty-events strong {
   color: var(--color-ink);
@@ -3207,12 +3282,16 @@ input.slider:disabled {
   }
   .question {
     grid-template-columns: minmax(0, 1fr);
+    reading-flow: grid-order;
   }
   .question-answer {
     order: 1;
   }
-  .question-shot {
+  .question-device {
     order: 2;
+  }
+  .question-shot {
+    max-width: 320px;
   }
   .setup-scroll {
     overflow-y: visible;
@@ -3256,7 +3335,9 @@ input.slider:disabled {
     background: CanvasText;
     color: Canvas;
   }
-  .stock-pane {
+  .stock-pane,
+  .run-sheet,
+  .log-sheet {
     border: 1px solid CanvasText;
   }
   .progress {
@@ -3338,7 +3419,7 @@ input.slider:disabled {
     border-left-color: CanvasText;
   }
   .headline-badge,
-  .run-sheet {
+  .answer kbd {
     border: 1px solid CanvasText;
   }
   .half.saved,
@@ -3963,7 +4044,14 @@ input.slider:disabled {
 .tap-target circle {
   fill: #e2364a2e;
 }
+/* A note after a run's report. */
+.monitor > .run-sheet ~ .help-text {
+  margin-block: var(--space-3) var(--space-4);
+}
 /* Recent runs, in the History tab and in a fresh window */
+.recent-runs {
+  padding-bottom: var(--space-3);
+}
 .recent-runs h3 {
   margin: 0 0 var(--space-2);
   color: var(--color-muted);

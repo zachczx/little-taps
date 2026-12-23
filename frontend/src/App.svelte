@@ -2897,34 +2897,37 @@
               Is the {shortDate(question.date)}
               {question.side} photo missing?
             </h2>
+          </div>
+          <div class="question-device">
             <button
               class="question-refresh"
               type="button"
               disabled={capturingShot}
               onclick={refreshQuestionShot}
             >
+              <Icon name="refresh" size={18} />
               {capturingShot
                 ? 'Capturing…'
                 : question.screenshot
                   ? 'Refresh screen'
                   : 'Capture screen'}
             </button>
+            {#if question.screenshot}
+              <button
+                class="question-shot"
+                type="button"
+                onclick={() =>
+                  viewScreenshot(
+                    question.screenshot,
+                    `Device screen · ${shortDate(question.date)} ${question.side}`
+                  )}
+                title="Click to enlarge screenshot"
+              >
+                <img src={question.screenshot} alt="Current emulator screen" />
+                <span class="shot-zoom-label">Click to enlarge</span>
+              </button>
+            {/if}
           </div>
-          {#if question.screenshot}
-            <button
-              class="question-shot"
-              type="button"
-              onclick={() =>
-                viewScreenshot(
-                  question.screenshot,
-                  `Device screen · ${shortDate(question.date)} ${question.side}`
-                )}
-              title="Click to enlarge screenshot"
-            >
-              <img src={question.screenshot} alt="Current emulator screen" />
-              <span class="shot-zoom-label">Click to enlarge</span>
-            </button>
-          {/if}
 
           <div class="question-answer">
             <p id="question-text">
@@ -2940,8 +2943,8 @@
                   aria-keyshortcuts={answer.key}
                   onclick={() => answerQuestion(answer.id)}
                 >
-                  <strong>{answer.label}</strong>
                   <kbd aria-hidden="true">{answer.key}</kbd>
+                  <strong>{answer.label}</strong>
                   <span>{answer.text}</span>
                 </button>
               {/each}
