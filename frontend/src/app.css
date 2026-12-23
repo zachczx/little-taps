@@ -2721,6 +2721,17 @@ input.slider:disabled {
   object-fit: cover;
   display: block;
 }
+/* A post's text is at its top left. */
+.activity-thumbs.posts {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  margin-bottom: var(--space-4);
+}
+.activity-thumbs.posts .activity-thumb {
+  aspect-ratio: 4 / 5;
+}
+.activity-thumbs.posts img {
+  object-position: left top;
+}
 .stock-warning {
   margin-top: var(--space-2);
   padding: var(--space-3) var(--space-4);

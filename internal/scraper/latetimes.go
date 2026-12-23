@@ -3,6 +3,7 @@ package scraper
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -23,7 +24,8 @@ func lateCutoff(stamp time.Time) time.Time {
 }
 
 // postPhoto is an activity photo as its filename describes it: the time its
-// post was made, which post at that minute it came from, and its place in it.
+// post was made, which post at that minute it came from, and its place in it. The
+// picture of a post itself comes before its photos, at -1.
 type postPhoto struct {
 	name           string
 	posted         time.Time
@@ -31,16 +33,19 @@ type postPhoto struct {
 }
 
 // parsePostPhoto reads an activity photo's filename, YYYY-MM-DD_HHMMSS_NNN,
-// as feedPhotoName writes it.
+// as feedPhotoName writes it, or a post picture's, as feedShotName does.
 func parsePostPhoto(file string) (postPhoto, bool, error) {
 	name := filepath.Base(file)
 	parts := strings.Split(strings.TrimSuffix(name, filepath.Ext(name)), "_")
-	if len(parts) != 3 || len(parts[1]) != 6 || !allDigits(parts[1]) || !allDigits(parts[2]) {
+	if len(parts) != 3 || len(parts[1]) != 6 || !allDigits(parts[1]) {
 		return postPhoto{}, false, nil
 	}
 	stamp, ok, err := retimeTarget(name)
 	if err != nil || !ok {
 		return postPhoto{}, false, err
+	}
+	if ordinal, shot := parseShotPart(parts[2]); shot {
+		return postPhoto{name: name, posted: stamp, ordinal: ordinal, index: -1}, true, nil
 	}
 	sequence, err := strconv.Atoi(parts[2])
 	if err != nil {
@@ -87,7 +92,10 @@ func lateStamps(files []string) (map[string]time.Time, error) {
 			continue // The same photo in the save folder and its month folder.
 		}
 		stamps[photo.name] = free
-		next[day] = free.Add(time.Second)
+		next[day] = free
+		if photo.index >= 0 { // A post's picture shares the time of its first photo.
+			next[day] = free.Add(time.Second)
+		}
 	}
 	return stamps, nil
 }
@@ -111,6 +119,13 @@ func filesIn(dirs ...string) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+// orderLatePhotos is spaceLatePhotos with a failure only warned about.
+func (r *feedRun) orderLatePhotos(date time.Time) {
+	if err := r.spaceLatePhotos(date); err != nil {
+		r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not put the photos posted after %d:00 on %s in order: %v", latestPostHour, date.Format("2006-01-02"), err)})
+	}
 }
 
 // spaceLatePhotos dates the late photos saved for a day again where another

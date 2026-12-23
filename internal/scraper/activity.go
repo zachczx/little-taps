@@ -313,6 +313,9 @@ func collectActivitySequence(output, date string, start time.Time, files map[int
 		if entry.IsDir() || !strings.HasPrefix(name, date+"_") || strings.HasSuffix(name, notSavedNoteSuffix) {
 			continue
 		}
+		if _, ok := parseShotName(name); ok {
+			continue
+		}
 		ext := filepath.Ext(name)
 		parts := strings.Split(strings.TrimSuffix(name, ext), "_")
 		if len(parts) != 3 {

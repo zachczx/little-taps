@@ -19,7 +19,8 @@ import (
 
 // A feed run (beta) walks the Activities feed instead of starting from an
 // open photo. For each post dated in the chosen months it opens the post's
-// first photo, saves as many photos as the post has, and closes the viewer.
+// first photo, saves as many photos as the post has, and closes the viewer. It
+// also saves a picture of the post itself, for its text (see feed_shot.go).
 // A check walks the same posts but opens none: it compares how many photos
 // they have with the save folder.
 //
@@ -60,6 +61,8 @@ const (
 	// feedMaxScroll is the longest single scroll, short enough that the post
 	// the run follows stays on the screen.
 	feedMaxScroll = 1600
+	// feedMinScroll is the shortest scroll worth making.
+	feedMinScroll = 100
 	// feedMinTap is the least height of a first photo the run taps.
 	feedMinTap = 60
 	// feedLookPast is how many days before the chosen months a run reads on,
@@ -389,6 +392,10 @@ type feedRun struct {
 	// done holds the posts already saved or checked, which the feed may list
 	// again.
 	done map[string]bool
+	// lowered holds the posts the run moved the feed back for once, and shots
+	// counts the pictures of posts saved.
+	lowered map[string]bool
+	shots   int
 	// notSaved names the videos passed over because they could not be saved.
 	notSaved []string
 	// repeatedAt is the oldest day the feed had reached when it last went back
@@ -420,7 +427,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	run := &feedRun{
 		adb: adb, undated: undated, layout: layout, first: first, last: last, resumed: from != "",
 		maxPhotos: maxPhotos, attempts: attempts,
-		minuteUse: map[string]int{}, ordinals: map[string]int{}, done: map[string]bool{},
+		minuteUse: map[string]int{}, ordinals: map[string]int{}, done: map[string]bool{}, lowered: map[string]bool{},
 	}
 	if check {
 		if run.check, err = newFeedCheck(layout.root, first, last, adb.emit); err != nil {
@@ -452,7 +459,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 		run.monitor.FinishAlert(message)
 		return nil
 	}
-	message += run.notSavedSummary()
+	message += run.shotsSummary() + run.notSavedSummary()
 	if run.startNote != "" {
 		message += "." + run.startNote
 	}
@@ -791,6 +798,20 @@ walking:
 			} else if anchor.handled {
 				continue
 			}
+			inRange := !date.After(r.last) && !date.Before(r.first)
+			if inRange && !r.done[donePost(date, post)] {
+				lower, err := r.needsLowering(screen, post, date)
+				if err != nil {
+					return "", err
+				}
+				if lower {
+					anchor = feedAnchor{key: post.key(), date: date}
+					if err := r.scroll(ctx, screen, post.header.Min.Y-screen.list.Min.Y-feedShotRoom); err != nil {
+						return "", err
+					}
+					continue walking
+				}
+			}
 			switch {
 			case date.After(r.last):
 				if !date.Equal(passing) {
@@ -831,7 +852,7 @@ walking:
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
 				continue
 			default:
-				if err := r.savePost(ctx, post, date); errors.Is(err, errFeedLimit) {
+				if err := r.savePost(ctx, screen, post, date); errors.Is(err, errFeedLimit) {
 					return fmt.Sprintf("Stopped at the %d-photo limit on %s", r.maxPhotos, date.Format("2006-01-02")), nil
 				} else if err != nil {
 					return "", err
@@ -843,8 +864,24 @@ walking:
 			break
 		}
 		post := screen.posts[screen.find(anchor.key)]
-		distance := post.header.Min.Y - screen.list.Min.Y - feedHeaderRoom
-		if distance < 100 {
+		header := post.header.Min.Y - screen.list.Min.Y
+		distance := header - feedHeaderRoom
+		if !anchor.handled && r.check == nil {
+			if room := header - feedShotRoom; room >= feedMinScroll {
+				distance = room
+			} else {
+				// The post is as low as its picture allows and still not all on
+				// screen, so picture what shows, which starts with its text.
+				p, err := r.newOpenPost(post, anchor.date)
+				if err != nil {
+					return "", err
+				}
+				if err := r.saveShot(ctx, screen, p); err != nil {
+					return "", err
+				}
+			}
+		}
+		if distance < feedMinScroll {
 			return "", fmt.Errorf("the post %s on %s is too tall to read on one screen", post.label(), anchor.date.Format("2006-01-02"))
 		}
 		previous = screen.signature()
@@ -1049,29 +1086,37 @@ func (p openPost) contents() string {
 	return fmt.Sprintf("%d photos", p.photos)
 }
 
-// savePost opens a post's first photo or video, saves the items not yet saved,
-// and closes the viewer. A video that cannot be saved is noted and passed over.
-func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) error {
+// newOpenPost works out where the photos of a post on date are saved.
+func (r *feedRun) newOpenPost(post feedPost, date time.Time) (openPost, error) {
+	stamp, err := postTime(date, post.clock)
+	if err != nil {
+		return openPost{}, err
+	}
+	return openPost{feedPost: post, day: date.Format("2006-01-02"), stamp: stamp, ordinal: r.ordinal(date, post), dest: r.layout.dir(date)}, nil
+}
+
+// savePost pictures a post, opens its first photo or video, saves the items not
+// yet saved, and closes the viewer. A video that cannot be saved is noted and passed over.
+func (r *feedRun) savePost(ctx context.Context, screen feedScreen, post feedPost, date time.Time) error {
 	r.posts++
 	before := r.saved
 	defer func() {
-		if r.saved == before {
-			return
-		}
-		if err := r.spaceLatePhotos(date); err != nil {
-			r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not put the photos posted after %d:00 on %s in order: %v", latestPostHour, date.Format("2006-01-02"), err)})
+		if r.saved > before {
+			r.orderLatePhotos(date)
 		}
 	}()
-	day := date.Format("2006-01-02")
+	p, err := r.newOpenPost(post, date)
+	if err != nil {
+		return err
+	}
+	day, stamp := p.day, p.stamp
+	if err := r.saveShot(ctx, screen, p); err != nil {
+		return err
+	}
 	if post.photos == 0 {
 		r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("%s on %s has no photos", post.label(), day), Current: day, Saved: r.saved})
 		return nil
 	}
-	stamp, err := postTime(date, post.clock)
-	if err != nil {
-		return err
-	}
-	p := openPost{feedPost: post, day: day, stamp: stamp, ordinal: r.ordinal(date, post), dest: r.layout.dir(date)}
 	files := r.savedItems(stamp, p.ordinal, post.photos)
 	missing, final := 0, 0
 	for i, file := range files {

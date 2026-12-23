@@ -96,13 +96,15 @@ func TestActivityFeedDatesLatePostsInOrder(t *testing.T) {
 		t.Errorf("the second run downloaded %d photos, want 3", again.downloads)
 	}
 	want := map[string]string{
-		"2026-11-17_145200_000.jpg": "14:52:00",
+		"2026-11-17_145200_000.jpg": "14:52:00", "2026-11-17_145200_post.jpg": "14:52:00",
+		// A post's picture has the time of its first photo.
+		"2026-11-17_180500_post.jpg": "17:00:00", "2026-11-17_191000_post.jpg": "17:00:03",
 		"2026-11-17_180500_000.jpg": "17:00:00", "2026-11-17_180501_001.jpg": "17:00:01", "2026-11-17_180502_002.jpg": "17:00:02",
 		"2026-11-17_191000_000.jpg": "17:00:03", "2026-11-17_191001_001.jpg": "17:00:04",
 	}
 	checkPhotoTimes(t, output, want)
 	// Repairing the dates from the filenames keeps them.
-	if result, err := RetimeWithReport(context.Background(), output, nil); err != nil || result.Updated != 6 {
+	if result, err := RetimeWithReport(context.Background(), output, nil); err != nil || result.Updated != 9 {
 		t.Fatalf("retime = %+v, %v", result, err)
 	}
 	checkPhotoTimes(t, output, want)

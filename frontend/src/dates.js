@@ -112,6 +112,7 @@ export function describeStep(message) {
   }
   if (post?.does === 'opening') return `Opening ${post.name}, ${post.holds}`;
   if (post?.does === 'already') return `${post.name}, ${post.holds} already saved`;
+  if (post?.does === 'pictured') return `${post.name}, picture of the post saved`;
   if (post?.does === 'empty') return `${post.name}, no photos`;
   const read = /^Attendance (\S+): sign-in "(.*?)", sign-out "(.*?)"$/.exec(message);
   if (!read) return humaniseDates(message);
@@ -124,6 +125,7 @@ const postLines = Object.entries({
   saved: `^Saved (?<what>photo|video) (?<number>\\d+) of (?<total>\\d+) from ${post}$`,
   opening: `^Opening ${post} on \\S+: (?<holds>.+)$`,
   already: `^Already saved ${post} on \\S+ \\((?<holds>.+)\\)$`,
+  pictured: `^Pictured the post ${post}$`,
   empty: `^${post} on \\S+ has no photos$`
 }).map(([does, pattern]) => [does, new RegExp(pattern)]);
 

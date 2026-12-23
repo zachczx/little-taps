@@ -370,6 +370,9 @@ func printStocktake(w io.Writer, stock scraper.Stocktake) {
 		total := 0
 		for _, day := range stock.Activity {
 			fmt.Fprintf(w, "%s  %d photo(s)", day.Date, day.Photos)
+			if len(day.Posts) > 0 {
+				fmt.Fprintf(w, ", %d post picture(s)", len(day.Posts))
+			}
 			if len(day.NotSaved) > 0 {
 				fmt.Fprintf(w, ", %d note(s) of videos not saved", len(day.NotSaved))
 			}

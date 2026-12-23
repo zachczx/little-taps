@@ -149,6 +149,16 @@ type fakePost struct {
 	repeats []int
 	// videos lists the items, from 0, that are videos.
 	videos []int
+	// text is how much height the post's text takes beyond one line.
+	text int
+}
+
+// photosTop is how far below the top of the post its photos start.
+func (p fakePost) photosTop() int { return 326 + p.text }
+
+// mark is the colour of the post's avatar and comment icon in screenshots.
+func (p fakePost) mark(n int) color.RGBA {
+	return color.RGBA{R: 200, G: uint8(n * 25), B: 40, A: 255}
 }
 
 // colour is what photo i of post n shows.
@@ -228,7 +238,7 @@ func newFakeFeed(t *testing.T, posts []fakePost) *fakeFeed {
 			y += fakeBand
 		}
 		rows := (min(post.photos, 9) + 2) / 3
-		height := 326 + rows*378 + 120
+		height := post.photosTop() + rows*378 + 120
 		f.tops = append(f.tops, y)
 		f.heights = append(f.heights, height)
 		y += height
@@ -290,17 +300,17 @@ func (f *fakeFeed) dump() string {
 		add("text_activity_list_item_date", post.clock+" | Teacher Taj", image.Rect(180, top+118, 482, top+167))
 		add("text_activity_list_item_food", post.title, image.Rect(180, top+167, 796, top+224))
 		for p := 0; p < min(post.photos, 9); p++ {
-			x, y := 180+(p%3)*378, top+326+(p/3)*378
+			x, y := 180+(p%3)*378, top+post.photosTop()+(p/3)*378
 			add("photo_"+names[p], "", image.Rect(x, y, x+348, y+348))
 			if p < 3 && slices.Contains(post.videos, p) {
 				add("img_video_play_"+names[p], "", image.Rect(x+122, y+123, x+226, y+225))
 			}
 		}
 		if post.photos > 9 {
-			add("tv_pic_num", fmt.Sprintf("Total %d", post.photos), image.Rect(1044, top+326+2*378+150, 1175, top+326+2*378+199))
+			add("tv_pic_num", fmt.Sprintf("Total %d", post.photos), image.Rect(1044, top+post.photosTop()+2*378+150, 1175, top+post.photosTop()+2*378+199))
 		}
 		rows := (min(post.photos, 9) + 2) / 3
-		add("rl_comments", "", image.Rect(1150, top+326+rows*378+15, 1242, top+326+rows*378+93))
+		add("rl_comments", "", image.Rect(1150, top+post.photosTop()+rows*378+15, 1242, top+post.photosTop()+rows*378+93))
 		posts.WriteString(fmt.Sprintf(`<node resource-id="" text="" bounds="[%d,%d][%d,%d]">%s</node>`,
 			card.Min.X, card.Min.Y, card.Max.X, card.Max.Y, inner.String()))
 	}
@@ -352,6 +362,19 @@ func (f *fakeFeed) screenshot() []byte {
 	if blur {
 		f.blurShots--
 	}
+	// The date of the topmost post stays drawn over the top of the list until
+	// the band of the next day pushes it up.
+	pinned, pinnedAt := "", fakeListTop
+	for i, post := range f.posts {
+		top, bottom := f.screenY(f.tops[i]), f.screenY(f.tops[i]+f.heights[i])
+		draw.Draw(img, image.Rect(30, top+30, 150, top+150), &image.Uniform{post.mark(i)}, image.Point{}, draw.Src)
+		draw.Draw(img, image.Rect(1150, bottom-105, 1242, bottom-27), &image.Uniform{post.mark(i)}, image.Point{}, draw.Src)
+		if pinned == "" && bottom > fakeListTop {
+			pinned = post.date
+		} else if band := top - fakeBand; pinned != "" && post.date != f.posts[i-1].date && band > fakeListTop && band < fakeListTop+fakeBand {
+			pinnedAt = band - fakeBand
+		}
+	}
 	for i, post := range f.posts {
 		if blur {
 			break
@@ -362,6 +385,10 @@ func (f *fakeFeed) screenshot() []byte {
 		band := f.screenY(f.tops[i] - fakeBand)
 		draw.Draw(img, image.Rect(0, band, 1344, band+fakeBand), &image.Uniform{color.Gray{0xF2}}, image.Point{}, draw.Src)
 		drawBandText(img, post.date, 15, band+32)
+	}
+	if !blur {
+		draw.Draw(img, image.Rect(0, pinnedAt, 1344, pinnedAt+fakeBand), &image.Uniform{color.Gray{0xF2}}, image.Point{}, draw.Src)
+		drawBandText(img, pinned, 15, pinnedAt+32)
 	}
 	// The app bar and tab bar cover what scrolls out of the list.
 	draw.Draw(img, image.Rect(0, 0, 1344, fakeListTop), &image.Uniform{color.White}, image.Point{}, draw.Src)
@@ -396,8 +423,8 @@ func (f *fakeFeed) tap(x, y int) {
 		return
 	}
 	for i := range f.posts {
-		top := f.screenY(f.tops[i])
-		if image.Pt(x, y).In(image.Rect(180, top+326, 528, top+674)) {
+		top := f.screenY(f.tops[i]) + f.posts[i].photosTop()
+		if image.Pt(x, y).In(image.Rect(180, top, 528, top+348)) {
 			f.post, f.photo = i, 0
 			f.player = slices.Contains(f.posts[i].videos, 0) && f.videoFault != "closed"
 			f.viewer = !slices.Contains(f.posts[i].videos, 0)
@@ -503,7 +530,24 @@ func runFakeFeedFrom(t *testing.T, feed *fakeFeed, output, month, until, from st
 	return events, err
 }
 
+// savedNames lists the files in dir, without the pictures of posts, which
+// shotNames lists.
 func savedNames(t *testing.T, dir string) []string {
+	t.Helper()
+	return slices.DeleteFunc(visibleNames(t, dir), isShot)
+}
+
+func shotNames(t *testing.T, dir string) []string {
+	t.Helper()
+	return slices.DeleteFunc(visibleNames(t, dir), func(name string) bool { return !isShot(name) })
+}
+
+func isShot(name string) bool {
+	_, ok := parseShotName(name)
+	return ok
+}
+
+func visibleNames(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil {

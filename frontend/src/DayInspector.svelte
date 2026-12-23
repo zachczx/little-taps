@@ -37,6 +37,9 @@
       .map((entry) => entry.file);
   });
 
+  // Pictures of the day's posts as the app showed them, for the teacher's text.
+  let posts = $derived(mode === 'activity' ? (record?.posts ?? []) : []);
+
   let videoCount = $derived(photos.filter(isVideo).length);
 
   // "3 photos, 1 video".
@@ -108,7 +111,7 @@
       onOpenPath(fullFilePath(relPath));
       return;
     }
-    const pictures = photos.filter((path) => !isVideo(path));
+    const pictures = posts.includes(relPath) ? posts : photos.filter((path) => !isVideo(path));
     onView(pictures, Math.max(0, pictures.indexOf(relPath)));
   }
 
@@ -131,7 +134,7 @@
 
   // "11:00:05" for an activity photo named 2026-03-14_110005_003.jpg, or ''.
   function photoTime(file) {
-    const match = /_(\d{2})(\d{2})(\d{2})_\d+\.[a-z0-9]+$/i.exec(file);
+    const match = /_(\d{2})(\d{2})(\d{2})_(?:\d+|post(?:-\d+)?)\.[a-z0-9]+$/i.exec(file);
     return match ? match.slice(1).join(':') : '';
   }
 
@@ -167,6 +170,25 @@
     {#if isNew(relPath)}<span class="new-badge">New</span>{/if}
     {#if badge}<span class="thumb-badge">{badge}</span>{/if}
   </button>
+{/snippet}
+
+{#snippet postPictures()}
+  {#if posts.length}
+    <div class="inspector-actions">
+      <p class="help">{posts.length} post{posts.length === 1 ? '' : 's'}, with the text</p>
+    </div>
+    <div class="activity-thumbs posts">
+      {#each posts as file (file)}
+        {@render thumb(
+          file,
+          `Post at ${photoTime(file).slice(0, 5)}`,
+          360,
+          'activity-thumb',
+          photoTime(file).slice(0, 5)
+        )}
+      {/each}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet notSaved()}
@@ -259,6 +281,7 @@
       {/each}
     </div>
   {:else if photos.length}
+    {@render postPictures()}
     <div class="inspector-actions">
       <p class="help">
         {countText}{span ? `, ${span}` : ''}
@@ -283,6 +306,7 @@
       {/each}
     </div>
   {:else}
+    {@render postPictures()}
     <p class="slot-empty">No activity photos saved for this date.</p>
     {@render notSaved()}
   {/if}
