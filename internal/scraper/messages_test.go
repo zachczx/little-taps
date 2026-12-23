@@ -104,6 +104,9 @@ type fakeChat struct {
 	blankFrom int
 	// gaps is how many more openings of a page lack some of its words.
 	gaps int
+	// painted gives each message bands of its own all the way down, so a picture
+	// shows what is in it.
+	painted bool
 	// noShots is how many more screenshots fail.
 	noShots int
 	// offline makes documents not arrive.
@@ -296,26 +299,30 @@ var (
 )
 
 func init() {
-	open := func(data io.Reader) (chatShot, error) {
+	open := func(data io.Reader) (image.Image, error) {
 		var id int64
 		if _, err := fmt.Fscanf(data, chatShotFormat+" %d", &id); err != nil {
 			return nil, err
 		}
 		shot, _ := chatShots.LoadAndDelete(id)
-		return shot.(chatShot), nil
+		return shot.(image.Image), nil
 	}
 	image.RegisterFormat(chatShotFormat, chatShotFormat, func(data io.Reader) (image.Image, error) { return open(data) },
 		func(data io.Reader) (image.Config, error) { return image.Config{}, errors.New("not needed") })
 }
 
 func (f *fakeChat) chatShot() []byte {
+	id := chatShotCount.Add(1)
+	if f.painted {
+		chatShots.Store(id, f.paintedShot())
+		return fmt.Appendf(nil, "%s %d", chatShotFormat, id)
+	}
 	shot := chatShot{}
 	f.each(func(i, _, content int) {
 		for p := range f.messages[i].photos {
 			shot[fakePhotoBounds(p, content)] = i*8 + p + 1
 		}
 	})
-	id := chatShotCount.Add(1)
 	chatShots.Store(id, shot)
 	return fmt.Appendf(nil, "%s %d", chatShotFormat, id)
 }
@@ -547,6 +554,11 @@ func (f *fakeChat) run(_ context.Context, args ...string) ([]byte, error) {
 
 func runFakeChat(t *testing.T, chat *fakeChat, layout saveLayout, date, until string, maxFiles int) ([]Event, error) {
 	t.Helper()
+	return runFakeChatWith(t, chat, layout, date, until, maxFiles, false)
+}
+
+func runFakeChatWith(t *testing.T, chat *fakeChat, layout saveLayout, date, until string, maxFiles int, pictures bool) ([]Event, error) {
+	t.Helper()
 	var events []Event
 	adb := &adbClient{pace: 0.5, runFn: chat.run, photoSource: RecompressedPhotos, report: func(e Event) { events = append(events, e) }}
 	notify, err := alert.New("off")
@@ -554,7 +566,7 @@ func runFakeChat(t *testing.T, chat *fakeChat, layout saveLayout, date, until st
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(*testing.T) {
-		err = runMessages(context.Background(), adb, &undatedPhotos{}, layout, date, until, maxFiles, 1, notify, 0)
+		err = runMessages(context.Background(), adb, &undatedPhotos{}, layout, date, until, maxFiles, 1, pictures, notify, 0)
 	})
 	return events, err
 }
@@ -818,14 +830,18 @@ func readsRandomChat(t *testing.T, seed int64) (stopped bool) {
 		messages = append(messages, m)
 	}
 	chat, dir := newFakeChat(t, messages), t.TempDir()
-	chat.flings = map[int]int{}
+	chat.flings, chat.painted = map[int]int{}, true
 	for i := range 200 {
 		chat.flings[i] = -35 - rnd.Intn(6)
 	}
 	if seed%2 == 1 {
 		chat.flings[1+rnd.Intn(8)] = 200 + rnd.Intn(2300)
 	}
-	if _, err := runFakeChat(t, chat, saveLayout{root: dir}, "2026-12-16", "", 200); errors.Is(err, errChatLost) {
+	events, err := runFakeChatWith(t, chat, saveLayout{root: dir}, "2026-12-16", "", 200, true)
+	if errors.Is(err, errChatLost) {
+		if pages := chatPagesIn(t, dir); len(pages) > 0 {
+			t.Errorf("a day not read to its end has pictures: %v", pages)
+		}
 		return true
 	} else if err != nil {
 		t.Fatal(err)
@@ -843,6 +859,14 @@ func readsRandomChat(t *testing.T, seed int64) (stopped bool) {
 	}
 	if got, want := strings.Count(text, "\nMum:\n")+strings.Count(text, "\nTeacher Ann (Teacher):\n"), len(messages)-1; got != want {
 		t.Errorf("wrote %d of %d messages", got, want)
+	}
+	// A fling may pass a part of a message taller than the screen, which costs the
+	// day its pictures and is said.
+	lost := slices.ContainsFunc(events, func(e Event) bool { return strings.Contains(e.Message, "lost the place in a message") })
+	if !lost {
+		checkPictures(t, dir, chat, 1, len(messages))
+	} else if pages := chatPagesIn(t, dir); seed%2 == 0 || len(pages) > 0 {
+		t.Errorf("lost the place in a message, with the pictures %v", pages)
 	}
 	return false
 }

@@ -13,7 +13,7 @@ import (
 // retimeTarget reads a photo's Singapore timestamp from its filename:
 //   - activity: YYYY-MM-DD_HHMMSS_NNN, or _post for the picture of a post
 //   - messages: YYYY-MM-DD_HHMMSS_NNN_name, a document or a picture of an
-//     announcement
+//     announcement, or YYYY-MM-DD_HHMMSS_messages-NN for a picture of a day
 //   - attendance: YYYY-MM-DD_HHMM_sign-in or _sign-out (or legacy _left/_right)
 //   - legacy attendance without a time: YYYY-MM-DD...left or right, which gets
 //     08:30 or 17:00
@@ -31,10 +31,11 @@ func retimeTarget(filename string) (time.Time, bool, error) {
 	parts := strings.Split(stem, "_")
 	_, shot := parseShotPart(parts[len(parts)-1])
 	_, isDocument := parseDocumentName(name)
+	_, isPicture := parseChatPictureName(name)
 	switch {
 	case len(parts) == 3 && parts[0] == date && len(parts[1]) == 6 && allDigits(parts[1]) && (allDigits(parts[2]) || shot):
 		clock = parts[1][:2] + ":" + parts[1][2:4] + ":" + parts[1][4:]
-	case isDocument:
+	case isDocument, isPicture:
 		clock = parts[1][:2] + ":" + parts[1][2:4] + ":" + parts[1][4:]
 	case len(parts) == 3 && parts[0] == date && len(parts[1]) == 4 && allDigits(parts[1]) && isAttendanceSide(parts[2]):
 		clock = parts[1][:2] + ":" + parts[1][2:] + ":00"

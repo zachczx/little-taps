@@ -10,6 +10,7 @@
     skipWeekends = $bindable(true),
     skipHolidays = $bindable(true),
     monthFolders = $bindable(false),
+    chatPictures = $bindable(true),
     theme = $bindable('system'),
     stocktakePhotos = false,
     postCounts = false,
@@ -404,6 +405,24 @@
                       Saves into subfolders 01 to 12 by month. Choose a year folder, such as
                       Photos\2026.
                     {/if}
+                  </p>
+                </div>
+
+                <div class="field-group">
+                  <label class="switch" for="settings-chat-pictures">
+                    <input
+                      id="settings-chat-pictures"
+                      type="checkbox"
+                      role="switch"
+                      bind:checked={chatPictures}
+                    />
+                    <span class="switch-track" aria-hidden="true"></span>
+                    <span class="field-label">Save messages as pictures too</span>
+                  </label>
+                  <p class="help">
+                    {chatPictures
+                      ? 'Each day of the chat is saved as pictures dated that day, for a photo library, and as text.'
+                      : 'The chat is saved as text, with the photos and documents from the staff.'}
                   </p>
                 </div>
 

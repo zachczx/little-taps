@@ -170,6 +170,15 @@ func TestCLIAndAppPrepareSameScrape(t *testing.T) {
 				DownloadAttempts: 3, StallMinutes: 1, Alert: "toast",
 			},
 		},
+		{
+			name: "messages as text only",
+			args: []string{"messages", "--output", "chat", "--pictures=false", "2026-12-01"},
+			request: scrapeRequest{
+				Mode: "messages", Serial: "emulator-5554", Output: "chat", StartTime: "11:00:00",
+				Date: "2026-12-01", Profile: "emulator", MaxItems: 500,
+				DownloadAttempts: 3, StallMinutes: 1, Alert: "toast", MessagesTextOnly: true,
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			options, _, err := cli.ParseScrapeArgs(test.args)
@@ -317,6 +326,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.PhotoSource = "recompressed"
 	custom.IncludeWeekends = true
 	custom.MonthFolders = true
+	custom.MessagesTextOnly = true
 	custom.IncludeHolidays = true
 	custom.Continue = true
 	custom.ActivityFeed = true
@@ -333,7 +343,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
 		loaded.MessagesOutput != "C:\\photos\\messages" || loaded.MessagesMax != 800 ||
 		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 ||
-		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue || !loaded.ActivityFeed || !loaded.StocktakePhotos || !loaded.PostCounts || !loaded.ActivityDetails || !loaded.AlertPhoto || !loaded.SetupOpen {
+		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.MessagesTextOnly || !loaded.IncludeHolidays || !loaded.Continue || !loaded.ActivityFeed || !loaded.StocktakePhotos || !loaded.PostCounts || !loaded.ActivityDetails || !loaded.AlertPhoto || !loaded.SetupOpen {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
 	}
 }
@@ -344,7 +354,7 @@ func TestMessagesSettingsHaveDefaultsForAnOlderFile(t *testing.T) {
 		t.Fatalf("messages need a folder of their own, got %q", defaults.MessagesOutput)
 	}
 	older := sanitizeSettings(appSettings{Mode: "attendance"}, defaults)
-	if older.MessagesOutput != defaults.MessagesOutput || older.MessagesMax != 500 {
+	if older.MessagesOutput != defaults.MessagesOutput || older.MessagesMax != 500 || older.MessagesTextOnly {
 		t.Fatalf("settings without messages fields = %q, %d", older.MessagesOutput, older.MessagesMax)
 	}
 	if got := sanitizeSettings(appSettings{Mode: "messages"}, defaults).Mode; got != "messages" {

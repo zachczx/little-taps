@@ -29,11 +29,16 @@ export function isPage(path) {
   return isDocument(path) && /_\d+_page-\d+\.jpg$/.test(path);
 }
 
+// Whether it is a picture of a day's messages: 2026-12-21_165900_messages-01.jpg.
+export function isChatPicture(path) {
+  return /_\d{6}_messages-\d+\.jpg$/i.test(path);
+}
+
 // Whether a name can be one that a mode gives, since they may save to one folder.
 // Photos of an activity and of the chat are named alike.
 export function namedBy(mode, name) {
   if (/_sign-(in|out)\./.test(name)) return mode === 'attendance';
-  return isDocument(name) ? mode === 'messages' : mode !== 'attendance';
+  return isDocument(name) || isChatPicture(name) ? mode === 'messages' : mode !== 'attendance';
 }
 
 // Every photo, video, document and picture of a post a stocktake holds, as paths,
@@ -73,13 +78,15 @@ export function countNew(paths) {
   const documents = paths.filter(isDocument).length;
   const videos = paths.filter((path) => isVideo(path) && !isDocument(path)).length;
   const posts = paths.filter(isPost).length;
+  const chat = paths.filter(isChatPicture).length;
   return [
-    [paths.length - videos - posts - documents, 'photo'],
+    [paths.length - videos - posts - documents - chat, 'photo'],
     [videos, 'video'],
     [documents, 'document'],
-    [posts, 'post']
+    [posts, 'post'],
+    [chat, 'picture', ' of messages']
   ]
     .filter(([count]) => count)
-    .map(([count, what]) => `${count} new ${what}${count === 1 ? '' : 's'}`)
+    .map(([count, what, rest = '']) => `${count} new ${what}${count === 1 ? '' : 's'}${rest}`)
     .join(', ');
 }

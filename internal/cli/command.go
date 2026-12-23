@@ -66,6 +66,7 @@ func ScrapeArgs(options scraper.Options) []string {
 		flag("skip-holidays", options.SkipHolidays, defaults.SkipHolidays)
 	case scraper.MessagesMode:
 		number("max-files", options.MaxItems, defaults.MaxItems)
+		flag("pictures", options.ChatPictures, defaults.ChatPictures)
 		text("until", options.Until, defaults.Until)
 		args = append(args, options.Date)
 	}

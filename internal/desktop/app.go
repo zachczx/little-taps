@@ -45,6 +45,8 @@ type scrapeRequest struct {
 	IncludeHolidays bool `json:"includeHolidays"`
 	MonthFolders    bool `json:"monthFolders"`
 	Continue        bool `json:"continue"`
+	// MessagesTextOnly is the negative of ChatPictures, for the same reason.
+	MessagesTextOnly bool `json:"messagesTextOnly"`
 	// Feed and Month ask for an activity run (beta) that walks the
 	// Activities feed and saves every post of Month, YYYY-MM.
 	Feed  bool   `json:"feed"`
@@ -92,6 +94,7 @@ func (r scrapeRequest) options() (scraper.Options, error) {
 		SkipWeekends: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeWeekends,
 		SkipHolidays: scraper.Mode(r.Mode) == scraper.AttendanceMode && !r.IncludeHolidays,
 		MonthFolders: r.MonthFolders,
+		ChatPictures: scraper.Mode(r.Mode) == scraper.MessagesMode && !r.MessagesTextOnly,
 		Continue:     scraper.Mode(r.Mode) == scraper.AttendanceMode && r.Continue,
 		Feed:         scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed,
 		Month:        r.Month,
@@ -148,6 +151,8 @@ type appSettings struct {
 	IncludeHolidays  bool    `json:"includeHolidays"`
 	MonthFolders     bool    `json:"monthFolders"`
 	Continue         bool    `json:"continue"`
+	// MessagesTextOnly saves the chat without the pictures of each day.
+	MessagesTextOnly bool `json:"messagesTextOnly"`
 	// Theme is system, light or dark.
 	Theme string `json:"theme"`
 	// StocktakePhotos shows the saved photos in the stocktake.
@@ -563,6 +568,7 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result.IncludeWeekends = loaded.IncludeWeekends
 	result.IncludeHolidays = loaded.IncludeHolidays
 	result.MonthFolders = loaded.MonthFolders
+	result.MessagesTextOnly = loaded.MessagesTextOnly
 	result.ActivityFeed = loaded.ActivityFeed
 	result.Continue = loaded.Continue
 	result.StocktakePhotos = loaded.StocktakePhotos

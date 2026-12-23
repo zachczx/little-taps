@@ -147,6 +147,8 @@
   let skipHolidays = $state(true);
   let continueRun = $state(false);
   let monthFolders = $state(false);
+  // Whether a messages run saves each day as pictures too.
+  let chatPictures = $state(true);
   let settingsOpen = $state(false);
   let settingsSection = $state('general');
   let theme = $state(storedTheme());
@@ -353,6 +355,7 @@
     }
     if (Number(pace) !== 1) parts.push(`Pace ${Number(pace).toFixed(1)}×`);
     if (monthFolders) parts.push('Month folders');
+    if (mode === 'messages' && !chatPictures) parts.push('No pictures of messages');
     if (photoSource === 'recompressed') parts.push('App copy');
     if (alertMode === 'off') parts.push('Alerts off');
     else if (alertMode !== 'toast') parts.push(`Alert: ${alertMode}`);
@@ -364,6 +367,7 @@
   let hasCustomSettings = $derived(
     Number(pace) !== 1 ||
       monthFolders ||
+      !chatPictures ||
       photoSource !== 'original' ||
       alertMode !== 'toast' ||
       alertPhoto ||
@@ -1014,6 +1018,7 @@
         skipHolidays = !settings.includeHolidays;
         continueRun = Boolean(settings.continue);
         monthFolders = Boolean(settings.monthFolders);
+        chatPictures = !settings.messagesTextOnly;
         theme = settings.theme || 'system';
         stocktakePhotos = Boolean(settings.stocktakePhotos);
         applyStocktakePhotos();
@@ -1086,6 +1091,7 @@
       includeHolidays: !skipHolidays,
       continue: continueRun,
       monthFolders,
+      messagesTextOnly: !chatPictures,
       theme,
       stocktakePhotos,
       postCounts,
@@ -1147,6 +1153,7 @@
       skipHolidays,
       continueRun,
       monthFolders,
+      chatPictures,
       theme,
       setupOpen,
       setupWidth,
@@ -1745,6 +1752,7 @@
       includeHolidays: !skipHolidays,
       continue: continueRun,
       monthFolders,
+      messagesTextOnly: !chatPictures,
       feed: mode === 'activity' && feed,
       month: feedMonth,
       feedUntil,
@@ -3521,6 +3529,7 @@
   bind:skipWeekends
   bind:skipHolidays
   bind:monthFolders
+  bind:chatPictures
   bind:theme
   {stocktakePhotos}
   {postCounts}

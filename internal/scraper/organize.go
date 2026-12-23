@@ -96,6 +96,9 @@ func scraperFileDate(name string) (string, bool) {
 	if date, ok := parseShotName(name); ok {
 		return date, true
 	}
+	if date, ok := parseChatPictureName(name); ok {
+		return date, true
+	}
 	if date, ok := parseDocumentName(name); ok {
 		return date, true
 	}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,8 +111,15 @@ func TestParseScrapeArgs(t *testing.T) {
 		t.Fatalf("--feed was not read: %+v, %v", feed, err)
 	}
 	messages, _, err := ParseScrapeArgs([]string{"messages", "--until", "2026-12-20", "--max-files", "30", "2026-12-01"})
-	if err != nil || messages.Mode != scraper.MessagesMode || messages.Date != "2026-12-01" || messages.Until != "2026-12-20" || messages.MaxItems != 30 {
+	if err != nil || messages.Mode != scraper.MessagesMode || messages.Date != "2026-12-01" || messages.Until != "2026-12-20" || messages.MaxItems != 30 || !messages.ChatPictures {
 		t.Fatalf("messages were not read: %+v, %v", messages, err)
+	}
+	textOnly, _, err := ParseScrapeArgs([]string{"messages", "--pictures=false", "2026-12-01"})
+	if err != nil || textOnly.ChatPictures {
+		t.Fatalf("--pictures=false was ignored: %+v, %v", textOnly, err)
+	}
+	if args := ScrapeArgs(textOnly); !slices.Contains(args, "--pictures=false") {
+		t.Fatalf("the command lacks --pictures=false: %v", args)
 	}
 	for _, args := range [][]string{{}, {"other"}, {"messages"}, {"messages", "2026-12-01", "2026-12-20"}, {"messages", "--feed", "2026-12-01"}, {"activity"}, {"activity", "--feed"}, {"activity", "--check", "2025-12-19"}, {"activity", "--until", "2025-11", "2025-12-19"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
 		if _, _, err := ParseScrapeArgs(args); err == nil {
