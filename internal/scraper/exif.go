@@ -88,11 +88,30 @@ func writeJPEGDates(file string, stamp time.Time) error {
 		os.Remove(tempName)
 		return err
 	}
-	if err := os.Rename(tempName, file); err != nil {
+	if err := replaceFile(tempName, file); err != nil {
 		os.Remove(tempName)
 		return err
 	}
 	return nil
+}
+
+// How long replaceFile waits for a file another program has open.
+const (
+	replaceAttempts = 10
+	replaceWait     = 100 * time.Millisecond
+)
+
+// replaceFile renames temp over file. Windows refuses while anything has file
+// open, even to read it, as the app's own previews and virus scanners briefly
+// do to a photo just saved, so it tries again for about a second.
+func replaceFile(temp, file string) error {
+	for attempt := 1; ; attempt++ {
+		err := os.Rename(temp, file)
+		if err == nil || attempt == replaceAttempts || !mayBeInUse(file, err) {
+			return err
+		}
+		time.Sleep(replaceWait)
+	}
 }
 
 // setJPEGDates returns a copy of a JPEG with its EXIF dates set to stamp. Other

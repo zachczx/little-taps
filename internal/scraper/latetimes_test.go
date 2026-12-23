@@ -7,7 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"little-taps/internal/alert"
 )
 
 func TestLateStamps(t *testing.T) {
@@ -108,6 +111,63 @@ func TestActivityFeedDatesLatePostsInOrder(t *testing.T) {
 		t.Fatalf("retime = %+v, %v", result, err)
 	}
 	checkPhotoTimes(t, output, want)
+}
+
+// The app opens a picture for its preview once it is reported, and Windows does
+// not replace an open file, so the day's dates are settled by then.
+func TestALatePostIsReportedAfterTheDayIsInOrder(t *testing.T) {
+	t.Parallel()
+	feed := newFakeFeed(t, []fakePost{
+		{date: "2026-12-02", clock: "13:23", title: "Friends", photos: 1},
+		{date: "2026-11-17", clock: "19:10", title: "Evening", photos: 2},
+		{date: "2026-11-17", clock: "18:05", title: "Origami", photos: 3},
+		{date: "2026-10-30", clock: "13:28", title: "Older", photos: 1},
+	})
+	output := t.TempDir()
+	if _, err := runFakeFeed(t, feed, output, "2026-11", 100); err != nil {
+		t.Fatal(err)
+	}
+	// The pictures are saved again beside the photos, where the later post's
+	// belongs after the earlier post's photos.
+	for _, name := range shotNames(t, output) {
+		if err := os.Remove(filepath.Join(output, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again := newFakeFeed(t, feed.posts)
+	reported := 0
+	report := func(event Event) {
+		if !strings.HasPrefix(event.Message, "Saved the post ") {
+			return
+		}
+		reported++
+		files, err := filesIn(output)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		stamps, err := lateStamps(files)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		for name, want := range stamps {
+			if info, err := os.Stat(filepath.Join(output, name)); err != nil || !info.ModTime().Equal(want) {
+				t.Errorf("%s is not yet dated %s when %q is reported", name, want.Format("15:04:05"), event.Message)
+			}
+		}
+	}
+	adb := &adbClient{pace: 0.01, runFn: again.run, photoSource: RecompressedPhotos, report: report}
+	notify, err := alert.New("off")
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(*testing.T) {
+		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, "2026-11", "", "", false, true, 100, 1, notify, 0)
+	})
+	if err != nil || reported != 2 {
+		t.Fatalf("%d posts reported, %v; want 2", reported, err)
+	}
 }
 
 func TestRetimeOnePhotoPlacesItInItsDay(t *testing.T) {

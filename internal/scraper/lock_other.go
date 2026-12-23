@@ -8,6 +8,9 @@ import (
 	"syscall"
 )
 
+// mayBeInUse is always false: an open file can be replaced here.
+func mayBeInUse(string, error) bool { return false }
+
 // lockFile takes an exclusive advisory lock on path. The kernel releases it
 // when the process exits, so a crash cannot leave a stale lock behind.
 func lockFile(path string) (func(), error) {

@@ -6,6 +6,22 @@ import (
 	"syscall"
 )
 
+const errorSharingViolation = syscall.Errno(32)
+
+// mayBeInUse reports whether err, from replacing file, can mean that something
+// has it open. Windows says access denied for that, as it does for a read-only
+// file, which waiting does not help.
+func mayBeInUse(file string, err error) bool {
+	if errors.Is(err, errorSharingViolation) {
+		return true
+	}
+	if !errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+		return false
+	}
+	info, statErr := os.Stat(file)
+	return statErr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o200 != 0
+}
+
 // lockFile holds path open without sharing, so a second process cannot open
 // it. Windows releases the handle, and deletes the file, when the process
 // exits, so a crash cannot leave a stale lock behind.
@@ -17,7 +33,6 @@ func lockFile(path string) (func(), error) {
 	const (
 		deleteAccess          = 0x00010000
 		fileFlagDeleteOnClose = 0x04000000
-		errorSharingViolation = syscall.Errno(32)
 	)
 	handle, err := syscall.CreateFile(
 		name,
