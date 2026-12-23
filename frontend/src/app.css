@@ -111,7 +111,7 @@ kbd {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   padding: 0 var(--space-2);
   font-size: var(--text-body);
@@ -138,6 +138,9 @@ kbd {
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+  min-width: 0;
+}
+.topbar-actions > * {
   flex: none;
 }
 .rail-toggle {
@@ -174,11 +177,21 @@ kbd {
   font-weight: 500;
 }
 /* Looks like a search field, so it reads as a place to type and not as
-   another action beside Start and Stop. */
-.palette-trigger {
-  min-width: 220px;
+   another action beside Start and Stop. In a crowded bar it narrows: the
+   shortcut and then the label wrap to a second line, which is cut off. */
+.topbar-actions > .palette-trigger {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  width: 220px;
+  min-width: 44px;
   padding: 0 var(--space-2) 0 var(--space-3);
+  overflow: hidden;
   background: var(--color-hover);
+}
+.palette-trigger > :is(svg, span) {
+  height: 30px;
+  line-height: 30px;
 }
 .palette-trigger kbd {
   margin-left: auto;
@@ -594,29 +607,35 @@ input[type='number'] {
   font-size: var(--text-body);
   text-overflow: ellipsis;
 }
-/* A choice of two: the chosen half is filled and has a tick. */
+/* One of a few modes: the chosen one is filled and has a tick. The tick sits in
+   side padding every button has, so no label moves when the choice changes. */
 .mode-switch {
   display: grid;
   flex: none;
   gap: 2px;
-  grid-template-columns: repeat(2, minmax(104px, 1fr));
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   padding: 2px;
   border-radius: var(--radius-button);
   background: var(--color-hover);
 }
 .mode-switch button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
   min-height: 28px;
-  padding: 0 var(--space-3);
+  padding: 0 28px;
   border: 0;
   border-radius: var(--radius-button);
   background: transparent;
   color: var(--color-muted);
   font-weight: 500;
   white-space: nowrap;
+}
+.mode-switch span {
+  position: relative;
+}
+.mode-switch svg {
+  position: absolute;
+  top: 1px;
+  right: calc(100% + 4px);
 }
 .mode-switch button:hover:not(:disabled) {
   color: var(--color-ink);
@@ -2626,7 +2645,7 @@ input.slider:disabled {
     flex-wrap: wrap;
   }
   .topbar:has(.topbar-plan) .topbar-actions {
-    margin-left: auto;
+    flex: 1 1 240px;
   }
   .topbar-center:has(.topbar-plan) {
     order: 3;
@@ -2639,10 +2658,7 @@ input.slider:disabled {
     flex-wrap: wrap;
   }
   .topbar-actions {
-    margin-left: auto;
-  }
-  .palette-trigger {
-    min-width: 0;
+    flex: 1 1 240px;
   }
   .topbar-center {
     order: 3;

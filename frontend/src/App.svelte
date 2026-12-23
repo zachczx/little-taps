@@ -2043,10 +2043,12 @@
             onclick={() => chooseMode(choice.id)}
             title={choice.title}
           >
-            {#if mode === choice.id}
-              <Icon name="check" size={16} />
-            {/if}
-            {choice.label}
+            <span>
+              {#if mode === choice.id}
+                <Icon name="check" size={16} />
+              {/if}
+              {choice.label}
+            </span>
           </button>
         {/each}
       </div>
