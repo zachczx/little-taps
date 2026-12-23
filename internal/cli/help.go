@@ -37,6 +37,9 @@ var commandGroups = []struct {
 		{"activity", []string{"activity [flags] YYYY-MM-DD", "activity --feed [flags] YYYY-MM"},
 			"Save one day's activity photos from the photo open in the app. With --feed (beta), save every post of a month from the open Activities feed.",
 			func() *flag.FlagSet { return newScrapeFlags(scraper.ActivityMode).set }},
+		{"messages", []string{"messages [flags] YYYY-MM-DD"},
+			"Save the chat with the school from this date on, from the chat open in the app: the staff's photos, videos and documents, and a text file of each day's messages.",
+			func() *flag.FlagSet { return newScrapeFlags(scraper.MessagesMode).set }},
 	}},
 	{"Look after a save folder", []command{
 		{"stocktake", []string{"stocktake [flags] FOLDER"},
@@ -66,6 +69,7 @@ var flagValues = map[string]string{
 	"alert":             "MODE",
 	"download-attempts": "N",
 	"from":              "YYYY-MM-DD",
+	"max-files":         "N",
 	"max-pages":         "N",
 	"max-photos":        "N",
 	"mode":              "MODE",

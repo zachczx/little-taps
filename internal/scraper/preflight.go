@@ -183,6 +183,8 @@ func wrongAppError(pkg string, mode Mode) error {
 	screen := "the activity photo the run should start from"
 	if mode == AttendanceMode {
 		screen = "the attendance page"
+	} else if mode == MessagesMode {
+		screen = "the chat with the school, under Message"
 	}
 	return fmt.Errorf("%s; it is showing %s. Open Small Wonder at %s, then start again", WrongAppPrefix, describeForegroundApp(pkg), screen)
 }

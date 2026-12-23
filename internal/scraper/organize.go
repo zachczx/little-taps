@@ -84,7 +84,8 @@ func MoveIntoMonthFolders(folder string) (Organized, error) {
 }
 
 // scraperFileDate is the date of an attendance photo or note, or of an
-// activity photo, video, post picture or note, named by the scraper.
+// activity photo, video, post picture or note, or a file of a messages run,
+// named by the scraper.
 func scraperFileDate(name string) (string, bool) {
 	if date, _, _, ok := parseAttendanceName(name); ok {
 		return date, true
@@ -93,6 +94,12 @@ func scraperFileDate(name string) (string, bool) {
 		return date, true
 	}
 	if date, ok := parseShotName(name); ok {
+		return date, true
+	}
+	if date, ok := parseDocumentName(name); ok {
+		return date, true
+	}
+	if date, _, ok := parseChatTextName(name); ok {
 		return date, true
 	}
 	return parseActivityName(name)

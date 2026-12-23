@@ -36,7 +36,7 @@ func run(args []string) error {
 	defer stop()
 
 	switch args[0] {
-	case "attendance", "activity":
+	case "attendance", "activity", "messages":
 		options, yes, err := ParseScrapeArgs(args)
 		if err != nil {
 			return err
@@ -70,7 +70,7 @@ func run(args []string) error {
 			return err
 		}
 		if fs.NArg() != 1 {
-			return errors.New("usage: stocktake [--mode attendance|activity] FOLDER")
+			return errors.New("usage: stocktake [--mode attendance|activity|messages] FOLDER")
 		}
 		stock, err := scraper.TakeStock(fs.Arg(0), scraper.Mode(mode))
 		if err != nil {
@@ -101,9 +101,9 @@ func run(args []string) error {
 		}
 		options.Mode = scraper.Mode(mode)
 		switch options.Mode {
-		case scraper.ActivityMode, scraper.AttendanceMode:
+		case scraper.ActivityMode, scraper.AttendanceMode, scraper.MessagesMode:
 		default:
-			return fmt.Errorf("invalid --mode %q: use attendance or activity", mode)
+			return fmt.Errorf("invalid --mode %q: use attendance, activity or messages", mode)
 		}
 		return scraper.Doctor(ctx, options, terminalPrinter().print)
 	case "alert-test":
@@ -139,7 +139,7 @@ func run(args []string) error {
 
 func newStocktakeFlags(mode *string) *flag.FlagSet {
 	fs := newFlagSet("stocktake")
-	fs.StringVar(mode, "mode", string(scraper.AttendanceMode), "what the folder holds: attendance or activity")
+	fs.StringVar(mode, "mode", string(scraper.AttendanceMode), "what the folder holds: attendance, activity or messages")
 	return fs
 }
 
@@ -147,7 +147,7 @@ func newDoctorFlags(options *scraper.DoctorOptions, mode *string) *flag.FlagSet 
 	fs := newFlagSet("doctor")
 	fs.StringVar(&options.Serial, "serial", "emulator-5554", "ADB device serial")
 	fs.StringVar(&options.ADBPath, "adb", "", "path to adb executable (auto-detected if omitted)")
-	fs.StringVar(mode, "mode", string(scraper.AttendanceMode), "mode to check: attendance or activity")
+	fs.StringVar(mode, "mode", string(scraper.AttendanceMode), "mode to check: attendance, activity or messages")
 	fs.StringVar(&options.Profile, "profile", "emulator", "coordinate profile: emulator or pixel8pro")
 	return fs
 }
@@ -197,19 +197,22 @@ func newScrapeFlags(mode scraper.Mode) *scrapeFlags {
 		fs.BoolVar(&options.SkipWeekends, "skip-weekends", options.SkipWeekends, "go from Monday straight to Friday without opening Saturday and Sunday")
 		fs.BoolVar(&options.Continue, "continue", options.Continue, "go back to the earliest date already saved and carry on from there")
 		fs.BoolVar(&options.SkipHolidays, "skip-holidays", options.SkipHolidays, "go past Singapore public holidays without opening them")
+	case scraper.MessagesMode:
+		fs.StringVar(&options.Until, "until", options.Until, "stop after the messages of this date (YYYY-MM-DD) instead of at the newest")
+		fs.IntVar(&options.MaxItems, "max-files", options.MaxItems, "maximum files to save (1-10000)")
 	}
 	return f
 }
 
 func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 	if len(args) == 0 {
-		return scraper.Options{}, false, errors.New("choose attendance or activity")
+		return scraper.Options{}, false, errors.New("choose attendance, activity or messages")
 	}
 	mode := scraper.Mode(args[0])
 	switch mode {
-	case scraper.ActivityMode, scraper.AttendanceMode:
+	case scraper.ActivityMode, scraper.AttendanceMode, scraper.MessagesMode:
 	default:
-		return scraper.Options{}, false, errors.New("choose attendance or activity")
+		return scraper.Options{}, false, errors.New("choose attendance, activity or messages")
 	}
 	f := newScrapeFlags(mode)
 	err := parseFlags(f.set, args[1:])
@@ -244,6 +247,11 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 		if fs.NArg() != 0 {
 			return options, yes, errors.New("usage: attendance [flags]")
 		}
+	case scraper.MessagesMode:
+		if fs.NArg() != 1 {
+			return options, yes, errors.New("usage: messages [flags] YYYY-MM-DD")
+		}
+		options.Date = fs.Arg(0)
 	}
 	return options, yes, nil
 }
@@ -384,6 +392,23 @@ func printStocktake(w io.Writer, stock scraper.Stocktake) {
 			total += day.Photos
 		}
 		fmt.Fprintf(w, "%d dates, %d photos\n", len(stock.Activity), total)
+	case scraper.MessagesMode:
+		photos, documents := 0, 0
+		for _, day := range stock.Activity {
+			fmt.Fprintf(w, "%s  %d photo(s), %d document(s)", day.Date, day.Photos, len(day.Documents))
+			if day.Partial != "" {
+				fmt.Fprint(w, ", text unfinished")
+			} else if day.Text == "" {
+				fmt.Fprint(w, ", no text file")
+			}
+			if len(day.NotSaved) > 0 {
+				fmt.Fprintf(w, ", %d note(s) of files not saved", len(day.NotSaved))
+			}
+			fmt.Fprintln(w)
+			photos += day.Photos
+			documents += len(day.Documents)
+		}
+		fmt.Fprintf(w, "%d dates, %d photos, %d documents\n", len(stock.Activity), photos, documents)
 	}
 	if len(stock.Months) > 0 {
 		fmt.Fprintf(w, "Read month folders %s too\n", strings.Join(stock.Months, ", "))

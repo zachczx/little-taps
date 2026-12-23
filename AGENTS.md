@@ -4,7 +4,7 @@
 
 The `main` branch is the supported Go implementation. Work from the repository root; the CLI and optional Wails/Svelte desktop app share one Go scraper engine. The original Python implementation is preserved on `legacy-python-v1`.
 
-- `internal/scraper`: shared options, validation, prepared plans, execution, and scraper behavior with device/file operations (`runner.go`, `activity.go`, `attendance.go`, `adb.go`, `media.go`).
+- `internal/scraper`: shared options, validation, prepared plans, execution, and scraper behavior with device/file operations (`runner.go`, `activity.go`, `attendance.go`, `messages.go`, `adb.go`, `media.go`).
 - `internal/alert`: toast, sound, popup and terminal alerts.
 - `internal/cli`, `cmd/little-taps-cli`: CLI arguments, events, process-scoped confirmation, and the CLI entrypoint.
 - `internal/desktop`, `main.go`, `bindings.go`: desktop lifecycle, Wails window, and binding generation. Wails builds the root package, so the desktop entrypoint stays at the root.

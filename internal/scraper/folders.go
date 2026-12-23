@@ -59,6 +59,16 @@ func (l saveLayout) yearStart(location *time.Location) time.Time {
 	return time.Date(year, time.January, 1, 0, 0, 0, 0, location)
 }
 
+// yearEnd is 31 December of the year a chosen folder is named for, with month
+// folders on, or zero.
+func (l saveLayout) yearEnd(location *time.Location) time.Time {
+	start := l.yearStart(location)
+	if start.IsZero() {
+		return start
+	}
+	return start.AddDate(1, 0, -1)
+}
+
 // folderYear is the year a folder is named for, such as 2026, or 0.
 func folderYear(folder string) int {
 	name := filepath.Base(filepath.Clean(folder))

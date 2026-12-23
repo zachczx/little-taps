@@ -13,12 +13,14 @@ import (
 	"little-taps/internal/alert"
 )
 
-// Mode names a scrape: activity photos or attendance photos.
+// Mode names a scrape: activity photos, attendance photos or the chat with
+// the school.
 type Mode string
 
 const (
 	ActivityMode        Mode = "activity"
 	AttendanceMode      Mode = "attendance"
+	MessagesMode        Mode = "messages"
 	MaxItems                 = 10000
 	MaxDownloadAttempts      = 10
 	MaxStallAfter            = 24 * time.Hour
@@ -43,12 +45,16 @@ const (
 // Options is the interface-independent input to the Go scraper.
 // The CLI parses flags into it; the desktop bridge translates its form into it.
 type Options struct {
-	Mode             Mode
-	Serial           string
-	ADBPath          string
-	Output           string
-	Date             string
-	StartTime        string
+	Mode    Mode
+	Serial  string
+	ADBPath string
+	Output  string
+	// Date is the day of an activity run's photos, or the first day a messages
+	// run saves.
+	Date      string
+	StartTime string
+	// Until is the date an attendance run, which goes back in time, ends at, or
+	// the last day a messages run saves; empty means up to the newest message.
 	Until            string
 	Profile          string
 	MaxItems         int
@@ -97,7 +103,7 @@ type Options struct {
 
 // toastPhoto is the photo event saved, if the finished toast may show it.
 func (o Options) toastPhoto(event Event) string {
-	if !o.AlertPhoto || event.Kind != "saved" || isVideoExt(filepath.Ext(event.File)) {
+	if !o.AlertPhoto || event.Kind != "saved" || !isPhotoExt(filepath.Ext(event.File)) {
 		return ""
 	}
 	return event.File
@@ -139,6 +145,8 @@ func DefaultOptions(mode Mode) Options {
 		options.Output, options.MaxItems = "downloaded_photos", 100
 		options.SkipWeekends = true
 		options.SkipHolidays = true
+	case MessagesMode:
+		options.Output, options.MaxItems = "downloaded_chat", 500
 	}
 	return options
 }
@@ -150,9 +158,9 @@ func Prepare(options Options) (Plan, error) {
 	options.Output = strings.TrimSpace(options.Output)
 	plan := Plan{options: options}
 	switch options.Mode {
-	case ActivityMode, AttendanceMode:
+	case ActivityMode, AttendanceMode, MessagesMode:
 	default:
-		return Plan{}, errors.New("choose Activity or Attendance")
+		return Plan{}, errors.New("choose Activity, Attendance or Messages")
 	}
 	if options.Serial == "" {
 		return Plan{}, errors.New("choose an ADB device")
@@ -223,6 +231,19 @@ func Prepare(options Options) (Plan, error) {
 				return Plan{}, err
 			}
 			plan.until = until
+		}
+	case MessagesMode:
+		first, last, err := messagesRange(options.Date, options.Until)
+		if err != nil {
+			return Plan{}, err
+		}
+		for _, day := range []time.Time{first, last} {
+			if day.IsZero() {
+				continue
+			}
+			if err := plan.layout().outsideYear(day); err != nil {
+				return Plan{}, err
+			}
 		}
 	}
 	return plan, nil
@@ -334,6 +355,9 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 		}
 		return runAttendance(ctx, adb, undated, plan.profile, plan.layout(), plan.options.MaxItems,
 			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter, hooks)
+	case MessagesMode:
+		return runMessages(ctx, adb, undated, plan.layout(), plan.options.Date, plan.options.Until, plan.options.MaxItems,
+			plan.options.DownloadAttempts, notify, plan.options.StallAfter)
 	default:
 		return fmt.Errorf("unsupported scrape mode %q", plan.options.Mode)
 	}
