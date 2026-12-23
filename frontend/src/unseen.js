@@ -47,7 +47,7 @@ export function byDay(paths) {
 }
 
 // Whether a file is a feed run's picture of a post, not a photo from one.
-function isPost(path) {
+export function isPost(path) {
   return /_post(-\d+)?\.jpg$/i.test(path);
 }
 
@@ -58,7 +58,7 @@ export function countNew(paths) {
   return [
     [paths.length - videos - posts, 'photo'],
     [videos, 'video'],
-    [posts, 'post picture']
+    [posts, 'post']
   ]
     .filter(([count]) => count)
     .map(([count, what]) => `${count} new ${what}${count === 1 ? '' : 's'}`)

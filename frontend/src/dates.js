@@ -112,8 +112,8 @@ export function describeStep(message) {
   }
   if (post?.does === 'opening') return `Opening ${post.name}, ${post.holds}`;
   if (post?.does === 'already') return `${post.name}, ${post.holds} already saved`;
-  if (post?.does === 'pictured') return `${post.name}, picture of the post saved`;
-  if (post?.does === 'kept') return `${post.name}, picture already saved`;
+  if (post?.does === 'pictured') return `${post.name}, post saved`;
+  if (post?.does === 'kept') return `${post.name}, post already saved`;
   if (post?.does === 'empty') return `${post.name}, no photos`;
   const read = /^Attendance (\S+): sign-in "(.*?)", sign-out "(.*?)"$/.exec(message);
   if (!read) return humaniseDates(message);
@@ -126,8 +126,8 @@ const postLines = Object.entries({
   saved: `^Saved (?<what>photo|video) (?<number>\\d+) of (?<total>\\d+) from ${post}$`,
   opening: `^Opening ${post} on \\S+: (?<holds>.+)$`,
   already: `^Already saved ${post} on \\S+ \\((?<holds>.+)\\)$`,
-  pictured: `^Pictured the post ${post}$`,
-  kept: `^Already saved the picture of ${post}$`,
+  pictured: `^(?:Saved|Pictured) the post ${post}$`,
+  kept: `^Already saved the (?:post|picture of) ${post}$`,
   empty: `^${post} on \\S+ has no photos$`
 }).map(([does, pattern]) => [does, new RegExp(pattern)]);
 
@@ -161,7 +161,9 @@ export function readPost(message) {
 // saved attendance photo names its day, which the scraper's message leaves out.
 export function describeEvent(event) {
   if (event.kind === 'error') return describeFailure(event.message);
-  if (readPost(event.message)?.does === 'saved') return describeStep(event.message);
+  if (['saved', 'pictured'].includes(readPost(event.message)?.does)) {
+    return describeStep(event.message);
+  }
   const activity = /^Saved activity photo (\d+)(, a video)?$/.exec(event.message);
   if (activity) return `${activity[2] ? 'Video' : 'Photo'} ${activity[1]}`;
   const read = /^Saved (sign-in|sign-out) attendance photo$/.exec(event.message);

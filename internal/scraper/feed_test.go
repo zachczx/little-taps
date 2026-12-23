@@ -1172,3 +1172,49 @@ func TestViewerSwipeTurnsThePageAtAnySpeed(t *testing.T) {
 		t.Fatalf("the viewer swipe drags %d px, want at least %d", drag, least)
 	}
 }
+
+// The app can list the same post twice in a row. The run has to follow the second
+// one down the feed, not find the first again.
+func TestActivityFeedPassesAPostListedTwice(t *testing.T) {
+	t.Parallel()
+	twice := func(again int) []fakePost {
+		return []fakePost{
+			{date: "2026-12-02", clock: "13:23", title: "Friends", photos: 2},
+			{date: "2026-11-17", clock: "14:53", title: "Numeracy", photos: 9},
+			{date: "2026-11-17", clock: "14:53", title: "Numeracy", photos: again},
+			{date: "2026-11-16", clock: "12:59", title: "Facts", photos: 1},
+			{date: "2026-10-30", clock: "09:00", title: "Older", photos: 9},
+			{date: "2026-10-01", clock: "09:00", title: "Oldest", photos: 9},
+		}
+	}
+	for _, test := range []struct {
+		name, month      string
+		again, downloads int
+		warned           bool
+	}{
+		{"in the month", "2026-11", 9, 10, false},
+		{"past the month", "2026-12", 9, 2, false},
+		{"with other photos", "2026-11", 6, 10, true},
+	} {
+		for _, overshoot := range []int{0, 20} {
+			t.Run(fmt.Sprintf("%s, overshoot %d", test.name, overshoot), func(t *testing.T) {
+				t.Parallel()
+				feed := newFakeFeed(t, twice(test.again))
+				feed.overshoot = overshoot
+				events, err := runFakeFeed(t, feed, t.TempDir(), test.month, 100)
+				if err != nil {
+					t.Fatalf("%v\n%v", err, events)
+				}
+				if feed.downloads != test.downloads {
+					t.Errorf("downloaded %d photos, want %d", feed.downloads, test.downloads)
+				}
+				warned := slices.ContainsFunc(events, func(e Event) bool {
+					return e.Kind == "warning" && strings.Contains(e.Message, "with 9 photos and again with 6")
+				})
+				if warned != test.warned {
+					t.Errorf("warned = %v\n%v", warned, events)
+				}
+			})
+		}
+	}
+}

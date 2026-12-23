@@ -392,6 +392,8 @@ type feedRun struct {
 	// done holds the posts already saved or checked, which the feed may list
 	// again.
 	done map[string]bool
+	// counts is how many photos each post in done has.
+	counts map[string]int
 	// lowered holds the posts the run moved the feed back for once, and shots
 	// counts the pictures of posts saved.
 	lowered map[string]bool
@@ -430,7 +432,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	run := &feedRun{
 		adb: adb, undated: undated, layout: layout, first: first, last: last, resumed: from != "",
 		maxPhotos: maxPhotos, attempts: attempts, postsOnly: postsOnly,
-		minuteUse: map[string]int{}, ordinals: map[string]int{}, done: map[string]bool{}, lowered: map[string]bool{},
+		minuteUse: map[string]int{}, ordinals: map[string]int{}, done: map[string]bool{}, counts: map[string]int{}, lowered: map[string]bool{},
 	}
 	if check {
 		if run.check, err = newFeedCheck(layout.root, first, last, adb.emit); err != nil {
@@ -721,7 +723,11 @@ func (r *feedRun) walk(ctx context.Context, anchor feedAnchor) (string, error) {
 		if err := r.returnTo(ctx, end, past); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Reached posts from %s, before %s; saved %s from %d posts", older.Format("2006-01-02"), r.first.Format("January 2006"), r.savedCount(), r.posts), nil
+		read := fmt.Sprintf("from %d posts", r.posts)
+		if r.postsOnly {
+			read = fmt.Sprintf("of the %d read", r.posts)
+		}
+		return fmt.Sprintf("Reached posts from %s, before %s; saved %s %s", older.Format("2006-01-02"), r.first.Format("January 2006"), r.savedCount(), read), nil
 	}
 walking:
 	for {
@@ -775,6 +781,9 @@ walking:
 			continue
 		}
 		date := anchor.date
+		// on is where the anchor is on screen. The app can list the same post twice
+		// in a row, and looking for the second one again would find the first.
+		on := at
 		for i := at; i < len(screen.posts); i++ {
 			post := screen.posts[i]
 			if i > at {
@@ -803,6 +812,7 @@ walking:
 			} else if anchor.handled {
 				continue
 			}
+			on = i
 			inRange := !date.After(r.last) && !date.Before(r.first)
 			if inRange && !r.done[donePost(date, post)] {
 				lower, err := r.needsLowering(screen, post, date)
@@ -847,11 +857,12 @@ walking:
 				// Bring the post up the screen to see all of it.
 				anchor = feedAnchor{key: post.key(), date: date}
 			case r.done[donePost(date, post)]:
+				r.noteRepeat(date, post)
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
 				continue
 			case r.check != nil:
 				r.check.add(date, post.photos)
-				r.done[donePost(date, post)] = true
+				r.setDone(date, post)
 				r.posts++
 				r.monitor.Progress()
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
@@ -862,13 +873,13 @@ walking:
 				} else if err != nil {
 					return "", err
 				}
-				r.done[donePost(date, post)] = true
+				r.setDone(date, post)
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
 				continue walking
 			}
 			break
 		}
-		post := screen.posts[screen.find(anchor.key)]
+		post := screen.posts[on]
 		header := post.header.Min.Y - screen.list.Min.Y
 		distance := header - feedHeaderRoom
 		if !anchor.handled && r.check == nil {
@@ -999,6 +1010,25 @@ func sameFeedPost(a, b string) bool {
 // donePost names a post in feedRun.done.
 func donePost(date time.Time, post feedPost) string {
 	return date.Format("2006-01-02") + "\x1f" + post.key()
+}
+
+// setDone notes that a post was saved or checked.
+func (r *feedRun) setDone(date time.Time, post feedPost) {
+	r.done[donePost(date, post)] = true
+	r.counts[donePost(date, post)] = post.photos
+}
+
+// noteRepeat warns once when a post the run passes over, as one it already read,
+// has another number of photos, so it may be a post of its own.
+func (r *feedRun) noteRepeat(date time.Time, post feedPost) {
+	key := donePost(date, post)
+	had, ok := r.counts[key]
+	if !ok || had == post.photos {
+		return
+	}
+	delete(r.counts, key)
+	day := date.Format("2006-01-02")
+	r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("The app lists %s on %s with %d photos and again with %d; only the first was read, so check the other in the app", post.label(), day, had, post.photos), Current: day, Saved: r.saved})
 }
 
 // ordinal numbers the posts at one date and minute in feed order, from 0, so

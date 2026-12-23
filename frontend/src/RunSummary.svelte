@@ -35,7 +35,7 @@
       return missing ? `${missing} photo${missing === 1 ? '' : 's'} missing` : 'No photos missing';
     }
     if (added(sum)) return `${countSaved(sum)} saved`;
-    return run.posts ? 'No new post pictures' : 'No new photos';
+    return run.posts ? 'No new posts' : 'No new photos';
   });
   let tone = $derived(
     run.check?.missing ? 'attention' : run.status === 'stopped' ? 'stopped' : 'done'
@@ -110,7 +110,7 @@
             <button
               type="button"
               onclick={() => onView(pictures, index)}
-              aria-label={`View new photo ${index + 1} of ${pictures.length}`}
+              aria-label={`View new ${run.posts ? 'post' : 'photo'} ${index + 1} of ${pictures.length}`}
             >
               <img
                 src={photoURL('thumb', folder, path, 160)}
@@ -187,6 +187,12 @@
         </section>
       {/if}
 
+      {#if run.pictured}
+        <p class="summary-noted">
+          Also saved {run.pictured === 1 ? '1 post' : `${run.pictured} posts`}, for the text.
+        </p>
+      {/if}
+
       {#if sum.noted}
         <p class="summary-noted">
           {sum.noted === 1
@@ -212,7 +218,7 @@
       </button>
       {#if pictures.length}
         <button class="button secondary" type="button" onclick={() => onView(pictures, 0)}>
-          {run.posts ? 'View pictures' : 'View photos'}
+          {run.posts ? 'View posts' : 'View photos'}
         </button>
       {/if}
       <button class="button primary" type="button" onclick={onClose}>Done</button>

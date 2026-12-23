@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import { dayMonth, shortDate } from './dates.js';
+  import { countActivity } from './stock.js';
 
   // The top of the centre pane: what is left to save, and the one button that
   // saves it. action is 'gaps', 'today' or '' for what that button would save, and
@@ -18,7 +19,7 @@
   } = $props();
 
   let activity = $derived(stock.activity ?? []);
-  let photos = $derived(activity.reduce((sum, day) => sum + day.photos, 0));
+  let counts = $derived(countActivity(activity));
 
   let title = $derived.by(() => {
     if (mode === 'activity') {
@@ -74,9 +75,7 @@
       </div>
     {:else if mode === 'activity' && activity.length}
       <p>
-        {photos} photo{photos === 1 ? '' : 's'} on {activity.length} day{activity.length === 1
-          ? ''
-          : 's'}
+        {counts.items} on {counts.days}
       </p>
     {:else if title === 'Nothing saved yet'}
       <p>Choose where to start in Run options.</p>

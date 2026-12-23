@@ -90,7 +90,7 @@ type Options struct {
 	// FeedCheck makes a feed run save nothing: it reads how many photos the
 	// months' posts have and compares each day with the photos in Output.
 	FeedCheck bool
-	// FeedPosts makes a feed run save only the pictures of posts: it opens no
+	// FeedPosts makes a feed run save only the posts, each as a screenshot: it opens no
 	// post, and leaves the photos in Output as they are.
 	FeedPosts bool
 }
@@ -186,10 +186,10 @@ func Prepare(options Options) (Plan, error) {
 			return Plan{}, errors.New("checking saved photos needs a feed run")
 		}
 		if options.FeedPosts && !options.Feed {
-			return Plan{}, errors.New("saving only post pictures needs a feed run")
+			return Plan{}, errors.New("saving only posts needs a feed run")
 		}
 		if options.FeedPosts && options.FeedCheck {
-			return Plan{}, errors.New("a feed run either checks saved photos or saves post pictures, not both")
+			return Plan{}, errors.New("a feed run either checks saved photos or saves only posts, not both")
 		}
 		if options.Feed {
 			first, last, err := feedRange(options.Month, options.FeedUntil, options.FeedFrom)
