@@ -702,8 +702,14 @@ func (r *feedRun) walk(ctx context.Context, anchor feedAnchor) (string, error) {
 	// older is the first day before the chosen months, once the run is past
 	// them and only looks for posts listed out of order.
 	older := time.Time{}
-	reached := func() string {
-		return fmt.Sprintf("Reached posts from %s, before %s; saved %d photos from %d posts", older.Format("2006-01-02"), r.first.Format("January 2006"), r.saved, r.posts)
+	// end is the post listed just before the older ones, and past counts the
+	// scrolls made since.
+	end, past := feedAnchor{}, 0
+	reached := func() (string, error) {
+		if err := r.returnTo(ctx, end, past); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Reached posts from %s, before %s; saved %d photos from %d posts", older.Format("2006-01-02"), r.first.Format("January 2006"), r.saved, r.posts), nil
 	}
 walking:
 	for {
@@ -735,7 +741,7 @@ walking:
 				r.check.reportAfter(oldest)
 			}
 			if !older.IsZero() {
-				return reached(), nil
+				return reached()
 			}
 			return "Reached the end of the feed", nil
 		}
@@ -775,7 +781,7 @@ walking:
 						if err := r.goBack(date, day); err != nil {
 							if !older.IsZero() {
 								// The chosen months were already read.
-								return reached(), nil
+								return reached()
 							}
 							return "", err
 						}
@@ -796,13 +802,18 @@ walking:
 			case date.Before(r.first):
 				if older.IsZero() {
 					older = date
+					if i > at {
+						// All of its header is on screen by now, so its key
+						// has the title and body.
+						end = feedAnchor{key: screen.posts[i-1].key(), date: anchor.date}
+					}
 					if r.check != nil {
 						r.check.reportAfter(date)
 					}
 					r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Reached %s; reading on for posts of %s listed among older ones", date.Format("2006-01-02"), feedMonths(r.first, r.last)), Current: date.Format("2006-01-02"), Saved: r.saved})
 				}
 				if date.Before(r.first.AddDate(0, 0, -feedLookPast)) {
-					return reached(), nil
+					return reached()
 				}
 				anchor = feedAnchor{key: post.key(), date: date, handled: true}
 				continue
@@ -838,10 +849,80 @@ walking:
 		}
 		previous = screen.signature()
 		scrolled = int(float64(min(distance, feedMaxScroll)) * reach)
+		if !older.IsZero() {
+			past++
+		}
 		if err := r.scroll(ctx, screen, scrolled); err != nil {
 			return "", err
 		}
 	}
+}
+
+// returnTo scrolls the feed back to end, the last post before the older ones a
+// run reads on through, and leaves it at the top of the list. The first whole
+// date band on screen is then of the older days, so a run of the month before
+// starts from its newest day, and another run of the same month goes back up
+// for its own. past is how many scrolls the run made below end.
+//
+// Everything is saved by now, so a post that is not found again is only a
+// warning.
+func (r *feedRun) returnTo(ctx context.Context, end feedAnchor, past int) error {
+	if end.key == "" {
+		return nil
+	}
+	day := end.date.Format("2006-01-02")
+	r.adb.emit(Event{Kind: "progress", Message: "Scrolling back to the last post of " + end.date.Format("January 2006"), Current: day, Saved: r.saved})
+	err := r.scrollBackTo(ctx, end.key, 2*past+10)
+	if err == nil || ctx.Err() != nil {
+		return err
+	}
+	r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not scroll the feed back to the last post on %s: %v", day, err), Current: day, Saved: r.saved})
+	return nil
+}
+
+// scrollBackTo scrolls the feed back until the post with key is at the top of
+// the list, or as near to it as a feed that ends soon after lets it go, in at
+// most limit scrolls.
+func (r *feedRun) scrollBackTo(ctx context.Context, key string, limit int) error {
+	found, reach := false, 1.0
+	// raised is the screen before the last scroll that brought the post up.
+	raised := ""
+	for range limit {
+		screen, err := r.readFeed(ctx)
+		if err != nil {
+			return err
+		}
+		// The whole key has to match. A post at the bottom of the screen
+		// without its title yet could be another one by the same teacher. A
+		// header at the very top may be cut off, so it counts as gone past.
+		below, whole := 0, false
+		for _, post := range screen.posts {
+			if post.hasHeader && post.key() == key {
+				found = true
+				below = post.header.Min.Y - screen.list.Min.Y
+				whole = below > 0
+			}
+		}
+		distance := -feedMaxScroll
+		switch {
+		case whole:
+			below -= feedHeaderRoom
+			if below < 100 || screen.signature() == raised {
+				return nil
+			}
+			raised = screen.signature()
+			distance = int(float64(min(below, feedMaxScroll)) * reach)
+		case found:
+			// The last scroll went past it: move back a little, and scroll
+			// less from now on.
+			reach = max(0.25, reach/2)
+			distance = -600
+		}
+		if err := r.scroll(ctx, screen, distance); err != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("it was not at the top of the list after %d scrolls", limit)
 }
 
 // find is the index of the post with key whose header is on screen, or -1.
