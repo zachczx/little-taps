@@ -1349,7 +1349,7 @@
     }
     if (
       event.kind === 'saved' ||
-      (event.kind === 'warning' && event.file) ||
+      (['warning', 'progress'].includes(event.kind) && event.file) ||
       ['finished', 'stopped', 'error'].includes(event.kind)
     ) {
       stockRefresh += 1;

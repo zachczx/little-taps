@@ -480,7 +480,9 @@
     if (newDays.has(cell.key)) named += `, ${newDays.get(cell.key)} new`;
     if (mode === 'activity') {
       const count = cell.record?.photos ?? 0;
-      return `${named}: ${count ? `${count} photo${count === 1 ? '' : 's'}` : 'nothing saved'}`;
+      const posts = cell.record?.posts?.length ?? 0;
+      if (!count && posts) return `${named}: ${plural(posts, 'post')} without photos`;
+      return `${named}: ${count ? plural(count, 'photo') : 'nothing saved'}`;
     }
     if (busy && cell.key === current) named += ', being read now';
     if (cell.halves) {
@@ -683,6 +685,11 @@
                         <span class="day-count">
                           <strong>{cell.record.photos}</strong>
                           <span>photo{cell.record.photos === 1 ? '' : 's'}</span>
+                        </span>
+                      {:else if cell.record?.posts?.length}
+                        <span class="day-count">
+                          <strong>{cell.record.posts.length}</strong>
+                          <span>post{cell.record.posts.length === 1 ? '' : 's'}</span>
                         </span>
                       {/if}
                       <span class="day-number">{cell.day}</span>
