@@ -232,7 +232,39 @@ kbd {
   border-radius: var(--radius-full);
 }
 .run-state.active .state-dot {
+  position: relative;
   background: var(--color-action);
+}
+/* The ring the dot gives off as the run gets somewhere. It is gone by the time it
+   reaches the words. */
+.run-state.active .state-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: inherit;
+  opacity: 0;
+}
+/* The same pulse under two names, since only a new name plays it again. */
+@keyframes pulse-odd {
+  from {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+@keyframes pulse-even {
+  from {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.4);
+  }
 }
 .run-state.waiting {
   background: var(--color-alert-fill);
@@ -3368,6 +3400,12 @@ input.slider:disabled {
   }
   .progress-fill {
     transition: width 300ms var(--ease-move);
+  }
+  .run-state.active .pulse-odd::after {
+    animation: pulse-odd var(--pulse) cubic-bezier(0.2, 0.6, 0.3, 1);
+  }
+  .run-state.active .pulse-even::after {
+    animation: pulse-even var(--pulse) cubic-bezier(0.2, 0.6, 0.3, 1);
   }
   .setup > * {
     animation: enter-left 150ms cubic-bezier(0, 0, 0, 1);
