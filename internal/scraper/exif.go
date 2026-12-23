@@ -43,7 +43,15 @@ var errNotJPEG = errors.New("not a JPEG file")
 
 // stampPhoto sets a photo's EXIF capture dates and its file times to stamp.
 // A file that is not a JPEG gets only file times; exif reports which happened.
+// A video carries the time it was recorded, which is kept: it gets only file
+// times too, and exif is true since there is nothing left to write.
 func stampPhoto(file string, stamp time.Time) (exif bool, err error) {
+	if isVideoExt(filepath.Ext(file)) {
+		if err := setAllFileTimes(file, stamp); err != nil {
+			return false, fmt.Errorf("set file times on %s: %w", file, err)
+		}
+		return true, nil
+	}
 	err = writeJPEGDates(file, stamp)
 	switch {
 	case errors.Is(err, errNotJPEG):

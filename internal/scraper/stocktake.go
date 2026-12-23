@@ -31,11 +31,13 @@ type AttendanceDay struct {
 	SignOut *AttendanceEntry `json:"signOut,omitempty"`
 }
 
-// ActivityDay counts the activity photos a folder holds for one date.
+// ActivityDay counts the activity photos and videos a folder holds for one date.
 type ActivityDay struct {
 	Date   string   `json:"date"`
 	Photos int      `json:"photos"`
 	Files  []string `json:"files,omitempty"`
+	// NotSaved lists the notes for videos that could not be saved.
+	NotSaved []string `json:"notSaved,omitempty"`
 }
 
 // Stocktake lists what a save folder already holds, read from filenames.
@@ -84,6 +86,7 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 	result.Months = months
 	attendance := map[string]*AttendanceDay{}
 	activity := map[string][]string{}
+	notSaved := map[string][]string{}
 	for _, file := range files {
 		name := file.name
 		switch mode {
@@ -115,7 +118,11 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 			}
 		case ActivityMode:
 			date, ok := parseActivityName(name)
+			noted := false
 			if !ok {
+				date, noted = parseNotSavedNote(name)
+			}
+			if !ok && !noted {
 				result.Other++
 				continue
 			}
@@ -125,7 +132,11 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 			if file.month == 0 {
 				result.Unfiled++
 			}
-			activity[date] = append(activity[date], file.path)
+			if noted {
+				notSaved[date] = append(notSaved[date], file.path)
+			} else {
+				activity[date] = append(activity[date], file.path)
+			}
 		}
 	}
 	for _, day := range attendance {
@@ -134,7 +145,14 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 	sort.Slice(result.Attendance, func(i, j int) bool { return result.Attendance[i].Date < result.Attendance[j].Date })
 	for date, dayFiles := range activity {
 		sort.Strings(dayFiles)
-		result.Activity = append(result.Activity, ActivityDay{Date: date, Photos: len(dayFiles), Files: dayFiles})
+		sort.Strings(notSaved[date])
+		result.Activity = append(result.Activity, ActivityDay{Date: date, Photos: len(dayFiles), Files: dayFiles, NotSaved: notSaved[date]})
+	}
+	for date, notes := range notSaved {
+		if _, ok := activity[date]; !ok {
+			sort.Strings(notes)
+			result.Activity = append(result.Activity, ActivityDay{Date: date, NotSaved: notes})
+		}
 	}
 	sort.Slice(result.Activity, func(i, j int) bool { return result.Activity[i].Date < result.Activity[j].Date })
 	return result, nil
@@ -233,7 +251,7 @@ func parseAttendanceName(name string) (date, side string, entry AttendanceEntry,
 
 // parseActivityName reads YYYY-MM-DD_HHMMSS_NNN.ext.
 func parseActivityName(name string) (string, bool) {
-	if !isPhotoExt(filepath.Ext(name)) {
+	if ext := filepath.Ext(name); !isPhotoExt(ext) && !isVideoExt(ext) {
 		return "", false
 	}
 	parts := strings.Split(strings.TrimSuffix(name, filepath.Ext(name)), "_")

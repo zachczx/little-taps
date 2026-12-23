@@ -34,3 +34,8 @@ export function photoURL(kind, folder, path, width, keep = false) {
   if (keep) query.set('keep', '1');
   return `/${kind}?${query}`;
 }
+
+// Whether a saved file is a video, which has no thumbnail and opens in the default app.
+export function isVideo(path) {
+  return /\.(mp4|mov|3gp)$/i.test(path);
+}

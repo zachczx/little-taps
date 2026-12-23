@@ -147,6 +147,8 @@ type fakePost struct {
 	photos             int
 	// repeats lists the photos, from 0, that are the same as the one before.
 	repeats []int
+	// videos lists the items, from 0, that are videos.
+	videos []int
 }
 
 // colour is what photo i of post n shows.
@@ -197,6 +199,19 @@ type fakeFeed struct {
 	blurShots    int
 	removed      []string
 	photoColours map[string]color.RGBA
+
+	// player is the app's separate screen for a post that starts with a video.
+	player bool
+	// videoFault is how saving a video goes wrong: "nothing" downloads none,
+	// "cut" stops half-way, "uncopied" leaves out the copy in Movies, "no
+	// button" hides the save button and "closed" does not open the player.
+	videoFault string
+	// stuckOnVideo keeps the viewer from leaving a video's page.
+	stuckOnVideo bool
+	// arriving is a video still downloading, and arrived how much of it has.
+	arriving string
+	arrived  int
+	modified map[string]int64
 }
 
 const (
@@ -239,14 +254,23 @@ func node(id, text string, r image.Rectangle, children string) string {
 }
 
 func (f *fakeFeed) dump() string {
-	if f.viewer {
+	if f.viewer || f.player {
 		box := ""
 		if f.notice > 0 {
 			f.notice--
 			box = `<node resource-id="" text="saved to phone" bounds="[529,1636][814,1693]" />`
 		}
-		return `<hierarchy>` + box + node("gvp_gallery", "", image.Rect(0, 0, 1344, 2920), "") +
-			node("iv_close", "", image.Rect(45, 45, 165, 165), "") + node("iv_save", "", image.Rect(1194, 2740, 1314, 2860), "") + `</hierarchy>`
+		shown, save := "", node("iv_save", "", image.Rect(1194, 2740, 1314, 2860), "")
+		if f.onVideo() {
+			shown, save = node("videoController1", "", image.Rect(0, 0, 1344, 2920), ""), node("iv_save", "", image.Rect(1194, 2590, 1314, 2710), "")
+			if f.videoFault == "no button" {
+				save = ""
+			}
+		}
+		if f.viewer {
+			shown = node("gvp_gallery", "", image.Rect(0, 0, 1344, 2920), shown)
+		}
+		return `<hierarchy>` + box + shown + node("iv_close", "", image.Rect(45, 45, 165, 165), "") + save + `</hierarchy>`
 	}
 	names := []string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}
 	var posts strings.Builder
@@ -267,6 +291,9 @@ func (f *fakeFeed) dump() string {
 		for p := 0; p < min(post.photos, 9); p++ {
 			x, y := 180+(p%3)*378, top+326+(p/3)*378
 			add("photo_"+names[p], "", image.Rect(x, y, x+348, y+348))
+			if p < 3 && slices.Contains(post.videos, p) {
+				add("img_video_play_"+names[p], "", image.Rect(x+122, y+123, x+226, y+225))
+			}
 		}
 		if post.photos > 9 {
 			add("tv_pic_num", fmt.Sprintf("Total %d", post.photos), image.Rect(1044, top+326+2*378+150, 1175, top+326+2*378+199))
@@ -298,6 +325,11 @@ func (f *fakeFeed) pages() string {
 	var out strings.Builder
 	for i := min(f.photo+1, f.posts[f.post].photos-1); i >= max(0, f.photo-1); i-- {
 		fmt.Fprintf(&out, "        mRetainInstance=false mUserVisibleHint=%t\n", i == f.photo)
+		fmt.Fprintf(&out, "        mContainer=com.taidii.diibear.view.GalleryViewPager{4ff4f0d VFED...L. ........ 0,0-1344,2920 #7f0902a6 app:id/gvp_gallery}\n")
+		if slices.Contains(f.posts[f.post].videos, i) {
+			fmt.Fprintf(&out, "        mView=android.widget.RelativeLayout{5d1c2aa V.E...... ........ %d,0-%d,2920}\n", i*1344, (i+1)*1344)
+			continue
+		}
 		fmt.Fprintf(&out, "        mView=com.taidii.diibear.view.UrlTouchImageView{f87cd13 V.E....L. ........ %d,0-%d,2920 #7f090c89 app:id/urltouchiv}\n", i*1344, (i+1)*1344)
 	}
 	return out.String()
@@ -341,8 +373,11 @@ func (f *fakeFeed) screenshot() []byte {
 }
 
 func (f *fakeFeed) tap(x, y int) {
-	if f.viewer {
+	if f.viewer || f.player {
 		switch {
+		case f.onVideo() && x >= 1194 && x <= 1314 && y >= 2590 && y <= 2710:
+			f.saveVideo()
+		case f.onVideo() && y > 165: // nothing there for a video
 		case x >= 1194 && x <= 1314 && y >= 2740 && y <= 2860:
 			f.saveTaps++
 			if !f.quiet {
@@ -355,14 +390,16 @@ func (f *fakeFeed) tap(x, y int) {
 			f.photoColours[name] = fill
 			f.order = append([]string{name}, f.order...)
 		case x >= 45 && x <= 165 && y >= 45 && y <= 165:
-			f.viewer = false
+			f.viewer, f.player = false, false
 		}
 		return
 	}
 	for i := range f.posts {
 		top := f.screenY(f.tops[i])
 		if image.Pt(x, y).In(image.Rect(180, top+326, 528, top+674)) {
-			f.viewer, f.post, f.photo = true, i, 0
+			f.post, f.photo = i, 0
+			f.player = slices.Contains(f.posts[i].videos, 0) && f.videoFault != "closed"
+			f.viewer = !slices.Contains(f.posts[i].videos, 0)
 			return
 		}
 	}
@@ -378,6 +415,8 @@ func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
 		return []byte("mCurrentFocus=Window{1 u0 " + appPackageName + "/.MainActivity}\n"), nil
 	case strings.Contains(cmd, "uiautomator dump"):
 		return []byte(f.dump()), nil
+	case cmd == "shell "+videoListCommand:
+		return []byte(f.listVideos()), nil
 	case cmd == "shell "+viewerPageCommand:
 		return []byte(f.pages()), nil
 	case cmd == "exec-out screencap -p":
@@ -393,7 +432,8 @@ func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
 		if f.viewer {
 			f.viewerSwipes++
 		}
-		if f.viewer && f.notice == 0 && f.lagEvery > 0 && f.viewerSwipes%f.lagEvery == 0 {
+		if f.viewer && f.stuckOnVideo && f.onVideo() {
+		} else if f.viewer && f.notice == 0 && f.lagEvery > 0 && f.viewerSwipes%f.lagEvery == 0 {
 			f.late = 3
 		} else if f.viewer && f.notice == 0 && (f.loseEvery == 0 || f.viewerSwipes%f.loseEvery != 0) {
 			f.photo = min(f.photo+1, f.posts[f.post].photos-1)
@@ -412,7 +452,7 @@ func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
 		}
 		return nil, nil
 	case cmd == "shell input keyevent 4":
-		f.viewer = false
+		f.viewer, f.player = false, false
 		return nil, nil
 	case strings.HasPrefix(cmd, "shell ls -1 -t -- "):
 		return []byte(strings.Join(f.order, "\n") + "\n"), nil
@@ -595,9 +635,9 @@ func TestParseViewerPage(t *testing.T) {
 		page viewerPage
 		ok   bool
 	}{
-		"first":          {other + page(true, 0, 1344) + page(false, 1344, 2688), viewerPage{0, false}, true},
-		"out of order":   {page(false, 1344, 2688) + other + page(false, 4032, 5376) + page(true, 2688, 4032), viewerPage{2, false}, true},
-		"last of two":    {page(false, 0, 1344) + page(true, 1344, 2688), viewerPage{1, true}, true},
+		"first":          {other + page(true, 0, 1344) + page(false, 1344, 2688), viewerPage{index: 0, last: false}, true},
+		"out of order":   {page(false, 1344, 2688) + other + page(false, 4032, 5376) + page(true, 2688, 4032), viewerPage{index: 2, last: false}, true},
+		"last of two":    {page(false, 0, 1344) + page(true, 1344, 2688), viewerPage{index: 1, last: true}, true},
 		"none on show":   {other + page(false, 0, 1344), viewerPage{}, false},
 		"two on show":    {page(true, 0, 1344) + page(true, 1344, 2688), viewerPage{}, false},
 		"not laid out":   {page(true, 0, 0), viewerPage{}, false},

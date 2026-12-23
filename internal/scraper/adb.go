@@ -59,6 +59,10 @@ func newADB(serial, executable string) *adbClient {
 }
 
 func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
+	return a.runWithin(ctx, a.timeout, args...)
+}
+
+func (a *adbClient) runWithin(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
 	if a.runFn != nil {
 		return a.runFn(ctx, args...)
 	}
@@ -66,7 +70,7 @@ func (a *adbClient) run(ctx context.Context, args ...string) ([]byte, error) {
 		started := time.Now()
 		defer func() { a.trace(fmt.Sprintf("%s: %d ms", traceCommand(args), time.Since(started).Milliseconds())) }()
 	}
-	callCtx, cancel := context.WithTimeout(ctx, a.timeout)
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	fullArgs := append([]string{"-s", a.serial}, args...)
 	cmd := exec.CommandContext(callCtx, a.executable, fullArgs...)
@@ -362,7 +366,9 @@ func (a *adbClient) waitStableSize(ctx context.Context, remote string, wait time
 }
 
 func (a *adbClient) pull(ctx context.Context, remote, local string, expectedSize int64) error {
-	if _, err := a.run(ctx, "pull", remote, local); err != nil {
+	// A video can be large, so allow a second more for each megabyte.
+	timeout := a.timeout + time.Duration(expectedSize>>20)*time.Second
+	if _, err := a.runWithin(ctx, timeout, "pull", remote, local); err != nil {
 		return err
 	}
 	info, err := os.Stat(local)
