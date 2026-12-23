@@ -109,7 +109,11 @@ func TestParseScrapeArgs(t *testing.T) {
 	if err != nil || !feed.Feed || feed.Month != "2026-11" || feed.Date != "" || feed.MaxItems != 2000 {
 		t.Fatalf("--feed was not read: %+v, %v", feed, err)
 	}
-	for _, args := range [][]string{{}, {"other"}, {"activity"}, {"activity", "--feed"}, {"activity", "--check", "2025-12-19"}, {"activity", "--until", "2025-11", "2025-12-19"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
+	messages, _, err := ParseScrapeArgs([]string{"messages", "--until", "2026-12-20", "--max-files", "30", "2026-12-01"})
+	if err != nil || messages.Mode != scraper.MessagesMode || messages.Date != "2026-12-01" || messages.Until != "2026-12-20" || messages.MaxItems != 30 {
+		t.Fatalf("messages were not read: %+v, %v", messages, err)
+	}
+	for _, args := range [][]string{{}, {"other"}, {"messages"}, {"messages", "2026-12-01", "2026-12-20"}, {"messages", "--feed", "2026-12-01"}, {"activity"}, {"activity", "--feed"}, {"activity", "--check", "2025-12-19"}, {"activity", "--until", "2025-11", "2025-12-19"}, {"activity", "2025-12-19", "extra"}, {"attendance", "extra"}} {
 		if _, _, err := ParseScrapeArgs(args); err == nil {
 			t.Fatalf("accepted invalid command: %v", args)
 		}

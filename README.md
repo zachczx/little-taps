@@ -1,6 +1,6 @@
 # Little Taps
 
-Little Taps is a Windows desktop app and CLI for saving attendance and activity photos from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and writes JPEG capture dates and file timestamps itself. It does not need Python or ExifTool.
+Little Taps is a Windows desktop app and CLI for saving attendance and activity photos, and the chat with the school, from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and writes JPEG capture dates and file timestamps itself. It does not need Python or ExifTool.
 
 The `main` branch contains the Go CLI and desktop app. The original Python implementation is archived on `legacy-python-v1`.
 
@@ -98,7 +98,7 @@ just cli
 
 `help` lists the commands and their flags, and `COMMAND --help` says what each flag does. A run marks each saved photo with ✓, each retry, warning and alert with !, and each error with ✗, in colour on a terminal. Set `NO_COLOR` to turn the colour off.
 
-`stocktake [--mode attendance|activity] FOLDER` lists what a save folder holds, read from the filenames: each attendance date's sign-in and sign-out (photo or no-photo note, with the time), or each activity date's photo count and posts, with totals and the number of other files. It reads month folders `01` to `12` inside FOLDER too and lists misplaced files. `organize FOLDER` moves the photos and notes the scraper named into FOLDER's month folders: those saved straight into FOLDER and those in the wrong month folder. It leaves a file whose month folder already has one of that name, and, in a year folder, files from another year. It does nothing while a run is using the folder.
+`stocktake [--mode attendance|activity|messages] FOLDER` lists what a save folder holds, read from the filenames: each attendance date's sign-in and sign-out (photo or no-photo note, with the time), each activity date's photo count and posts, or each date's photos, documents and text file from the chat, with totals and the number of other files. It reads month folders `01` to `12` inside FOLDER too and lists misplaced files. `organize FOLDER` moves the photos and notes the scraper named into FOLDER's month folders: those saved straight into FOLDER and those in the wrong month folder. It leaves a file whose month folder already has one of that name, and, in a year folder, files from another year. It does nothing while a run is using the folder.
 
 `doctor` runs the same preflight checks used before a scrape: ADB discovery, whether the optional ExifTool and jpegtran are installed, device readiness, screen resolution against the selected profile, foreground app (`com.taidii.diibear.busybees`), and (for attendance mode) grid visibility.
 
@@ -149,6 +149,32 @@ A feed run also saves each post itself, as a screenshot of how the feed shows it
 
 The app's photos carry no date of their own, so a feed run dates each one from its post, one second apart. Photos posted after 17:00 are dated from 17:00:00 on instead, so an evening post does not make a school-day photo look like an evening one. If a day has several posts after 17:00, their photos follow one another in the order posted. Filenames keep the time of the post.
 
+### Messages
+
+Open the chat with the school, under **Message** in the app, then run it with the first day to save:
+
+```powershell
+.\build\bin\little-taps-cli.exe messages --output Photos\Chat 2026-12-01
+.\build\bin\little-taps-cli.exe messages --until 2026-11-30 --output Photos\Chat 2026-11-01
+```
+
+The run pulls older messages in until the chat goes back past that day, then reads forward to the newest message, or to the end of the `--until` date. The desktop app does not have this mode yet. Files go to `downloaded_chat/` unless `--output` says otherwise, and `--month-folders` works as in the other modes.
+
+- From the staff, whom the app marks **Teacher**, it saves photos and videos, documents, and announcements. From everyone it saves the text.
+- Photos and videos are the files the server sent, named and dated like activity ones: `2026-12-16_101200_000.jpg`. Those sent after 17:00 are dated from 17:00:00 on.
+- A document keeps its own name after the time: `2026-12-21_165901_001_Medicine Form.pdf`. The PDFs attached to an announcement, and the PDF behind a newsletter's pictures, are saved the same way. An announcement with text of its own is also saved as pictures of its page, `..._page-01.jpg` and on. So is a newsletter that you opened in the app before, since the app then does not download its PDF again.
+- `2026-12-16_messages.txt` has all of a day's text: who wrote, what they replied to, the text of announcements, and the names of the files saved. If the run stops part-way through a day, what it read is in `2026-12-16_messages-partial.txt` instead, and the next run that gets through the day replaces that with the whole file.
+- Times are in Singapore time, whatever the device is set to. The app shows one time for messages sent close together, so they share it, in order.
+- `--max-files` (default 500) limits the files of one run. A later run with the same dates skips what is saved, without opening it again.
+- Use a folder of its own for the chat, not the one for activity photos: the two name photos the same way, so a chat photo could be taken for an activity photo saved already.
+- With month folders in a folder named for a year, a run without `--until` stops at the end of that year.
+- If the app does not load messages that an earlier run saved, the run stops and says so. If the chat ends before the first day and there is nothing to compare with, the run goes on, and says from when it has messages. The app gives the oldest message it has loaded a time of its own, so if it turns out that older ones were only not loaded, a photo of that first group can be saved again under another time by a later run.
+- A file that cannot be saved gets a note, `....not-saved.txt`, with the reason, and the next run tries it again. Three new ones in a row stop the run, since the app has then most likely lost its connection.
+
+The run opens the staff's announcements in the date range, since that is the only way to reach their text and files. It never presses their **Read** button, and never touches the message box or the attach buttons. The app sometimes closes by itself when a notification arrives while it is open; the run then stops and says so, and can be started again from the chat.
+
+### Scripting and shared options
+
 For scripting, add `--yes` before the date to skip the Enter prompt. You must still open the first unsaved photo beforehand. Ctrl+C cancels a scrape, including while the CLI is waiting for confirmation, and exits the command process. The confirmation reader belongs to that process: a blocked stdin read ends on input, EOF or process exit. It is not a reusable cancellation API for a long-lived host. Flags go before the positional activity date.
 
 For example, after preparing the Android app screen:
@@ -158,7 +184,7 @@ For example, after preparing the Android app screen:
 .\build\bin\little-taps-cli.exe activity --help
 ```
 
-Both download commands alert when they stop or make no progress for one minute. The default alert (`toast`) shows a persistent Windows toast notification (falling back to the Windows warning sound if toast delivery fails). When `little-taps.exe` is this program or sits beside the CLI, clicking the toast or its **Open Little Taps** button opens the desktop app, or brings its window forward. For that, the first toast registers a `little-taps:` link for your Windows user, and it keeps the toast's icon in `%LOCALAPPDATA%\Little Taps`. `--alert-photo`, or **Show a new photo in the finished toast** in Settings, puts the first photo the run saved in the toast that says it finished. It is off by default, since anyone who can see the screen or its notifications then sees the photo; a photo Windows cannot show is left out. Use `--alert sound`, `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. Stop and failure alerts still fire even after an earlier stall alert, unless `--alert off` is set.
+The download commands alert when they stop or make no progress for one minute. The default alert (`toast`) shows a persistent Windows toast notification (falling back to the Windows warning sound if toast delivery fails). When `little-taps.exe` is this program or sits beside the CLI, clicking the toast or its **Open Little Taps** button opens the desktop app, or brings its window forward. For that, the first toast registers a `little-taps:` link for your Windows user, and it keeps the toast's icon in `%LOCALAPPDATA%\Little Taps`. `--alert-photo`, or **Show a new photo in the finished toast** in Settings, puts the first photo the run saved in the toast that says it finished. It is off by default, since anyone who can see the screen or its notifications then sees the photo; a photo Windows cannot show is left out. Use `--alert sound`, `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. Stop and failure alerts still fire even after an earlier stall alert, unless `--alert off` is set.
 
 `--pace` (0.5 to 3, default 1) scales how long the scraper waits for the app to settle after a tap or swipe, and how long it waits for a downloaded photo to appear. Raise it, for example to `--pace 1.5`, if a slow emulator misses photos or loses its place; lower it to run faster on a quick device. The swipe gesture itself keeps its fixed length so it is not read as a fling or long press. The desktop app has the same setting as Pace.
 
@@ -174,14 +200,15 @@ To set capture dates and file times again from the filenames of a file or a dire
 .\build\bin\little-taps-cli.exe retime .\downloaded_photos
 ```
 
-`retime` reads the Singapore time from activity names (`YYYY-MM-DD_HHMMSS_NNN`, or `_post` for the picture of a post) and attendance names (`YYYY-MM-DD_HHMM_sign-in`, `_sign-out`, or the earlier `_left` and `_right`). Older names with only a date and `left` or `right` get 08:30 or 17:00. Activity photos named after 17:00 are dated from 17:00:00 on, as a feed run does; this includes classic activity photos saved with a `--start` after 17:00. JPEGs are written directly, and videos get only file times; PNG, GIF and other formats need ExifTool on `PATH` and are skipped without it. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Only Windows can set the file creation time.
+`retime` reads the Singapore time from activity names (`YYYY-MM-DD_HHMMSS_NNN`, or `_post` for the picture of a post), pictures of announcements from the chat (`YYYY-MM-DD_HHMMSS_NNN_page-01`), and attendance names (`YYYY-MM-DD_HHMM_sign-in`, `_sign-out`, or the earlier `_left` and `_right`). Older names with only a date and `left` or `right` get 08:30 or 17:00. Activity photos named after 17:00 are dated from 17:00:00 on, as a feed run does; this includes classic activity photos saved with a `--start` after 17:00. JPEGs are written directly, and videos get only file times; PNG, GIF and other formats need ExifTool on `PATH` and are skipped without it. PDFs and other documents are skipped. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Only Windows can set the file creation time.
 
 ## Operational notes
 
-- Before the first tap, both modes run preflight checks on the screen resolution (`wm size`) and foreground package (`com.taidii.diibear.busybees`). Attendance uses UI node bounds for the grid's photo thumbnails and previous-date arrow when available, falling back to profile coordinates, and automatically taps **Wait** if Android shows an "isn't responding" (ANR) dialog.
+- Before the first tap, every mode runs preflight checks on the screen resolution (`wm size`) and foreground package (`com.taidii.diibear.busybees`). Attendance uses UI node bounds for the grid's photo thumbnails and previous-date arrow when available, falling back to profile coordinates, and automatically taps **Wait** if Android shows an "isn't responding" (ANR) dialog.
 - Every run writes a full log under `%APPDATA%\Little Taps\logs\`. If a run stops on an error (rather than user cancellation), a diagnostics folder (`run.log`, `ui.xml`, and `screen.png`) is saved under `%APPDATA%\Little Taps\diagnostics\`, outside the repository.
 - ADB waits up to eight seconds for a newly downloaded filename under the device's Pictures directory, then waits for its size to settle. The Pictures file is a copy the app re-encodes. With the `original` photo source, the scraper pulls the file the app keeps under `Android/data/com.taidii.diibear.busybees/files/busybees/download` instead, the photo as the server sent it. If that file is missing, it saves the Pictures copy and warns once. The saved extension follows the file's contents: the app's copy ends in `.png` but holds a JPEG. It compares device and local sizes after the pull. Attendance leaves device downloads in place; activity checks the device sizes again before removing both copies of a verified download.
 - The app saves a video to the same folder of its own, growing as it downloads, and then copies it to the device's Movies directory. The scraper takes the download as finished when that copy is there, or once the file has not grown for 20 seconds, and checks that it holds both its media and its index before saving it.
+- The app downloads an announcement's attachment to `files/busybees/file` under its own name, a file sent in the chat to a folder inside that one, and a newsletter's PDF to `files/busybees/pdf` under a number. The scraper takes only a new file in the place for its kind, waits until it stops growing and, for a PDF, has its last line, checks PDFs and Office files again after the pull, and removes the device copy only if this run downloaded it. An attachment that is there already is copied and left. After a download that did not arrive in time, the run waits until nothing has arrived for two minutes before it tries another of the same kind, since the late file could be taken for it.
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Their capture dates (EXIF `DateTimeOriginal` and `CreateDate`) and file times must be written before the file is moved to its final name. Existing EXIF data is kept. A sideways original is rotated with `jpegtran -perfect`, which fails rather than trim edge pixels; then the photo keeps its rotation tag. Existing final names are not overwritten.
 - A photo that is not a JPEG is still saved, with only its file times set. At the end of the run the app alerts. If ExifTool is on `PATH`, the desktop app asks in a dialog, and the CLI asks when run from a terminal, whether ExifTool may write their capture dates. It writes them to XMP as well as EXIF, because Windows shows no Date taken for a PNG that has only EXIF. Otherwise it suggests running `retime` on the folder.
@@ -190,7 +217,7 @@ To set capture dates and file times again from the filenames of a file or a dire
 
 ## Maintenance boundaries
 
-- `internal/scraper` is the engine. `scraper.Prepare` validates options into a data-only plan once; `scraper.Execute` runs it with fresh per-run resources. It owns shared limits, named scrape modes, tool discovery, ADB, photo dates and the activity and attendance flows.
+- `internal/scraper` is the engine. `scraper.Prepare` validates options into a data-only plan once; `scraper.Execute` runs it with fresh per-run resources. It owns shared limits, named scrape modes, tool discovery, ADB, photo dates and the activity, attendance and messages flows.
 - `internal/alert` delivers toast, sound, popup and terminal alerts.
 - `internal/cli` translates CLI flags, prints events and supplies process-scoped activity confirmation. The engine does not read terminal input.
 - `internal/desktop` translates form values, persists settings and manages a concrete active-run handle. It releases the run slot before publishing completion; the old run's cleanup cannot overwrite a restarted run. It builds only with the `desktop` or `bindings` tag, so the CLI never compiles Wails.

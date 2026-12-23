@@ -123,7 +123,7 @@ func filesIn(dirs ...string) ([]string, error) {
 
 // orderLatePhotos is spaceLatePhotos with a failure only warned about.
 func (r *feedRun) orderLatePhotos(date time.Time) {
-	if err := r.spaceLatePhotos(date); err != nil {
+	if err := spaceLatePhotos(r.layout, r.undated, date, r.postsOnly); err != nil {
 		r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not put the photos posted after %d:00 on %s in order: %v", latestPostHour, date.Format("2006-01-02"), err)})
 	}
 }
@@ -132,8 +132,8 @@ func (r *feedRun) orderLatePhotos(date time.Time) {
 // post saved since changes their place. The feed runs newest first, so a later
 // post is saved, from the cutoff on, before the one its photos should follow. A
 // run that saves only post pictures dates only those, and changes no photo.
-func (r *feedRun) spaceLatePhotos(date time.Time) error {
-	files, err := filesIn(r.layout.lookIn(date)...)
+func spaceLatePhotos(layout saveLayout, undated *undatedPhotos, date time.Time, postsOnly bool) error {
+	files, err := filesIn(layout.lookIn(date)...)
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func (r *feedRun) spaceLatePhotos(date time.Time) error {
 		if !ok {
 			continue
 		}
-		if _, shot := parseShotName(filepath.Base(file)); r.postsOnly && !shot {
+		if _, shot := parseShotName(filepath.Base(file)); postsOnly && !shot {
 			continue
 		}
 		info, err := os.Stat(file)
@@ -166,7 +166,7 @@ func (r *feedRun) spaceLatePhotos(date time.Time) error {
 			continue
 		}
 		if !exif {
-			r.undated.set(file, stamp)
+			undated.set(file, stamp)
 		}
 	}
 	return errors.Join(errs...)

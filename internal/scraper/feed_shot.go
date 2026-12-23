@@ -151,36 +151,55 @@ func (r *feedRun) saveShot(ctx context.Context, screen feedScreen, p openPost) e
 
 // writeShot takes a screenshot and saves the part of it in bounds as file.
 func (r *feedRun) writeShot(ctx context.Context, bounds image.Rectangle, file string, stamp time.Time) error {
-	data, err := r.adb.screencap(ctx)
+	screenshot, err := r.adb.screenImage(ctx)
 	if err != nil {
 		return err
 	}
-	screenshot, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("read the screenshot: %w", err)
-	}
-	bounds = bounds.Intersect(screenshot.Bounds())
-	if bounds.Empty() {
-		return errors.New("the post is not in the screenshot")
-	}
-	shot := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
-	draw.Draw(shot, shot.Bounds(), screenshot, bounds.Min, draw.Src)
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
-	// Named like a staged download, so a killed run's is cleaned up too.
-	staged, err := os.CreateTemp(r.layout.root, ".download-*.part.jpg")
+	staged, err := stageShot(r.layout.root, screenshot, bounds)
 	if err != nil {
 		return err
 	}
-	err = errors.Join(jpeg.Encode(staged, shot, &jpeg.Options{Quality: feedShotQuality}), staged.Close())
-	if err == nil {
-		err = finalizePhoto(r.adb, r.undated, staged.Name(), file, stamp)
+	if err := finalizePhoto(r.adb, r.undated, staged, file, stamp); err != nil {
+		os.Remove(staged)
+		return err
 	}
+	return nil
+}
+
+// screenImage takes a screenshot.
+func (a *adbClient) screenImage(ctx context.Context) (image.Image, error) {
+	data, err := a.screencap(ctx)
 	if err != nil {
-		os.Remove(staged.Name())
+		return nil, err
 	}
-	return err
+	screenshot, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("read the screenshot: %w", err)
+	}
+	return screenshot, nil
+}
+
+// stageShot writes the part of a screenshot in bounds to a temporary JPEG in
+// folder, named like a staged download, so a killed run's is cleaned up too.
+func stageShot(folder string, screenshot image.Image, bounds image.Rectangle) (string, error) {
+	bounds = bounds.Intersect(screenshot.Bounds())
+	if bounds.Empty() {
+		return "", errors.New("it is not in the screenshot")
+	}
+	shot := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	draw.Draw(shot, shot.Bounds(), screenshot, bounds.Min, draw.Src)
+	staged, err := os.CreateTemp(folder, ".download-*.part.jpg")
+	if err != nil {
+		return "", err
+	}
+	if err := errors.Join(jpeg.Encode(staged, shot, &jpeg.Options{Quality: feedShotQuality}), staged.Close()); err != nil {
+		os.Remove(staged.Name())
+		return "", err
+	}
+	return staged.Name(), nil
 }
 
 // savedCount says how many photos, or posts, the run saved.

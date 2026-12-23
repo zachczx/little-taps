@@ -31,8 +31,8 @@ type AttendanceDay struct {
 	SignOut *AttendanceEntry `json:"signOut,omitempty"`
 }
 
-// ActivityDay is what a folder holds for one activity date. Photos counts its
-// photos and videos.
+// ActivityDay is what a folder holds for one activity date, or for one date of
+// messages. Photos counts its photos and videos.
 type ActivityDay struct {
 	Date   string   `json:"date"`
 	Photos int      `json:"photos"`
@@ -40,8 +40,15 @@ type ActivityDay struct {
 	// Posts lists the pictures of the day's posts, which are not counted as
 	// photos.
 	Posts []string `json:"posts,omitempty"`
-	// NotSaved lists the notes for videos that could not be saved.
+	// NotSaved lists the notes for videos, or files of messages, that could not
+	// be saved.
 	NotSaved []string `json:"notSaved,omitempty"`
+	// Documents lists the documents and pictures of announcements in a day's
+	// messages, and Text is the text file with what was written.
+	// Partial is the text of a day a run stopped in.
+	Documents []string `json:"documents,omitempty"`
+	Text      string   `json:"text,omitempty"`
+	Partial   string   `json:"partial,omitempty"`
 }
 
 // Stocktake lists what a save folder already holds, read from filenames.
@@ -79,7 +86,7 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 	result := Stocktake{Mode: mode, Folder: folder, Attendance: []AttendanceDay{}, Activity: []ActivityDay{},
 		Year: folderYear(folder), Months: []string{}, Misplaced: []string{}, Holidays: PublicHolidays()}
 	switch mode {
-	case ActivityMode, AttendanceMode:
+	case ActivityMode, AttendanceMode, MessagesMode:
 	default:
 		return result, fmt.Errorf("unsupported scrape mode %q", mode)
 	}
@@ -119,16 +126,21 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 			if *slot == nil || (*slot).Status == "missing" && entryInfo.Status == "photo" {
 				*slot = &entryInfo
 			}
-		case ActivityMode:
+		case ActivityMode, MessagesMode:
 			date, saved := parseActivityName(name)
-			shot, noted := false, false
-			if !saved {
+			shot, noted, document, text, whole := false, false, false, false, false
+			if !saved && mode == ActivityMode {
 				date, shot = parseShotName(name)
 			}
 			if !saved && !shot {
 				date, noted = parseNotSavedNote(name)
 			}
-			if !saved && !shot && !noted {
+			if !saved && !noted && mode == MessagesMode {
+				if date, whole, text = parseChatTextName(name); !text {
+					date, document = parseDocumentName(name)
+				}
+			}
+			if !saved && !shot && !noted && !document && !text {
 				result.Other++
 				continue
 			}
@@ -149,6 +161,12 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 				day.Files = append(day.Files, file.path)
 			case shot:
 				day.Posts = append(day.Posts, file.path)
+			case document:
+				day.Documents = append(day.Documents, file.path)
+			case text && !whole:
+				day.Partial = file.path
+			case text:
+				day.Text = file.path
 			default:
 				day.NotSaved = append(day.NotSaved, file.path)
 			}
@@ -165,6 +183,7 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 			return strings.TrimSuffix(day.Posts[i], filepath.Ext(day.Posts[i])) < strings.TrimSuffix(day.Posts[j], filepath.Ext(day.Posts[j]))
 		})
 		sort.Strings(day.NotSaved)
+		sort.Strings(day.Documents)
 		result.Activity = append(result.Activity, *day)
 	}
 	sort.Slice(result.Activity, func(i, j int) bool { return result.Activity[i].Date < result.Activity[j].Date })

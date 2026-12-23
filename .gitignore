@@ -1,5 +1,6 @@
 /downloaded_photos/
 /downloaded_messages/
+/downloaded_chat/
 /.tmp/
 /build/bin/
 /frontend/node_modules/

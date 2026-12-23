@@ -484,33 +484,43 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	return nil
 }
 
-// read dumps the screen, tapping Wait on an "isn't responding" dialog.
+// read reads the screen, and drops the screenshot of the one before.
 func (r *feedRun) read(ctx context.Context) (feedScreen, error) {
+	_, screen, err := r.adb.readScreen(ctx, "the Activities feed")
+	if err == nil {
+		r.screenshot = nil
+	}
+	return screen, err
+}
+
+// readScreen dumps the screen, tapping Wait on an "isn't responding" dialog. It
+// returns the dump too, for what a feedScreen does not hold. where names the
+// screen to reopen if the app has crashed.
+func (a *adbClient) readScreen(ctx context.Context, where string) ([]byte, feedScreen, error) {
 	for attempt := 0; attempt < 3; attempt++ {
-		data, err := r.adb.dumpUI(ctx)
+		data, err := a.dumpUI(ctx)
 		if err != nil {
-			return feedScreen{}, err
+			return nil, feedScreen{}, err
 		}
 		screen, err := parseFeedScreen(data)
 		if err != nil {
-			return feedScreen{}, err
+			return nil, feedScreen{}, err
 		}
 		if !screen.anrVisible {
-			r.screenshot = nil
-			return screen, nil
+			return data, screen, nil
 		}
 		if !screen.hasANRWait {
-			return feedScreen{}, fmt.Errorf("%w is blocking the screen without a Wait button, so Small Wonder may have crashed; reopen the Activities feed and start again", errANRDialog)
+			return nil, feedScreen{}, fmt.Errorf("%w is blocking the screen without a Wait button, so Small Wonder may have crashed; reopen %s and start again", errANRDialog, where)
 		}
-		r.adb.emit(Event{Kind: "warning", Message: "Android showed 'isn't responding' dialog; tapping Wait"})
-		if err := r.adb.tap(ctx, screen.anrWait); err != nil {
-			return feedScreen{}, err
+		a.emit(Event{Kind: "warning", Message: "Android showed 'isn't responding' dialog; tapping Wait"})
+		if err := a.tap(ctx, screen.anrWait); err != nil {
+			return nil, feedScreen{}, err
 		}
-		if err := r.adb.settle(ctx, 1500*time.Millisecond); err != nil {
-			return feedScreen{}, err
+		if err := a.settle(ctx, 1500*time.Millisecond); err != nil {
+			return nil, feedScreen{}, err
 		}
 	}
-	return feedScreen{}, fmt.Errorf("%w persisted after tapping Wait; check the emulator", errANRDialog)
+	return nil, feedScreen{}, fmt.Errorf("%w persisted after tapping Wait; check the emulator", errANRDialog)
 }
 
 // readFeed reads the screen and requires the feed on it.
@@ -1363,7 +1373,7 @@ func (r *feedRun) noteNotSaved(p openPost, first, last int, reason error) {
 	}
 	what += fmt.Sprintf(" of %s on %s", p.label(), p.day)
 	r.notSaved = append(r.notSaved, what)
-	note, err := writeNotSavedNote(p.base(first), what, reason.Error())
+	note, err := writeNotSavedNote(p.base(first), what, reason.Error(), "The post is in the Activities feed of Small Wonder.")
 	if err != nil {
 		note = ""
 		r.adb.emit(Event{Kind: "warning", Message: "Could not write a note about a video that was not saved: " + err.Error()})
@@ -1466,10 +1476,15 @@ func sameView(a, b image.Image) bool {
 	if a.Bounds() != b.Bounds() {
 		return false
 	}
-	bounds := a.Bounds()
-	top, bottom := bounds.Min.Y+bounds.Dy()/10, bounds.Max.Y-bounds.Dy()/5
-	for y := top; y < bottom; y += 8 {
-		for x := bounds.Min.X; x < bounds.Max.X; x += 8 {
+	area := a.Bounds()
+	area.Min.Y, area.Max.Y = area.Min.Y+area.Dy()/10, area.Max.Y-area.Dy()/5
+	return sameArea(a, b, area)
+}
+
+// sameArea compares a grid of pixels of one part of two screenshots.
+func sameArea(a, b image.Image, area image.Rectangle) bool {
+	for y := area.Min.Y; y < area.Max.Y; y += 8 {
+		for x := area.Min.X; x < area.Max.X; x += 8 {
 			r1, g1, b1, _ := a.At(x, y).RGBA()
 			r2, g2, b2, _ := b.At(x, y).RGBA()
 			if r1 != r2 || g1 != g2 || b1 != b2 {

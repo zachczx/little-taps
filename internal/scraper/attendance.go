@@ -60,6 +60,8 @@ func attendanceProfile(name string) (attendanceCoordinates, error) {
 }
 
 type uiNode struct {
+	Class      string   `xml:"class,attr"`
+	Desc       string   `xml:"content-desc,attr"`
 	ResourceID string   `xml:"resource-id,attr"`
 	Text       string   `xml:"text,attr"`
 	Bounds     string   `xml:"bounds,attr"`

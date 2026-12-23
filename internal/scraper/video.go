@@ -61,7 +61,13 @@ const videoListCommand = "stat -c '%s %Y %n' -- " +
 
 // listVideos lists the videos in the two folders the app saves them to, by path.
 func (a *adbClient) listVideos(ctx context.Context) (map[string]deviceFile, error) {
-	output, err := a.shellRead(ctx, videoListCommand)
+	return a.listFiles(ctx, videoListCommand)
+}
+
+// listFiles runs a stat command that prints a file's size, time and path on
+// each line, and returns the files by path.
+func (a *adbClient) listFiles(ctx context.Context, command string) (map[string]deviceFile, error) {
+	output, err := a.shellRead(ctx, command)
 	if err != nil {
 		return nil, err
 	}
@@ -275,10 +281,11 @@ func saveVideo(ctx context.Context, adb *adbClient, screen feedScreen, attempts 
 }
 
 // writeNotSavedNote leaves a note beside the photos, named as the item would
-// have been, so a video that is missing can be found and saved by hand.
-func writeNotSavedNote(name, what, reason string) (string, error) {
+// have been, so one that is missing can be found and saved by hand. where says
+// where the app has it.
+func writeNotSavedNote(name, what, reason, where string) (string, error) {
 	file := name + notSavedNoteSuffix
-	text := fmt.Sprintf("Little Taps could not save %s.\nReason: %s.\nThe post is in the Activities feed of Small Wonder.\n", what, reason)
+	text := fmt.Sprintf("Little Taps could not save %s.\nReason: %s.\n%s\n", what, reason, where)
 	return file, os.WriteFile(file, []byte(text), 0o600)
 }
 
