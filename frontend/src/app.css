@@ -1095,10 +1095,11 @@ input.slider:disabled {
   background: var(--color-run);
   color: var(--color-run-ink);
 }
-/* A run waiting for an answer is not moving, so its block is not green. */
+/* A run waiting for an answer is not moving, so its block is not green. It takes the
+   amber of the question it waits on. */
 .progress.paused {
-  background: var(--color-hover);
-  color: var(--color-ink);
+  background: var(--color-warn-surface);
+  color: var(--color-warn-ink);
 }
 /* One line, so the block keeps its height as the steps change. */
 .progress-step {
@@ -1375,7 +1376,7 @@ input.slider:disabled {
 :is(.button.attention, .button.danger):disabled {
   opacity: 0.55;
 }
-/* A question the run is waiting on owns the centre pane: amber on the heading
+/* A question the run is waiting on owns the centre pane: in it, amber on the heading
    only, then the screenshot beside the text and its three answers. */
 .question {
   scroll-margin: var(--space-4);
