@@ -2,7 +2,14 @@
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { asSentence, describeEvent, describeStep, humaniseDates, shortDate } from './dates.js';
-  import { dayTitle, groupByDay, isClosing, isDiagnosticsNote, logFilters } from './log.js';
+  import {
+    condense,
+    dayTitle,
+    groupByDay,
+    isClosing,
+    isDiagnosticsNote,
+    logFilters
+  } from './log.js';
 
   // One run's log, live or read from its file. events are newest first. The
   // readable log has a line for each day, which opens to show its steps; verbose
@@ -58,7 +65,6 @@
   }
 
   const labels = {
-    progress: 'Progress',
     saved: 'Saved',
     retry: 'Retrying',
     warning: 'Warning',
@@ -82,6 +88,7 @@
   // Under a day's own line, a step leaves the day out.
   function words(event, day = '') {
     if (verbose) return event.message;
+    if (event.text) return event.text;
     if (event.kind !== 'progress') {
       return humaniseDates(describeEvent(day ? { ...event, current: '' } : event));
     }
@@ -92,14 +99,21 @@
   }
 </script>
 
+<!-- The icon's meaning goes to a screen reader, unless the words say it already. -->
 {#snippet line(event, day = '')}
   {const kind = $derived(isDiagnosticsNote(event) || isClosing(event) ? 'progress' : event.kind)}
+  {const text = $derived(words(event, day))}
   <li class={`event-${kind}`} oncontextmenu={(menuEvent) => onMenu(menuEvent, event)}>
     <span class="event-icon" aria-hidden="true">
       <Icon name={iconNames[kind] ?? 'dot'} size={14} />
     </span>
     <div>
-      <p><span class="visually-hidden">{labels[kind] ?? kind}:</span> {words(event, day)}</p>
+      <p>
+        {#if labels[kind] && !(kind === 'saved' && /\bsaved\b/i.test(text))}
+          <span class="visually-hidden">{labels[kind]}:</span>
+        {/if}
+        {text}
+      </p>
       {#if verbose && event.file}
         <small title={event.file}>{event.file}</small>
       {/if}
@@ -161,7 +175,7 @@
             </button>
             {#if open}
               <ol aria-live="off">
-                {#each row.steps as step (step.id)}
+                {#each verbose ? row.steps : condense(row.steps) as step (step.id)}
                   {@render line(step, row.date)}
                 {/each}
               </ol>
