@@ -57,6 +57,9 @@
   --color-error: #ba1a1a; /* error */
   --color-on-error: #ffffff;
   --color-success: #176b53;
+  /* A photo not looked at yet, and nothing else. */
+  --color-new: #0b57d0;
+  --color-new-ink: #ffffff;
   /* Tonal containers for banners, warnings and questions. The soft one is for
      surfaces as large as a card. */
   --color-warn-surface: #ffdea5;
@@ -201,6 +204,8 @@
   --color-error: #ffb4ab;
   --color-on-error: #690005;
   --color-success: #89d6b9;
+  --color-new: #a8c7fa;
+  --color-new-ink: #062e6f;
   --color-warn-surface: #4b390f;
   --color-warn-soft: #412d00;
   --color-warn-ink: #ffdea5;

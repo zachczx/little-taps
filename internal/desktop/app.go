@@ -227,6 +227,7 @@ type App struct {
 	retiming      bool
 	historyMu     sync.Mutex
 	settingsMu    sync.Mutex
+	unseenMu      sync.Mutex
 	emitEvent     func(scraper.Event)
 	emitDrop      func(string)
 	captureScreen func(context.Context, string, string) ([]byte, error)

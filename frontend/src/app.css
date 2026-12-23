@@ -1495,7 +1495,7 @@ input.slider:disabled {
 .answer span {
   color: var(--color-muted);
 }
-/* The photos the last run saved, above the calendar. */
+/* The new photos, above the calendar. */
 .new-photos {
   max-width: 960px;
   margin: 0 auto var(--space-3);
@@ -1524,7 +1524,8 @@ input.slider:disabled {
 }
 .new-photos-strip {
   display: flex;
-  gap: var(--space-2);
+  align-items: flex-end;
+  gap: var(--space-4);
   margin-top: var(--space-1);
   padding: 4px;
   margin-inline: -4px;
@@ -1532,7 +1533,26 @@ input.slider:disabled {
   scrollbar-width: thin;
   scrollbar-color: var(--color-rule) transparent;
 }
-.new-photos-strip button {
+.new-photos-day {
+  flex: none;
+}
+.new-photos-day > div {
+  display: flex;
+  gap: var(--space-2);
+}
+/* The day stays in sight while its photos scroll past. */
+.new-photos-day > .link-button {
+  position: sticky;
+  left: 0;
+  margin-block: -4px;
+  font-size: var(--text-caption);
+  line-height: 16px;
+}
+.new-photos-day > .link-button:focus-visible {
+  outline-offset: -3px;
+}
+.new-photo {
+  position: relative;
   flex: none;
   width: 72px;
   height: 72px;
@@ -1545,16 +1565,16 @@ input.slider:disabled {
   overflow: hidden;
   cursor: zoom-in;
 }
-.new-photos-strip img {
+.new-photo img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.new-photos-strip button:hover img {
+.new-photo:hover img {
   filter: brightness(0.92);
 }
-.new-photos-strip button.more {
+.new-photo.more {
   cursor: pointer;
 }
 .notice {
@@ -2186,10 +2206,10 @@ input.slider:disabled {
 .calendar td .day-button:not(:has(.halves, .heat)):hover {
   background: var(--color-hover);
 }
-/* The new photos of a run take their place above the month, with a scrollbar when
-   there are many. */
+/* The new photos take their place above the month, with a scrollbar when there are
+   many. */
 .stock-pane:has(.new-photos) {
-  --above: 379px;
+  --above: 403px;
 }
 /* The weeks share the height the window has left, so a month fits without
    scrolling and does not leave a gap under it. A narrow pane keeps them short,
@@ -2390,25 +2410,68 @@ input.slider:disabled {
   color: var(--color-ink);
   font-weight: 500;
 }
-/* A day the last run added to, until its photos are hidden or the next run. */
+/* Photos not looked at yet: a dot on the photo and on its day. */
 .new-dot,
 .day-row.new::before {
-  position: absolute;
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--color-action);
+  background: var(--color-new);
 }
-.new-dot {
-  top: 28px;
-  left: 8px;
+.new-mark {
+  position: absolute;
+  top: 26px;
+  left: 7px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.new-mark .new-dot {
+  margin-block: 4px;
+}
+/* Over a photo, the mark has a ground of its own. */
+:is(.halves, .heat):has(img:not([hidden])) ~ .new-mark {
+  left: 3px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-paper);
+}
+.new-photo .new-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  box-shadow: 0 0 0 2px var(--color-paper);
+}
+.day-new {
+  margin-right: var(--space-2);
+  color: var(--color-ink);
+}
+.day-row[aria-pressed='true'] .day-new {
+  color: inherit;
+}
+.new-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-new);
+  color: var(--color-new-ink);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 16px;
 }
 .day-row.new {
   position: relative;
 }
 .day-row.new::before {
   content: '';
-  left: -2px;
+  position: absolute;
+  left: -3px;
 }
 /* Today is a filled circle, in ink so that it is not taken for a state. */
 .calendar td.today .day-number {
@@ -2447,6 +2510,7 @@ input.slider:disabled {
   }
   .half-text,
   .holiday-name,
+  .new-count,
   .day-count span {
     display: none;
   }
@@ -2473,8 +2537,8 @@ input.slider:disabled {
   .day-number {
     left: 1px;
   }
-  .new-dot {
-    left: 3px;
+  .new-mark {
+    left: 5px;
   }
   .day-count {
     right: 0;
@@ -2550,6 +2614,7 @@ input.slider:disabled {
   text-align: center;
 }
 .thumb-button {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3241,6 +3306,10 @@ input.slider:disabled {
   }
   :is(.halves, .heat) ~ .day-number {
     left: 8px;
+  }
+  /* Clear of that bar, which has the same colour. */
+  :is(.halves, .heat) ~ .new-mark {
+    left: 15px;
   }
   .calendar td.selected,
   .calendar td.current {

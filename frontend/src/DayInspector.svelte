@@ -6,7 +6,8 @@
 
   // The details of one stocktake date, shown in the side pane: its photos,
   // its no-photo notes, and actions on them. record is the attendance day or
-  // activity day from the stocktake, or null when nothing is saved for date.
+  // activity day from the stocktake, or null when nothing is saved for date. isNew
+  // says whether a photo had not been looked at before this day was opened.
   let {
     mode,
     folder,
@@ -14,6 +15,7 @@
     record = null,
     holiday = '',
     busy = false,
+    isNew = () => false,
     onPickDate = () => {},
     onOpenPath = () => {},
     onView = () => {},
@@ -162,6 +164,7 @@
         onerror={() => (failed = { ...failed, [relPath]: true })}
       />
     {/if}
+    {#if isNew(relPath)}<span class="new-badge">New</span>{/if}
     {#if badge}<span class="thumb-badge">{badge}</span>{/if}
   </button>
 {/snippet}

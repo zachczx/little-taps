@@ -1,4 +1,4 @@
-import { countSkippedDays, hasClock, shortDate } from './dates.js';
+import { countSkippedDays, hasClock, readPost, shortDate } from './dates.js';
 
 // What the lines of a run's log mean, for the live log and one read from a file.
 // Events are { id, kind, message, time, current?, file? }, newest first.
@@ -148,6 +148,51 @@ export function groupByDay(events) {
   }
   for (const row of rows) if (row.steps) Object.assign(row, describeDay(row));
   return rows.reverse();
+}
+
+// The photos a post or an activity saved are one line in an open day, in the place of
+// the newest: "Water play, photo 7 of 21", then "Water play, 21 photos". The line that
+// opened the post goes, since this one says as much. Each photo has its own line in
+// the verbose log. Steps are newest first.
+export function condense(steps) {
+  const groups = new Map();
+  const lines = [];
+  for (const step of steps) {
+    const post = readPost(step.message);
+    const activity = step.kind === 'saved' && /^Saved activity photo \d+/.test(step.message);
+    const key = post?.key ?? 'activity';
+    if (post?.does === 'opening' && groups.has(key)) continue;
+    if (post?.does !== 'saved' && !activity) {
+      lines.push(step);
+      continue;
+    }
+    let group = groups.get(key);
+    if (!group) {
+      group = { step, post, photos: 0, videos: 0, id: step.id };
+      groups.set(key, group);
+      lines.push(group);
+    }
+    if (post?.what === 'video' || /, a video$/.test(step.message)) group.videos += 1;
+    else group.photos += 1;
+    // The oldest line's, so that the row stays the same one as more are saved.
+    group.id = step.id;
+  }
+  return lines.map((line) =>
+    line.step ? { ...line.step, id: line.id, text: savedText(line) } : line
+  );
+}
+
+function savedText({ post, photos, videos }) {
+  const count = [
+    photos && `${photos} photo${photos === 1 ? '' : 's'}`,
+    videos && `${videos} video${videos === 1 ? '' : 's'}`
+  ]
+    .filter(Boolean)
+    .join(', ');
+  if (!post) return `${count} saved`;
+  return post.number < post.total
+    ? `${post.name}, ${post.what} ${post.number} of ${post.total}`
+    : `${post.name}, ${count}`;
 }
 
 const sides = { signIn: 'sign-in', signOut: 'sign-out' };

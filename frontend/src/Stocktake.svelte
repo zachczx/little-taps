@@ -466,12 +466,18 @@
     return `${name}: ${says[half.state]}`;
   }
 
+  // Whether only some of a day's photos are new, so that their number says more than
+  // the day's own.
+  function someNew(day) {
+    return (newDays.get(day?.date) ?? day?.photos) < day?.photos;
+  }
+
   // What a day's cell shows, in words, for its tooltip and a screen reader.
   function cellLabel(cell) {
     const date = longDate(cell.key);
     let named = cell.holiday ? `${date} (${cell.holiday})` : date;
     if (cell.key === today) named += ', today';
-    if (newDays.has(cell.key)) named += ', added to by the last run';
+    if (newDays.has(cell.key)) named += `, ${newDays.get(cell.key)} new`;
     if (mode === 'activity') {
       const count = cell.record?.photos ?? 0;
       return `${named}: ${count ? `${count} photo${count === 1 ? '' : 's'}` : 'nothing saved'}`;
@@ -583,7 +589,7 @@
                     tabindex={day.date === listFocus ? 0 : -1}
                     onkeydown={(event) => handleListKey(event, day.date)}
                     oncontextmenu={(event) => dayMenu(event, day.date)}
-                    aria-label={`${longDate(day.date)}: ${plural(day.photos, 'photo')}${day.span ? `, ${day.span}` : ''}${newDays.has(day.date) ? ', added to by the last run' : ''}`}
+                    aria-label={`${longDate(day.date)}: ${plural(day.photos, 'photo')}${day.span ? `, ${day.span}` : ''}${newDays.has(day.date) ? `, ${newDays.get(day.date)} new` : ''}`}
                     aria-pressed={day.date === selectedDate}
                     onclick={() => toggleDate(day.date)}
                   >
@@ -599,7 +605,12 @@
                         <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
                       </span>
                     {/if}
-                    <span class="day-span">{day.span}</span>
+                    <span class="day-span">
+                      {#if someNew(day)}<span class="day-new">
+                          {newDays.get(day.date)} new
+                        </span>{/if}
+                      {day.span}
+                    </span>
                     <strong>{day.photos}</strong>
                   </button>
                 </li>
@@ -675,7 +686,14 @@
                         </span>
                       {/if}
                       <span class="day-number">{cell.day}</span>
-                      {#if newDays.has(cell.key)}<span class="new-dot"></span>{/if}
+                      {#if newDays.has(cell.key)}
+                        <span class="new-mark">
+                          <span class="new-dot"></span>
+                          {#if mode === 'activity' && someNew(cell.record)}
+                            <span class="new-count">{newDays.get(cell.key)} new</span>
+                          {/if}
+                        </span>
+                      {/if}
                       {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
                     </button>
                   </td>
