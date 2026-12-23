@@ -309,10 +309,13 @@
       adbPath.trim() !== ''
   );
 
-  // The item limit is a safety cap, not the amount of work, so the bar fills
-  // only when the run knows where it ends; otherwise it stays indeterminate.
+  // The item limit is a safety cap, not the amount of work, so there is a bar only
+  // when the run knows where it ends. It is empty until the first date is read.
   let progressPercent = $derived(
     busy && daysTotal > 0 ? Math.min(100, Math.round((daysDone / daysTotal) * 100)) : null
+  );
+  let progressBar = $derived(
+    progressPercent !== null || (runMode === 'attendance' && Boolean(runUntil))
   );
   let progressText = $derived.by(() => {
     if (progressPercent !== null) {
@@ -2968,20 +2971,19 @@
               <div class={['progress', { paused: question }]}>
                 <span class="progress-step" title={progressLead}>{progressLead}</span>
                 <span class="progress-detail" title={progressDetail}>{progressDetail}</span>
-                <div
-                  class={['progress-track', { indeterminate: progressPercent === null }]}
-                  role="progressbar"
-                  aria-label="Run progress"
-                  aria-valuetext={progressText}
-                  aria-valuenow={progressPercent ?? undefined}
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                >
+                {#if progressBar}
                   <div
-                    class="progress-fill"
-                    style:width={progressPercent === null ? undefined : `${progressPercent}%`}
-                  ></div>
-                </div>
+                    class="progress-track"
+                    role="progressbar"
+                    aria-label="Run progress"
+                    aria-valuetext={progressText}
+                    aria-valuenow={progressPercent ?? undefined}
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                  >
+                    <div class="progress-fill" style:width={`${progressPercent ?? 0}%`}></div>
+                  </div>
+                {/if}
                 <span class="progress-text">
                   {progressText}{#if progressPercent !== null}<strong>
                       {progressPercent}%
