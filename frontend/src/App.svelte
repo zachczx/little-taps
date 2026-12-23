@@ -194,6 +194,11 @@
   let runStartedAt = $state(0);
   let lastProgressAt = $state(0);
   let sinceProgressSeconds = $state(0);
+  // Counts the pulses of the dot beside the run's state, one for each piece of
+  // progress, so a run that has stalled has a still dot.
+  const pulseMs = 1400;
+  let pulses = $state(0);
+  let lastPulseAt = 0;
   // The latest photo the run saved, shown to confirm it saves real photos.
   let lastPhoto = $state(null); // { file, time, src }
   let lastPhotoTimer = null;
@@ -309,10 +314,13 @@
       adbPath.trim() !== ''
   );
 
-  // The item limit is a safety cap, not the amount of work, so the bar fills
-  // only when the run knows where it ends; otherwise it stays indeterminate.
+  // The item limit is a safety cap, not the amount of work, so there is a bar only
+  // when the run knows where it ends. It is empty until the first date is read.
   let progressPercent = $derived(
     busy && daysTotal > 0 ? Math.min(100, Math.round((daysDone / daysTotal) * 100)) : null
+  );
+  let progressBar = $derived(
+    progressPercent !== null || (runMode === 'attendance' && Boolean(runUntil))
   );
   let progressText = $derived.by(() => {
     if (progressPercent !== null) {
@@ -1154,6 +1162,15 @@
     question = null;
   }
 
+  function noteProgress() {
+    lastProgressAt = Date.now();
+    sinceProgressSeconds = 0;
+    // Progress in quick succession shares a pulse, so none is cut short.
+    if (lastProgressAt - lastPulseAt < pulseMs) return;
+    lastPulseAt = lastProgressAt;
+    pulses += 1;
+  }
+
   function handleEvent(event) {
     const item = {
       ...event,
@@ -1169,26 +1186,21 @@
       if (event.page === 1) firstPageAt = lastPageAt;
       daysDone = event.daysDone ?? 0;
       daysTotal = event.daysTotal ?? 0;
-      lastProgressAt = Date.now();
-      sinceProgressSeconds = 0;
+      noteProgress();
     }
     if (event.page === 1 && runNewest && event.current < runNewest) startedLate = event.current;
     if (event.logFile) logFile = event.logFile;
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
     if (event.kind === 'saved') {
       saved += 1;
-      lastProgressAt = Date.now();
-      sinceProgressSeconds = 0;
+      noteProgress();
       if (event.file) {
         showLastPhoto(event.file, item.time);
         const path = insideFolder(event.file, runFolder);
         if (path) runPhotos.push(path);
       }
     }
-    if (event.kind === 'progress') {
-      lastProgressAt = Date.now();
-      sinceProgressSeconds = 0;
-    }
+    if (event.kind === 'progress') noteProgress();
     // The folder comes with the warning just before the error.
     if (event.kind === 'error' && diagnosticsDir) {
       loadFailureShot(diagnosticsDir);
@@ -1414,6 +1426,8 @@
     const now = Date.now();
     runStartedAt = now;
     lastProgressAt = now;
+    pulses = 0;
+    lastPulseAt = 0;
     events = [];
     totalEvents = 0;
     question = null;
@@ -2085,7 +2099,12 @@
         ]}
         role="status"
       >
-        {#if headerText}<span class="state-dot"></span>{headerText}{/if}
+        {#if headerText}
+          <span
+            class={['state-dot', pulses && (pulses % 2 ? 'pulse-odd' : 'pulse-even')]}
+            style:--pulse={`${pulseMs}ms`}
+          ></span>{headerText}
+        {/if}
       </div>
     </div>
 
@@ -2968,20 +2987,19 @@
               <div class={['progress', { paused: question }]}>
                 <span class="progress-step" title={progressLead}>{progressLead}</span>
                 <span class="progress-detail" title={progressDetail}>{progressDetail}</span>
-                <div
-                  class={['progress-track', { indeterminate: progressPercent === null }]}
-                  role="progressbar"
-                  aria-label="Run progress"
-                  aria-valuetext={progressText}
-                  aria-valuenow={progressPercent ?? undefined}
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                >
+                {#if progressBar}
                   <div
-                    class="progress-fill"
-                    style:width={progressPercent === null ? undefined : `${progressPercent}%`}
-                  ></div>
-                </div>
+                    class="progress-track"
+                    role="progressbar"
+                    aria-label="Run progress"
+                    aria-valuetext={progressText}
+                    aria-valuenow={progressPercent ?? undefined}
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                  >
+                    <div class="progress-fill" style:width={`${progressPercent ?? 0}%`}></div>
+                  </div>
+                {/if}
                 <span class="progress-text">
                   {progressText}{#if progressPercent !== null}<strong>
                       {progressPercent}%

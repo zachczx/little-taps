@@ -78,8 +78,8 @@
   --text-caption: 12px;
   /* Quick to start and slow to settle, for something that moves across. */
   --ease-move: cubic-bezier(0.2, 0, 0, 1);
-  /* Springs for the badge, a button let go of and the progress line, and nothing
-     else. Each is a duration with its curve. The fast one hardly overshoots. */
+  /* Springs for the badge and a button let go of, and nothing else. Each is a
+     duration with its curve. The fast one hardly overshoots. */
   --spring-fast: 260ms
     linear(
       0,

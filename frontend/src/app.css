@@ -232,7 +232,39 @@ kbd {
   border-radius: var(--radius-full);
 }
 .run-state.active .state-dot {
+  position: relative;
   background: var(--color-action);
+}
+/* The ring the dot gives off as the run gets somewhere. It is gone by the time it
+   reaches the words. */
+.run-state.active .state-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: inherit;
+  opacity: 0;
+}
+/* The same pulse under two names, since only a new name plays it again. */
+@keyframes pulse-odd {
+  from {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+@keyframes pulse-even {
+  from {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.4);
+  }
 }
 .run-state.waiting {
   background: var(--color-alert-fill);
@@ -1066,24 +1098,12 @@ input.slider:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* What is done is a wave, which moves while the run reads and holds still while it
-   waits, and what is left is a line after it. */
 .progress-track {
-  position: relative;
-  display: flex;
-  align-items: center;
   flex: none;
-  gap: 4px;
-  height: 10px;
+  height: 6px;
   overflow: hidden;
-}
-.progress-track::after {
-  content: '';
-  flex: 1;
-  min-width: 0;
-  height: 4px;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, currentColor 30%, transparent);
+  background: color-mix(in srgb, currentColor 25%, transparent);
 }
 .progress-text {
   display: flex;
@@ -1095,47 +1115,14 @@ input.slider:disabled {
 .progress-text strong {
   font-variant-numeric: tabular-nums;
 }
-/* The wave is a strip one wavelength longer than what shows of it, so it moves
-   without being drawn again. */
 .progress-fill {
-  position: relative;
-  flex: none;
-  height: 10px;
-  overflow: hidden;
-}
-.progress-fill::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 0 -24px;
+  height: 100%;
+  border-radius: inherit;
   background: currentColor;
-  mask: var(--wave) 0 50% / 24px 10px repeat-x;
-  --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 10'%3E%3Cpath d='M-12 5q6 -6 12 0t12 0t12 0t12 0' fill='none' stroke='%23000' stroke-width='3'/%3E%3C/svg%3E");
-}
-.progress-track.indeterminate .progress-fill {
-  position: absolute;
-  z-index: 1;
-  width: 38%;
-}
-.progress-track.indeterminate {
-  gap: 0;
-}
-@keyframes progress-wave {
-  to {
-    transform: translateX(24px);
-  }
 }
 @keyframes badge-tick {
   from {
     scale: 0;
-  }
-}
-/* In widths of the fill itself, which is 38% of the line. */
-@keyframes progress-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(264%);
   }
 }
 .run-summary {
@@ -2879,9 +2866,6 @@ input.slider:disabled {
   .switch-track::after {
     transition: none;
   }
-  .progress-track.indeterminate .progress-fill {
-    width: 100%;
-  }
 }
 
 /* Windows contrast themes: let system colours through, but keep the marks
@@ -2940,9 +2924,8 @@ input.slider:disabled {
   .switch-track::after {
     forced-color-adjust: none;
   }
-  .progress-track::after {
-    forced-color-adjust: none;
-    background: CanvasText;
+  .progress-track {
+    border: 1px solid CanvasText;
   }
   /* These icons are a shape cut from a fill, so the fill has to stay. */
   ::-webkit-calendar-picker-indicator,
@@ -2950,7 +2933,7 @@ input.slider:disabled {
     forced-color-adjust: none;
     background: CanvasText;
   }
-  .progress-fill::before {
+  .progress-fill {
     background: Highlight;
   }
   /* A solid fill would fight the text over it, so a bar down the side of each
@@ -3416,21 +3399,13 @@ input.slider:disabled {
     animation: badge-tick var(--spring);
   }
   .progress-fill {
-    transition: width var(--spring);
+    transition: width 300ms var(--ease-move);
   }
-  .progress-fill::before {
-    animation: progress-wave 1.2s linear infinite;
+  .run-state.active .pulse-odd::after {
+    animation: pulse-odd var(--pulse) cubic-bezier(0.2, 0.6, 0.3, 1);
   }
-  .progress-track.indeterminate .progress-fill {
-    animation: progress-sweep 1.8s ease-in-out infinite;
-  }
-  /* The sweep moves the wave already, and rests at the start of the line. */
-  .progress-track.indeterminate .progress-fill::before,
-  .progress.paused .indeterminate .progress-fill {
-    animation: none;
-  }
-  .progress.paused .progress-fill::before {
-    animation-play-state: paused;
+  .run-state.active .pulse-even::after {
+    animation: pulse-even var(--pulse) cubic-bezier(0.2, 0.6, 0.3, 1);
   }
   .setup > * {
     animation: enter-left 150ms cubic-bezier(0, 0, 0, 1);
