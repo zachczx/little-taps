@@ -1,0 +1,112 @@
+<script>
+  import Icon from './Icon.svelte';
+  import RunLog from './RunLog.svelte';
+  import { dayMonth } from './dates.js';
+  import { countEvents } from './log.js';
+
+  // A run's figures, the counts that filter its log, and the log. The run on now,
+  // the last run and one opened from History all read the same way. events are
+  // newest first; total is how many there were when some are no longer kept.
+  let {
+    mode,
+    events,
+    total = events.filter((event) => event.kind !== 'timing').length,
+    saved,
+    current = '',
+    elapsed = '',
+    live = false,
+    verbose = false,
+    pace = undefined,
+    onMenu = () => {},
+    onEventMenu = () => {}
+  } = $props();
+
+  let filter = $state('all');
+  let counts = $derived(countEvents(events));
+  let chips = $derived(
+    [
+      ['already', counts.already, 'already saved'],
+      ['skipped', counts.skipped, counts.skipped === 1 ? 'day skipped' : 'days skipped'],
+      ['noted', counts.noted, 'with no photo'],
+      ['retry', counts.retry, counts.retry === 1 ? 'retry' : 'retries'],
+      ['issues', counts.issues, counts.issues === 1 ? 'issue' : 'issues']
+    ].filter(([id, count]) => count || filter === id)
+  );
+
+  function toggle(id) {
+    filter = filter === id ? 'all' : id;
+  }
+</script>
+
+<div class="run-summary">
+  <div>
+    <span class="summary-label">Saved</span>
+    <strong>{saved}</strong>
+  </div>
+  {#if mode === 'attendance' && (live || counts.pages)}
+    <div>
+      <span class="summary-label">Dates read</span>
+      <strong>{counts.pages}</strong>
+    </div>
+  {/if}
+  {#if current || live}
+    <div>
+      <span class="summary-label">{live ? 'Current date' : 'Last date'}</span>
+      <strong>{current ? dayMonth(current) : '—'}</strong>
+    </div>
+  {/if}
+  <div>
+    <span class="summary-label">Elapsed</span>
+    <strong class="summary-time">{elapsed || '—'}</strong>
+  </div>
+</div>
+
+{@render pace?.()}
+
+{#if chips.length || filter !== 'all'}
+  <div class="telemetry-strip" role="group" aria-label="Filter run log">
+    {#if filter !== 'all'}
+      <button
+        class="telemetry-chip"
+        type="button"
+        aria-pressed={false}
+        onclick={() => (filter = 'all')}
+      >
+        All
+      </button>
+    {/if}
+    {#each chips as [id, count, label] (id)}
+      <button
+        class="telemetry-chip"
+        type="button"
+        aria-pressed={filter === id}
+        onclick={() => toggle(id)}
+      >
+        {count}
+        {label}
+      </button>
+    {/each}
+  </div>
+{/if}
+
+<div class="event-heading">
+  <h3>Run log</h3>
+  <span>
+    {#if total > events.length}
+      {total} events, latest {events.length} shown
+    {:else if total}
+      {total} {total === 1 ? 'event' : 'events'}
+    {/if}
+  </span>
+  <button
+    class="icon-button"
+    type="button"
+    onclick={(event) => onMenu(event, { filter, toggle })}
+    aria-label="Run log options"
+    aria-haspopup="menu"
+    title="Run log options"
+  >
+    <Icon name="more" size={18} />
+  </button>
+</div>
+<RunLog {events} {verbose} {filter} {live} {current} onMenu={onEventMenu} />
