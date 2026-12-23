@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import RunLog from './RunLog.svelte';
   import { dayMonth } from './dates.js';
-  import { countEvents } from './log.js';
+  import { countEvents, savedPictures } from './log.js';
 
   // A run's figures, the counts that filter its log, and the log. The run on now,
   // the last run and one opened from History all read the same way. events are
@@ -44,7 +44,7 @@
   {@render head?.()}
   <div class="run-summary">
     <div>
-      <span class="summary-label">Photos saved</span>
+      <span class="summary-label">{savedPictures(events) ? 'Pictures' : 'Photos'} saved</span>
       <strong>{saved}</strong>
     </div>
     {#if mode === 'attendance' && (live || counts.pages)}

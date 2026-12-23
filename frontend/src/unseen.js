@@ -23,14 +23,15 @@ export function modeOf(name) {
   return /_sign-(in|out)\./.test(name) ? 'attendance' : 'activity';
 }
 
-// Every photo and video a stocktake holds, as paths, oldest day first.
+// Every photo, video and picture of a post a stocktake holds, as paths, oldest day
+// first.
 export function savedFiles(stock) {
   if (!stock) return [];
   return [
     ...(stock.attendance ?? []).flatMap((day) =>
       [day.signIn, day.signOut].filter((side) => side?.status === 'photo').map((side) => side.file)
     ),
-    ...(stock.activity ?? []).flatMap((day) => day.files ?? [])
+    ...(stock.activity ?? []).flatMap((day) => [...(day.posts ?? []), ...(day.files ?? [])])
   ].filter(Boolean);
 }
 
@@ -45,12 +46,19 @@ export function byDay(paths) {
   return [...days].map(([date, files]) => ({ date, files }));
 }
 
+// Whether a file is a feed run's picture of a post, not a photo from one.
+function isPost(path) {
+  return /_post(-\d+)?\.jpg$/i.test(path);
+}
+
 // "3 new photos, 1 new video".
 export function countNew(paths) {
   const videos = paths.filter(isVideo).length;
+  const posts = paths.filter(isPost).length;
   return [
-    [paths.length - videos, 'photo'],
-    [videos, 'video']
+    [paths.length - videos - posts, 'photo'],
+    [videos, 'video'],
+    [posts, 'post picture']
   ]
     .filter(([count]) => count)
     .map(([count, what]) => `${count} new ${what}${count === 1 ? '' : 's'}`)

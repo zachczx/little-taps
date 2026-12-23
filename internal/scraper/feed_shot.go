@@ -105,8 +105,23 @@ func (r *feedRun) needsLowering(screen feedScreen, post feedPost, date time.Time
 	return true, nil
 }
 
-// saveShot saves a picture of a post on screen, unless one is saved. The photos matter more, so a picture that cannot be saved is
-// only warned about, and an error means the run was cancelled.
+// pictureOnly pictures a post in a run that saves nothing else.
+func (r *feedRun) pictureOnly(ctx context.Context, screen feedScreen, post feedPost, date time.Time) error {
+	p, err := r.newOpenPost(post, date)
+	if err != nil {
+		return err
+	}
+	if r.hasShot(p) {
+		r.monitor.Progress()
+		r.adb.emit(Event{Kind: "progress", Message: "Already saved the picture of " + p.label(), Current: p.day, Saved: r.saved})
+		return nil
+	}
+	return r.saveShot(ctx, screen, p)
+}
+
+// saveShot saves a picture of a post on screen, unless one is saved. A picture
+// that cannot be saved is only warned about, so that it cannot cost any photos,
+// and an error means the run was cancelled.
 func (r *feedRun) saveShot(ctx context.Context, screen feedScreen, p openPost) error {
 	if r.hasShot(p) {
 		return nil
@@ -121,7 +136,12 @@ func (r *feedRun) saveShot(ctx context.Context, screen feedScreen, p openPost) e
 	}
 	r.shots++
 	r.monitor.Progress()
-	r.adb.emit(Event{Kind: "progress", Message: "Pictured the post " + p.label(), Current: p.day, Saved: r.saved, File: file})
+	kind := "progress"
+	if r.postsOnly {
+		kind = "saved"
+		r.saved++
+	}
+	r.adb.emit(Event{Kind: kind, Message: "Pictured the post " + p.label(), Current: p.day, Saved: r.saved, File: file})
 	if p.stamp.After(lateCutoff(p.stamp)) {
 		r.orderLatePhotos(p.stamp)
 	}
@@ -160,6 +180,14 @@ func (r *feedRun) writeShot(ctx context.Context, bounds image.Rectangle, file st
 		os.Remove(staged.Name())
 	}
 	return err
+}
+
+// savedCount says how many photos, or post pictures, the run saved.
+func (r *feedRun) savedCount() string {
+	if r.postsOnly {
+		return fmt.Sprintf("%d post picture(s)", r.saved)
+	}
+	return fmt.Sprintf("%d photos", r.saved)
 }
 
 // shotsSummary counts the pictures of posts, for the run's last message.

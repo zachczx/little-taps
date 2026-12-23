@@ -130,7 +130,8 @@ func (r *feedRun) orderLatePhotos(date time.Time) {
 
 // spaceLatePhotos dates the late photos saved for a day again where another
 // post saved since changes their place. The feed runs newest first, so a later
-// post is saved, from the cutoff on, before the one its photos should follow.
+// post is saved, from the cutoff on, before the one its photos should follow. A
+// run that saves only post pictures dates only those, and changes no photo.
 func (r *feedRun) spaceLatePhotos(date time.Time) error {
 	files, err := filesIn(r.layout.lookIn(date)...)
 	if err != nil {
@@ -146,6 +147,9 @@ func (r *feedRun) spaceLatePhotos(date time.Time) error {
 	for _, file := range files {
 		stamp, ok := stamps[filepath.Base(file)]
 		if !ok {
+			continue
+		}
+		if _, shot := parseShotName(filepath.Base(file)); r.postsOnly && !shot {
 			continue
 		}
 		info, err := os.Stat(file)

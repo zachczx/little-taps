@@ -1,4 +1,5 @@
 import { isVideo } from './bridge.js';
+import { readPost } from './dates.js';
 import { countEvents, isNotedMissing } from './log.js';
 
 // What a run added, for the dialog that opens when it finishes.
@@ -8,12 +9,13 @@ function sideOf(text) {
 }
 
 // What one event adds to the summary, or null: { date, what, side, count }. what is
-// 'photo', 'video', 'noted' for a photo the app does not have, or 'unsaved' for one
+// 'photo', 'video', 'post' for a picture of a post, 'noted' for a photo the app does not have, or 'unsaved' for one
 // that is there and could not be saved. It is kept as each event comes, since the
 // window lets go of the oldest events of a very long run.
 export function runItem(event) {
   const item = { date: event.current ?? '', side: sideOf(event.message), count: 1 };
   if (event.kind === 'saved') {
+    if (readPost(event.message)?.does === 'pictured') return { ...item, what: 'post' };
     return { ...item, what: event.file && isVideo(event.file) ? 'video' : 'photo' };
   }
   if (isNotedMissing(event)) return { ...item, what: 'noted' };
@@ -30,6 +32,7 @@ function tally(items) {
   return {
     photos: count('photo'),
     videos: count('video'),
+    posts: count('post'),
     noted: count('noted'),
     unsaved: count('unsaved')
   };
@@ -45,7 +48,7 @@ function groupBy(items, key) {
   return [...groups].sort(([a], [b]) => (a < b ? 1 : -1));
 }
 
-const added = (group) => group.photos + group.videos;
+export const added = (group) => group.photos + group.videos + group.posts;
 
 // The items by month and day, both newest first, with the totals of each. days counts
 // the ones something was saved for.
@@ -69,10 +72,11 @@ export function summarise(items) {
   };
 }
 
-export function countSaved({ photos, videos }) {
+export function countSaved({ photos, videos, posts }) {
   return [
     [photos, 'photo'],
-    [videos, 'video']
+    [videos, 'video'],
+    [posts, 'post picture']
   ]
     .filter(([count]) => count)
     .map(([count, what]) => `${count} ${what}${count === 1 ? '' : 's'}`)

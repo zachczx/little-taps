@@ -39,6 +39,13 @@ export const logFilters = {
   issues: isIssue
 };
 
+// Whether a run counts the pictures of posts it saves, as one for only those does.
+export function savedPictures(events) {
+  return events.some(
+    (event) => event.kind === 'saved' && readPost(event.message)?.does === 'pictured'
+  );
+}
+
 export function countEvents(events) {
   const count = (test) => events.filter(test).length;
   return {
@@ -239,6 +246,9 @@ function attendanceOutcome(steps) {
 
 function photoOutcome(steps) {
   const saved = steps.filter(logFilters.saved).length;
+  if (savedPictures(steps)) {
+    return `${saved} post picture${saved === 1 ? '' : 's'} saved`;
+  }
   if (saved) return `${saved} photo${saved === 1 ? '' : 's'} saved`;
   if (steps.some(isAlreadySaved)) return 'already saved';
   if (steps.some((step) => / has no photos$/.test(step.message))) return 'no photos in the app';

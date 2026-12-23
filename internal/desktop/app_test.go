@@ -88,7 +88,15 @@ func TestValidateScrapeRequest(t *testing.T) {
 	if options, err := feed.options(); err != nil || !options.FeedCheck {
 		t.Fatalf("feed check request = %+v, %v", options, err)
 	}
+	feed.FeedPosts = true
+	if _, err := feed.prepare(); err == nil {
+		t.Fatal("a feed run that checks and saves post pictures must fail")
+	}
 	feed.FeedCheck = false
+	if options, err := feed.options(); err != nil || !options.FeedPosts {
+		t.Fatalf("post pictures request = %+v, %v", options, err)
+	}
+	feed.FeedPosts = false
 	feed.FeedFrom = "2026-12-01"
 	if _, err := feed.prepare(); err == nil {
 		t.Fatal("a date to resume from outside the month must fail")

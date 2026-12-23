@@ -406,6 +406,9 @@ type feedRun struct {
 	unread int
 	// check is set for a run that counts photos instead of saving them.
 	check *feedCheck
+	// postsOnly is set for a run that saves only the pictures of posts, which
+	// saved then counts.
+	postsOnly bool
 }
 
 // feedAnchor is the post the run follows across scrolls: the last post it
@@ -416,7 +419,7 @@ type feedAnchor struct {
 	handled bool
 }
 
-func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month, until, from string, check bool, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
+func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month, until, from string, check, postsOnly bool, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
 	first, last, err := feedRange(month, until, from)
 	if err != nil {
 		return err
@@ -426,7 +429,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	}
 	run := &feedRun{
 		adb: adb, undated: undated, layout: layout, first: first, last: last, resumed: from != "",
-		maxPhotos: maxPhotos, attempts: attempts,
+		maxPhotos: maxPhotos, attempts: attempts, postsOnly: postsOnly,
 		minuteUse: map[string]int{}, ordinals: map[string]int{}, done: map[string]bool{}, lowered: map[string]bool{},
 	}
 	if check {
@@ -459,12 +462,14 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 		run.monitor.FinishAlert(message)
 		return nil
 	}
-	message += run.shotsSummary() + run.notSavedSummary()
+	if !postsOnly {
+		message += run.shotsSummary() + run.notSavedSummary()
+	}
 	if run.startNote != "" {
 		message += "." + run.startNote
 	}
 	adb.emit(Event{Kind: "progress", Message: message, Saved: run.saved})
-	run.monitor.FinishAlert(fmt.Sprintf("Activity feed finished %s: %d photos saved. %s", feedMonths(first, last), run.saved, message))
+	run.monitor.FinishAlert(fmt.Sprintf("Activity feed finished %s: %s saved. %s", feedMonths(first, last), run.savedCount(), message))
 	return nil
 }
 
@@ -716,7 +721,7 @@ func (r *feedRun) walk(ctx context.Context, anchor feedAnchor) (string, error) {
 		if err := r.returnTo(ctx, end, past); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Reached posts from %s, before %s; saved %d photos from %d posts", older.Format("2006-01-02"), r.first.Format("January 2006"), r.saved, r.posts), nil
+		return fmt.Sprintf("Reached posts from %s, before %s; saved %s from %d posts", older.Format("2006-01-02"), r.first.Format("January 2006"), r.savedCount(), r.posts), nil
 	}
 walking:
 	for {
@@ -1099,6 +1104,9 @@ func (r *feedRun) newOpenPost(post feedPost, date time.Time) (openPost, error) {
 // yet saved, and closes the viewer. A video that cannot be saved is noted and passed over.
 func (r *feedRun) savePost(ctx context.Context, screen feedScreen, post feedPost, date time.Time) error {
 	r.posts++
+	if r.postsOnly {
+		return r.pictureOnly(ctx, screen, post, date)
+	}
 	before := r.saved
 	defer func() {
 		if r.saved > before {
