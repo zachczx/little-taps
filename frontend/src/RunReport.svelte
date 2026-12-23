@@ -6,7 +6,8 @@
 
   // A run's figures, the counts that filter its log, and the log. The run on now,
   // the last run and one opened from History all read the same way. events are
-  // newest first; total is how many there were when some are no longer kept.
+  // newest first; total is how many there were when some are no longer kept. head is
+  // how far the run has got or how it ended, on one sheet with its figures and pace.
   let {
     mode,
     events,
@@ -16,6 +17,7 @@
     elapsed = '',
     live = false,
     verbose = false,
+    head = undefined,
     pace = undefined,
     onMenu = () => {},
     onEventMenu = () => {}
@@ -38,31 +40,34 @@
   }
 </script>
 
-<div class="run-summary">
-  <div>
-    <span class="summary-label">Photos saved</span>
-    <strong>{saved}</strong>
-  </div>
-  {#if mode === 'attendance' && (live || counts.pages)}
+<div class="run-sheet">
+  {@render head?.()}
+  <div class="run-summary">
     <div>
-      <span class="summary-label">Dates read</span>
-      <strong>{counts.pages}</strong>
+      <span class="summary-label">Photos saved</span>
+      <strong>{saved}</strong>
     </div>
-  {/if}
-  <!-- During a run the progress above it says the day. -->
-  {#if current && !live}
+    {#if mode === 'attendance' && (live || counts.pages)}
+      <div>
+        <span class="summary-label">Dates read</span>
+        <strong>{counts.pages}</strong>
+      </div>
+    {/if}
+    <!-- During a run the progress above it says the day. -->
+    {#if current && !live}
+      <div>
+        <span class="summary-label">Last date</span>
+        <strong>{dayMonth(current)}</strong>
+      </div>
+    {/if}
     <div>
-      <span class="summary-label">Last date</span>
-      <strong>{dayMonth(current)}</strong>
+      <span class="summary-label">Elapsed</span>
+      <strong class="summary-time">{elapsed || '—'}</strong>
     </div>
-  {/if}
-  <div>
-    <span class="summary-label">Elapsed</span>
-    <strong class="summary-time">{elapsed || '—'}</strong>
   </div>
-</div>
 
-{@render pace?.()}
+  {@render pace?.()}
+</div>
 
 {#if chips.length || filter !== 'all'}
   <div class="telemetry-strip" role="group" aria-label="Filter run log">

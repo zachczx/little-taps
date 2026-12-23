@@ -254,7 +254,7 @@
     }
     while (cells.length % 7) cells.push(null);
     const rows = [];
-    for (let i = 0; i < cells.length; i += 7) rows.push(joined(cells.slice(i, i + 7)));
+    for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
     return rows;
   });
 
@@ -287,24 +287,6 @@
     // One word does for a whole day, and it goes under the number.
     if (halves[0].word && halves[0].word === halves[1].word) halves[0].word = '';
     return halves;
-  }
-
-  // A day with a ring stands on its own.
-  function joins(cell, index) {
-    if (!cell || cell.key === selectedDate || (busy && cell.key === current)) return false;
-    return cell.halves?.[index].state === 'saved';
-  }
-
-  // Joins each saved half to the same half of the days beside it, so a run of
-  // saved days is one bar and a gap breaks it.
-  function joined(week) {
-    week.forEach((cell, column) => {
-      cell?.halves?.forEach((half, index) => {
-        half.left = joins(cell, index) && joins(week[column - 1], index);
-        half.right = joins(cell, index) && joins(week[column + 1], index);
-      });
-    });
-    return week;
   }
 
   function plural(count, word) {
@@ -668,9 +650,7 @@
                       {#if cell.halves}
                         <span class="halves" aria-hidden="true">
                           {#each cell.halves as half (half.side)}
-                            <span
-                              class={['half', half.state, { left: half.left, right: half.right }]}
-                            >
+                            <span class={['half', half.state]}>
                               {@render photo(half.file)}
                               {#if half.time || half.word}
                                 <span class="half-text">{half.time ?? half.word}</span>

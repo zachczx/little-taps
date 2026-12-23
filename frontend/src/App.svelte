@@ -2093,12 +2093,6 @@
 <!-- A run read back from its log: its result, figures and every line. -->
 {#snippet pastRun({ record, events: lines, problem })}
   {const day = $derived(lines.find((line) => line.current)?.current ?? '')}
-  <div class={['notice', 'outcome', 'past-result', { failed: record.status === 'error' }]}>
-    <p>
-      {#if record.status === 'finished'}<Icon name="check" size={18} />{/if}
-      {pastResult(record)}
-    </p>
-  </div>
   <RunReport
     mode={record.mode}
     events={lines}
@@ -2108,7 +2102,16 @@
     verbose={logMode === 'verbose'}
     onMenu={(event, report) => openLogMenu(event, report, { ...record, events: lines })}
     onEventMenu={(menuEvent, event) => eventMenu(menuEvent, event, record)}
-  />
+  >
+    {#snippet head()}
+      <div class={['notice', 'outcome', 'past-result', { failed: record.status === 'error' }]}>
+        <p>
+          {#if record.status === 'finished'}<Icon name="check" size={18} />{/if}
+          {pastResult(record)}
+        </p>
+      </div>
+    {/snippet}
+  </RunReport>
   {#if problem}<p class="help-text">{problem}</p>{/if}
 {/snippet}
 
@@ -3011,99 +3014,6 @@
               Last run, {formatRunStart(new Date(runStartedAt).toISOString())}
             </h3>
           {/if}
-          <!-- Its place is kept from the start, so nothing moves when it arrives. -->
-          {#if busy && !runCheck && !question}
-            <div class="last-photo">
-              <button
-                class="last-photo-thumb"
-                type="button"
-                disabled={!lastPhoto?.src}
-                onclick={() => viewSavedFile(lastPhoto.file, lastPhoto.src)}
-                title="Enlarge the last saved photo"
-              >
-                {#if lastPhoto?.src}
-                  <img src={lastPhoto.src} alt="Last saved" />
-                {:else}
-                  <span class="thumb-fallback">
-                    {!lastPhoto
-                      ? 'Nothing saved yet'
-                      : isVideo(lastPhoto.file)
-                        ? 'Video'
-                        : 'Loading…'}
-                  </span>
-                {/if}
-              </button>
-              <div>
-                {#if lastPhoto}
-                  <span class="path-text" title={lastPhoto.file}>{fileName(lastPhoto.file)}</span>
-                  <span class="summary-label">{lastPhoto.time}</span>
-                {:else}
-                  <span class="summary-label">The last photo saved shows here.</span>
-                {/if}
-              </div>
-            </div>
-          {/if}
-
-          <div class="run-card">
-            {#if busy}
-              <div class={['progress', { paused: question }]}>
-                <span class="progress-step" title={progressLead}>{progressLead}</span>
-                <span class="progress-detail" title={progressDetail}>{progressDetail}</span>
-                {#if progressBar}
-                  <div
-                    class="progress-track"
-                    role="progressbar"
-                    aria-label="Run progress"
-                    aria-valuetext={progressText}
-                    aria-valuenow={progressPercent ?? undefined}
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                  >
-                    <div class="progress-fill" style:width={`${progressPercent ?? 0}%`}></div>
-                  </div>
-                {/if}
-                <span class="progress-text">
-                  {progressText}{#if progressPercent !== null}<strong>
-                      {progressPercent}%
-                    </strong>{/if}
-                </span>
-              </div>
-            {/if}
-
-            {#if message && status !== 'error'}
-              <div
-                class={['notice', { 'success-message': status === 'finished', outcome }]}
-                role="status"
-              >
-                <p>
-                  {#if outcome}
-                    {#if status === 'finished'}<Icon name="check" size={18} />{/if}
-                    {outcome}{:else}{humaniseDates(message)}{/if}
-                </p>
-                {#if !busy && runSummary}
-                  <button
-                    class="button secondary compact"
-                    type="button"
-                    aria-haspopup="dialog"
-                    onclick={() => (summaryOpen = true)}
-                  >
-                    Summary
-                  </button>
-                {/if}
-                {#if resume}
-                  <button
-                    class="button secondary compact"
-                    type="button"
-                    disabled={!ready}
-                    onclick={resumeRun}
-                  >
-                    {resume.label}
-                  </button>
-                {/if}
-              </div>
-            {/if}
-          </div>
-
           <!-- A new run starts with its own filter, open days and scroll position. -->
           {#key runStartedAt}
             <RunReport
@@ -3124,6 +3034,102 @@
                 })}
               onEventMenu={eventMenu}
             >
+              {#snippet head()}
+                <!-- Its place is kept from the start, so nothing moves when it arrives. -->
+                {#if busy && !runCheck && !question}
+                  <div class="last-photo">
+                    <button
+                      class="last-photo-thumb"
+                      type="button"
+                      disabled={!lastPhoto?.src}
+                      onclick={() => viewSavedFile(lastPhoto.file, lastPhoto.src)}
+                      title="Enlarge the last saved photo"
+                    >
+                      {#if lastPhoto?.src}
+                        <img src={lastPhoto.src} alt="Last saved" />
+                      {:else}
+                        <span class="thumb-fallback">
+                          {!lastPhoto
+                            ? 'Nothing saved yet'
+                            : isVideo(lastPhoto.file)
+                              ? 'Video'
+                              : 'Loading…'}
+                        </span>
+                      {/if}
+                    </button>
+                    <div>
+                      {#if lastPhoto}
+                        <span class="path-text" title={lastPhoto.file}>
+                          {fileName(lastPhoto.file)}
+                        </span>
+                        <span class="summary-label">{lastPhoto.time}</span>
+                      {:else}
+                        <span class="summary-label">The last photo saved shows here.</span>
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
+
+                <div class="run-card">
+                  {#if busy}
+                    <div class={['progress', { paused: question }]}>
+                      <span class="progress-step" title={progressLead}>{progressLead}</span>
+                      <span class="progress-detail" title={progressDetail}>{progressDetail}</span>
+                      {#if progressBar}
+                        <div
+                          class="progress-track"
+                          role="progressbar"
+                          aria-label="Run progress"
+                          aria-valuetext={progressText}
+                          aria-valuenow={progressPercent ?? undefined}
+                          aria-valuemin="0"
+                          aria-valuemax="100"
+                        >
+                          <div class="progress-fill" style:width={`${progressPercent ?? 0}%`}></div>
+                        </div>
+                      {/if}
+                      <span class="progress-text">
+                        {progressText}{#if progressPercent !== null}<strong>
+                            {progressPercent}%
+                          </strong>{/if}
+                      </span>
+                    </div>
+                  {/if}
+
+                  {#if message && status !== 'error'}
+                    <div
+                      class={['notice', { 'success-message': status === 'finished', outcome }]}
+                      role="status"
+                    >
+                      <p>
+                        {#if outcome}
+                          {#if status === 'finished'}<Icon name="check" size={18} />{/if}
+                          {outcome}{:else}{humaniseDates(message)}{/if}
+                      </p>
+                      {#if !busy && runSummary}
+                        <button
+                          class="button secondary compact"
+                          type="button"
+                          aria-haspopup="dialog"
+                          onclick={() => (summaryOpen = true)}
+                        >
+                          Summary
+                        </button>
+                      {/if}
+                      {#if resume}
+                        <button
+                          class="button secondary compact"
+                          type="button"
+                          disabled={!ready}
+                          onclick={resumeRun}
+                        >
+                          {resume.label}
+                        </button>
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+              {/snippet}
               {#snippet pace()}
                 {#if throughputText || heartbeatText}
                   <div class="run-pace-bar" role="status">
