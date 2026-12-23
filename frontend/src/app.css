@@ -337,6 +337,7 @@ kbd {
   transition: background-color 120ms ease;
 }
 /* These take the focus when a dialog opens and are not controls. */
+#summary-title:focus,
 #settings-title:focus,
 .viewer-name:focus {
   outline: none;
@@ -2340,6 +2341,26 @@ input.slider:disabled {
   color: var(--color-ink);
   font-weight: 500;
 }
+/* A day the last run added to, until its photos are hidden or the next run. */
+.new-dot,
+.day-row.new::before {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-action);
+}
+.new-dot {
+  top: 28px;
+  left: 11px;
+}
+.day-row.new {
+  position: relative;
+}
+.day-row.new::before {
+  content: '';
+  left: -2px;
+}
 /* Today is a filled circle, in ink so that it is not taken for a state. */
 .calendar td.today .day-number {
   background: var(--color-ink);
@@ -2401,6 +2422,9 @@ input.slider:disabled {
   }
   .day-number {
     left: 1px;
+  }
+  .new-dot {
+    left: 3px;
   }
   .day-count {
     right: 0;
@@ -2712,6 +2736,182 @@ input.slider:disabled {
 .settings-section > fieldset:last-child > :last-child {
   margin-bottom: 0;
 }
+/* What a finished run added. */
+.summary-dialog {
+  width: min(600px, calc(100vw - 48px));
+}
+.summary-dialog .modal-header {
+  align-items: center;
+}
+.summary-dialog .modal-header .icon-button {
+  align-self: flex-start;
+}
+.headline-badge.stopped {
+  background: var(--color-inset);
+  color: var(--color-muted);
+}
+.summary-heading {
+  flex: 1;
+  min-width: 0;
+}
+.summary-heading h2 {
+  font-variation-settings: var(--font-round);
+}
+.summary-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-inline: var(--space-6);
+}
+.summary-body > * {
+  flex: none;
+  margin: 0;
+}
+.summary-photos {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.summary-photos button {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-cell);
+  background: var(--color-inset);
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  overflow: hidden;
+}
+.summary-photos button:has(img) {
+  cursor: zoom-in;
+}
+.summary-photos img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.summary-photos button:hover img {
+  filter: brightness(0.92);
+}
+.summary-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-8);
+}
+.summary-figures dt {
+  color: var(--color-subtle);
+  font-size: var(--text-caption);
+  line-height: 16px;
+}
+.summary-figures dd {
+  margin: 0;
+  font-size: var(--text-card);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+}
+.summary-months {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-card);
+  background: var(--color-sheet);
+}
+.summary-months details + details {
+  border-top: 1px solid var(--color-rule-subtle);
+}
+.summary-months summary {
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-cell);
+  cursor: pointer;
+  list-style: none;
+}
+.summary-months summary:hover {
+  background: var(--color-hover);
+}
+.summary-months summary svg {
+  color: var(--color-subtle);
+}
+.summary-months details[open] > summary svg {
+  rotate: 90deg;
+}
+.summary-month,
+.summary-months strong {
+  font-weight: 500;
+}
+.summary-months strong,
+.summary-days {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* Wide enough that the figures of every month line up. */
+.summary-month {
+  min-width: 120px;
+}
+.summary-days {
+  min-width: 52px;
+  color: var(--color-subtle);
+}
+.summary-months strong {
+  min-width: 80px;
+}
+.summary-months .bar span {
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-heat);
+}
+.summary-months ul {
+  margin: 0;
+  padding: 0 0 var(--space-2) 28px;
+  list-style: none;
+}
+.summary-months li > * {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: var(--space-3);
+  width: 100%;
+  padding: 4px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-cell);
+  background: transparent;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.summary-months li > button:hover {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
+.summary-noted {
+  color: var(--color-muted);
+}
+.summary-notes {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-warn-surface);
+  color: var(--color-warn-ink);
+}
+.summary-notes p {
+  margin: 0;
+}
+.summary-notes .link-button {
+  margin-top: var(--space-1);
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-6) var(--space-5);
+}
 .status-toast {
   position: fixed;
   left: 50%;
@@ -2910,13 +3110,16 @@ input.slider:disabled {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
-  .day-row .bar span {
+  .day-row .bar span,
+  .summary-months .bar span {
     forced-color-adjust: none;
     background: Highlight;
   }
   .half,
   .heat,
   .progress-fill,
+  .new-dot,
+  .day-row.new::before,
   .state-dot,
   .tiny-dot,
   .recent-dot,
@@ -2933,7 +3136,9 @@ input.slider:disabled {
     forced-color-adjust: none;
     background: CanvasText;
   }
-  .progress-fill {
+  .progress-fill,
+  .new-dot,
+  .day-row.new::before {
     background: Highlight;
   }
   /* A solid fill would fight the text over it, so a bar down the side of each

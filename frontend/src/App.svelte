@@ -25,8 +25,10 @@
   import CommandPalette from './CommandPalette.svelte';
   import ContextMenu from './ContextMenu.svelte';
   import PhotoViewer from './PhotoViewer.svelte';
+  import RunSummary from './RunSummary.svelte';
   import { provideContextMenu } from './menu.js';
   import { takeGaps, todayISO } from './stock.js';
+  import { checkResult, countWarnings, runItem } from './summary.js';
   import { applyTheme, storedTheme } from './theme.js';
 
   const SETUP_GUIDE = 'https://github.com/zachczx/little-taps/blob/main/docs/emulator-setup.md';
@@ -235,6 +237,19 @@
   let runPhotos = $state([]);
   let runFolder = $state('');
   let photosDismissed = $state(false);
+  // What the run has added so far, and its summary once it is over. A finished run
+  // opens the summary, as soon as nothing else is open over the window.
+  let runItems = [];
+  let runSummary = $state.raw(null);
+  let summaryDue = $state(false);
+  let summaryOpen = $state(false);
+  // Whether the centre pane is of the folder and mode the last run saved to.
+  let runHere = $derived(runFolder !== '' && runFolder === output.trim() && runMode === mode);
+  let showNew = $derived(!busy && runHere && !photosDismissed && runPhotos.length > 0);
+  // The days the last run added to, marked for as long as its photos are shown.
+  let newDays = $derived(
+    new Set(showNew ? runPhotos.map((path) => path.split('/').pop().slice(0, 10)) : [])
+  );
   // Their filenames that a stocktake has held. One it no longer holds was deleted.
   let placedPhotos = new Set();
 
@@ -246,9 +261,9 @@
   let logFile = $state('');
   let diagnosticsDir = $state('');
   let testingAlert = $state(false);
-  // The settings dialog and the viewer make the page inert. The control
+  // The dialogs and the viewer make the page inert. The control
   // focused before one opened gets focus back when it closes.
-  let overlayOpen = $derived(settingsOpen || paletteOpen || !!viewer);
+  let overlayOpen = $derived(settingsOpen || paletteOpen || summaryOpen || !!viewer);
   let returnFocus = null;
   $effect.pre(() => {
     if (overlayOpen && !returnFocus) {
@@ -260,6 +275,11 @@
         if (target instanceof HTMLElement && target.isConnected) target.focus();
       });
     }
+  });
+  $effect(() => {
+    if (!summaryDue || overlayOpen || menu) return;
+    summaryDue = false;
+    summaryOpen = true;
   });
   // Shown in the Settings dialog, where the Test button is.
   let testAlertNote = $state('');
@@ -1191,6 +1211,8 @@
     if (event.page === 1 && runNewest && event.current < runNewest) startedLate = event.current;
     if (event.logFile) logFile = event.logFile;
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
+    const added = runItem(event);
+    if (added) runItems.push(added);
     if (event.kind === 'saved') {
       saved += 1;
       noteProgress();
@@ -1235,6 +1257,19 @@
     if (event.kind === 'finished' || event.kind === 'stopped') {
       status = event.kind;
       message = event.message;
+      runSummary = {
+        mode: runMode,
+        status: event.kind,
+        items: runItems,
+        startedAt: runStartedAt,
+        endedAt: Date.now(),
+        late: startedLate,
+        // A check's warnings are the days with photos missing, which its result lists.
+        warnings: runCheck ? 0 : countWarnings(events),
+        check: runCheck ? checkResult(events) : null
+      };
+      // Whoever stopped a run is here already, and can open it from the log.
+      summaryDue = event.kind === 'finished';
     }
     // The run Save missing days started is over, so the next one is a daily run again.
     // One that failed or was stopped keeps the date, to carry on.
@@ -1422,6 +1457,9 @@
     placedPhotos = new Set();
     runFolder = request.output.trim();
     photosDismissed = false;
+    runItems = [];
+    runSummary = null;
+    summaryDue = false;
     sinceProgressSeconds = 0;
     const now = Date.now();
     runStartedAt = now;
@@ -1472,6 +1510,16 @@
       feedFrom,
       feedCheck: checking
     };
+  }
+
+  // Closing the summary goes back to what the run added: its photos, over the month
+  // of the newest day.
+  async function closeSummary() {
+    summaryOpen = false;
+    const newest = runHere && !busy ? [...newDays].sort().at(-1) : '';
+    if (!newest) return;
+    await stocktakeRef?.reveal(newest);
+    document.getElementById('new-photos-heading')?.scrollIntoView({ block: 'nearest' });
   }
 
   function flashToast(text) {
@@ -1869,6 +1917,14 @@
         run: () => (sideTab = 'history')
       },
       {
+        id: 'summary',
+        group: 'View',
+        label: 'Show the run summary',
+        detail: 'What the last run in this window added',
+        disabled: busy || !runSummary,
+        run: () => (summaryOpen = true)
+      },
+      {
         id: 'settings',
         group: 'View',
         label: 'Open settings',
@@ -1885,12 +1941,17 @@
   }
 
   function handleKeydown(event) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !viewer) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === 'k' &&
+      !viewer &&
+      !summaryOpen
+    ) {
       event.preventDefault();
       if (!settingsOpen) paletteOpen = !paletteOpen;
       return;
     }
-    if (menu || viewer || paletteOpen) return;
+    if (menu || viewer || paletteOpen || summaryOpen) return;
     if (event.key === 'Escape') {
       if (settingsOpen) {
         event.preventDefault();
@@ -2796,7 +2857,7 @@
         {:else}
           <h2 id="stock-heading" class="visually-hidden">Saved days</h2>
         {/if}
-        {#if !busy && runPhotos.length && !photosDismissed && runFolder === output.trim() && runMode === mode}
+        {#if showNew}
           <NewPhotos
             folder={runFolder}
             photos={runPhotos}
@@ -2824,6 +2885,7 @@
           {skipWeekends}
           {skipHolidays}
           {selectedDate}
+          {newDays}
           bind:this={stocktakeRef}
           onSelect={selectDate}
           {readingSides}
@@ -3018,6 +3080,16 @@
                     {#if status === 'finished'}<Icon name="check" size={18} />{/if}
                     {outcome}{:else}{humaniseDates(message)}{/if}
                 </p>
+                {#if !busy && runSummary}
+                  <button
+                    class="button secondary compact"
+                    type="button"
+                    aria-haspopup="dialog"
+                    onclick={() => (summaryOpen = true)}
+                  >
+                    Summary
+                  </button>
+                {/if}
                 {#if resume}
                   <button
                     class="button secondary compact"
@@ -3125,7 +3197,35 @@
     onReveal={(path) => callGo('RevealInExplorer', output.trim(), path).catch(() => {})}
     onCopyPath={(path) =>
       copyText(`${output.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`)}
-    onClose={() => (viewer = null)}
+    onClose={() => {
+      summaryOpen = Boolean(viewer.fromSummary);
+      viewer = null;
+    }}
+  />
+{/if}
+
+{#if summaryOpen && runSummary}
+  <RunSummary
+    run={runSummary}
+    folder={runFolder}
+    photos={runHere ? runPhotos : []}
+    onView={(photos, index) => {
+      summaryOpen = false;
+      viewer = { photos, index, fromSummary: true };
+    }}
+    onDay={runHere
+      ? (day) => {
+          summaryOpen = false;
+          selectDate(day);
+          stocktakeRef?.reveal(day);
+        }
+      : null}
+    onOpenFolder={() => openPath(runFolder)}
+    onShowLog={() => {
+      summaryOpen = false;
+      sideTab = 'log';
+    }}
+    onClose={closeSummary}
   />
 {/if}
 
