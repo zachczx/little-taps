@@ -1115,32 +1115,89 @@ func TestActivityFeedToleratesScrollsThatGoTooFar(t *testing.T) {
 	}
 }
 
-func TestFeedFindsAPostFirstSeenWithoutItsTitle(t *testing.T) {
+func TestFeedWaitsForAHeaderToBeWhole(t *testing.T) {
 	t.Parallel()
 	// The post's header is the last thing on screen and its title is cut
-	// off, as on the emulator; after a scroll the whole post shows.
+	// off, as on the emulator, so it could be any post at that minute.
 	feed := newFakeFeed(t, sampleFeed())
 	target := 6
-	feed.offset = fakeListTop + feed.tops[target] + 167 - 10 - fakeListBottom
-	before, err := parseFeedScreen([]byte(feed.dump()))
-	if err != nil {
-		t.Fatal(err)
+	header := fakeListTop + feed.tops[target] + 167 - fakeListBottom
+	for past, want := range map[int]bool{-10: false, 0: false, 1: true} {
+		feed.offset = header + past
+		screen, err := parseFeedScreen([]byte(feed.dump()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if post := screen.posts[len(screen.posts)-1]; post.hasHeader != want || (want && post.title != "Project") {
+			t.Errorf("%dpx past the header: %+v", past, post)
+		}
 	}
-	at := before.find("13:09\x1fTeacher Taj\x1f\x1f")
-	if at < 0 || before.posts[at].title != "" {
-		t.Fatalf("setup: the post's header should show without its title: %+v", before.posts)
+	// The body can still be missing.
+	if !sameFeedPost("13:09\x1fTeacher Taj\x1fProject\x1f", "13:09\x1fTeacher Taj\x1fProject\x1fText") {
+		t.Error("a post without its body yet did not match")
 	}
-	key := before.posts[at].key()
-	feed.offset += 1600
-	after, err := parseFeedScreen([]byte(feed.dump()))
-	if err != nil {
-		t.Fatal(err)
+	if sameFeedPost("13:09\x1fTeacher Taj\x1fProject\x1f", "13:09\x1fTeacher Taj\x1fOther\x1f") {
+		t.Error("a different title matched")
 	}
-	if at := after.find(key); at < 0 || after.posts[at].title != "Project" {
-		t.Fatalf("lost the post after the scroll: %+v", after.posts)
-	}
-	if after.find("13:09\x1fTeacher Taj\x1fOther\x1f") >= 0 {
-		t.Fatal("a different title matched")
+}
+
+// Two posts by one teacher at the same minute of neighbouring days are both on
+// screen at some point. Each file has to be of the day it is named for.
+func TestActivityFeedKeepsPostsOfTheSameMinuteApart(t *testing.T) {
+	t.Parallel()
+	for _, layout := range []struct {
+		titles                  [2]string
+		photos, text, overshoot int
+	}{
+		{[2]string{"Words", "Numbers"}, 3, 175, 0}, // The second title is just below the screen.
+		{[2]string{"Words", "Numbers"}, 0, 550, 0},
+		{[2]string{"Words", "Words"}, 3, 250, 20},
+		{[2]string{" ", " "}, 6, 100, 20},
+		{[2]string{"Words", "Numbers"}, 9, 600, 0}, // Nearly as tall as the screen.
+	} {
+		for _, postsOnly := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%q, %d photos, %d text, posts only %v", layout.titles, layout.photos, layout.text, postsOnly), func(t *testing.T) {
+				t.Parallel()
+				posts := []fakePost{
+					{date: "2026-11-18", clock: "10:00", title: "New", photos: 1},
+					{date: "2026-11-17", clock: "14:52", title: layout.titles[0], photos: layout.photos, text: layout.text},
+					{date: "2026-11-16", clock: "14:52", title: layout.titles[1], photos: 4},
+					{date: "2026-11-13", clock: "09:00", title: "Tail", photos: 1},
+					{date: "2026-10-30", clock: "09:00", title: "Older", photos: 1},
+					{date: "2026-10-10", clock: "09:00", title: "Oldest", photos: 9},
+				}
+				feed := newFakeFeed(t, posts)
+				feed.overshoot = layout.overshoot
+				output := t.TempDir()
+				if events, err := runFakeFeedOf(t, feed, output, "2026-11", "", "", postsOnly, 100); err != nil {
+					t.Fatalf("%v\n%v", err, events)
+				}
+				if got := shotNames(t, output); len(got) != 4 {
+					t.Errorf("posts saved: %v", got)
+				}
+				want := layout.photos + 6
+				if postsOnly {
+					want = 0
+				}
+				if got := savedNames(t, output); len(got) != want {
+					t.Errorf("want %d photos, saved %v", want, got)
+				}
+				for _, name := range visibleNames(t, output) {
+					n := slices.IndexFunc(posts, func(p fakePost) bool { return strings.HasPrefix(name, p.date) })
+					if isShot(name) {
+						checkShot(t, filepath.Join(output, name), posts[n].mark(n), false)
+						continue
+					}
+					img, err := decodeImage(filepath.Join(output, name))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if r, _, _, _ := img.At(8, 8).RGBA(); (int(r>>8)+10)/20 != n {
+						t.Errorf("%s is a photo of post %d, not %d", name, (int(r>>8)+10)/20, n)
+					}
+				}
+			})
+		}
 	}
 }
 
