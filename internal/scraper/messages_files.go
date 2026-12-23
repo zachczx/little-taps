@@ -391,6 +391,7 @@ func (r *messagesRun) freeName(files []stagedFile, name string) string {
 func (r *messagesRun) openPage(ctx context.Context, m chatMessage) (announcementPage, error) {
 	place := m.place(r.offset)
 	var before announcementPage
+	most := 0 // attachments that an opening had
 	for attempt := 1; ; attempt++ {
 		if err := r.adb.tap(ctx, center(m.file)); err != nil {
 			return announcementPage{}, err
@@ -400,18 +401,18 @@ func (r *messagesRun) openPage(ctx context.Context, m chatMessage) (announcement
 			return page, err
 		}
 		// The text or a file may not have come at all.
-		less := page.text == "" && (before.text != "" || len(page.attachments)+len(page.images) == 0) || len(page.attachments) < len(before.attachments)
+		less := page.text == "" && (before.text != "" || len(page.attachments)+len(page.images) == 0) || len(page.attachments) < most
 		page.fill(before)
 		if !page.gap && !less {
 			return page, nil
 		}
 		if attempt == chatRetries {
-			if len(page.attachments) < len(before.attachments) {
+			if len(page.attachments) < most {
 				return page, errors.New("its attachments did not load again")
 			}
 			return page, nil
 		}
-		before = page
+		before, most = page, max(most, len(page.attachments))
 		if err := r.returnToChat(ctx); err != nil {
 			return page, err
 		}

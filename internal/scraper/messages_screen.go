@@ -465,6 +465,12 @@ func (p *announcementPage) empty(block pagePart) bool {
 	if block.words != "" {
 		return false
 	}
+	// Words on the same line as a link, before it, can be missing too.
+	if !slices.ContainsFunc(p.parts, func(part pagePart) bool {
+		return part.words != "" && part.in(block.bounds) && part.bounds.Min.X <= block.bounds.Min.X+20
+	}) {
+		return true
+	}
 	covered, height := 0, block.bounds.Dy()
 	for y := block.bounds.Min.Y; y < block.bounds.Max.Y; y++ {
 		if slices.ContainsFunc(p.parts, func(part pagePart) bool {

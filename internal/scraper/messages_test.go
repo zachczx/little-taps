@@ -98,6 +98,8 @@ type fakeChat struct {
 	downs  int
 	// blank is how many dumps of a page come before its text does.
 	blank int
+	// bareFrom is the number of the first opening from which no attachment comes.
+	bareFrom int
 	// blankFrom is the number of the first opening from which no text comes.
 	blankFrom int
 	// gaps is how many more openings of a page lack some of its words.
@@ -199,6 +201,7 @@ func (f *fakeChat) dump() string {
 		}
 		if f.lateFiles > 0 {
 			f.lateFiles--
+		} else if f.bareFrom > 0 && len(f.opened) >= f.bareFrom {
 		} else if m.kind == "attached" || m.kind == "both" {
 			attached = node("tv_attachments", "1 attachments", image.Rect(45, 2566, 393, 2650), "") +
 				node("rl_item_announcement_img", "", image.Rect(60, 2674, 426, 2920), node("tv_attachment_name", html.EscapeString(m.file)+" 2026.pdf", image.Rect(90, 2710, 396, 2767), ""))
@@ -1378,6 +1381,7 @@ func TestParseAnnouncementPageText(t *testing.T) {
 		"words missing":      {view("Hello", "[30,400][300,450]", "") + view("", "[30,500][1314,900]", "") + view("Bye", "[30,900][300,950]", ""), "Hello\nBye", true},
 		"a break in a block": {view("Hello", "[30,400][300,450]", "") + view("", "[30,500][1314,740]", "") + view("&#10;", "[30,505][30,555]", "") + view("Bye", "[30,800][300,850]", ""), "Hello\nBye", true},
 		"a link in a block":  {view("Hello", "[30,400][300,450]", "") + view("", "[30,500][1314,740]", "") + view("a@b.c", "[300,505][700,555]", ""), "Hello\na@b.c", true},
+		"a link in a line":   {view("Hello", "[30,400][300,450]", "") + view("", "[30,500][1314,560]", "") + view("a@b.c", "[300,505][700,555]", ""), "Hello\na@b.c", true},
 		"a line in parts":    {view("Write to ", "[30,400][1314,600]", "") + view("a@b.c", "[300,560][500,600]", "") + view(".", "[498,560][510,600]", ""), "Write to a@b.c.", false},
 	} {
 		page, err := parseAnnouncementPage([]byte(`<hierarchy><node class="android.webkit.WebView" text="Announcement" bounds="[0,301][1344,2920]">` + test.nodes + `</node></hierarchy>`))
@@ -1432,6 +1436,20 @@ func TestFillAnnouncementPage(t *testing.T) {
 	moved.fill(earlier)
 	if moved.text != "one\nthree\nfour" || !moved.gap {
 		t.Errorf("a page that moved: %q, gap %v", moved.text, moved.gap)
+	}
+}
+
+func TestMessagesNotesAnAttachmentThatDoesNotLoadAgain(t *testing.T) {
+	messages := sampleChat()
+	messages[12].kind = "both"
+	chat, dir := newFakeChat(t, messages), t.TempDir()
+	// The first opening of that page has a gap, and later ones no attachment.
+	chat.gaps, chat.bareFrom = 100, 3
+	if _, err := runFakeChat(t, chat, saveLayout{root: dir}, "2026-12-17", "2026-12-17", 100); err != nil {
+		t.Fatal(err)
+	}
+	if note := readText(t, filepath.Join(dir, "2026-12-17_013001_001.not-saved.txt")); !strings.Contains(note, "did not load again") {
+		t.Errorf("note: %s", note)
 	}
 }
 
