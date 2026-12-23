@@ -63,6 +63,9 @@ const (
 	feedMaxScroll = 1600
 	// feedMinScroll is the shortest scroll worth making.
 	feedMinScroll = 100
+	// feedTailRoom is how much of a tall post stays on screen when its header is
+	// scrolled off, enough that a scroll that goes too far leaves some of it.
+	feedTailRoom = 1100
 	// feedMinTap is the least height of a first photo the run taps.
 	feedMinTap = 60
 	// feedLookPast is how many days before the chosen months a run reads on,
@@ -288,6 +291,9 @@ func parseFeedPost(node uiNode, list image.Rectangle, above int) (feedPost, erro
 			return feedPost{}, err
 		}
 	}
+	// The title of a header cut off at the bottom of the list is not in the dump,
+	// so the post cannot be told from another one yet.
+	post.hasHeader = post.hasHeader && post.header.Max.Y < list.Max.Y
 	// Bounds are cut to the screen, so a post that ends above the bottom of
 	// the list is all there even without the comment row.
 	if bounds.Max.Y < list.Max.Y {
@@ -419,6 +425,9 @@ type feedAnchor struct {
 	key     string
 	date    time.Time
 	handled bool
+	// tail says the run scrolled past the header of a handled post, which is too
+	// tall for the next post to show under it otherwise.
+	tail bool
 }
 
 func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, month, until, from string, check, postsOnly bool, maxPhotos, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
@@ -533,6 +542,15 @@ func (r *feedRun) leaveOpenViewer(ctx context.Context) error {
 // bandDate reads the date drawn in a post's band, taking one screenshot per
 // screen read.
 func (r *feedRun) bandDate(ctx context.Context, post feedPost) (time.Time, error) {
+	date, err := r.readDate(ctx, post.band, post)
+	if err == nil {
+		r.unread = 0
+	}
+	return date, err
+}
+
+// readDate reads the date drawn in band, which is that of post.
+func (r *feedRun) readDate(ctx context.Context, band image.Rectangle, post feedPost) (time.Time, error) {
 	if r.screenshot == nil {
 		data, err := r.adb.screencap(ctx)
 		if err != nil {
@@ -544,11 +562,10 @@ func (r *feedRun) bandDate(ctx context.Context, post feedPost) (time.Time, error
 		}
 		r.screenshot = img
 	}
-	date, err := readBandDate(r.screenshot, post.band)
+	date, err := readBandDate(r.screenshot, band)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("read the date above %s: %w", post.label(), err)
 	}
-	r.unread = 0
 	return date, nil
 }
 
@@ -764,7 +781,13 @@ walking:
 			return "Reached the end of the feed", nil
 		}
 		previous = ""
-		at := screen.find(anchor.key)
+		at, err := r.place(ctx, screen, anchor)
+		if err != nil {
+			if err := r.waitUnread(ctx, err); err != nil {
+				return "", err
+			}
+			continue
+		}
 		if at < 0 {
 			// A scroll went further than asked: move back a little, and
 			// scroll less from now on.
@@ -882,6 +905,12 @@ walking:
 		post := screen.posts[on]
 		header := post.header.Min.Y - screen.list.Min.Y
 		distance := header - feedHeaderRoom
+		tail := anchor.handled && post.complete && (on == 0 && anchor.tail || distance < feedMinScroll)
+		if tail {
+			// Leave the end of the post on screen, to be followed by the next one.
+			anchor.tail = true
+			distance = max(feedMinScroll, post.bounds.Max.Y-screen.list.Min.Y-feedTailRoom)
+		}
 		if !anchor.handled && r.check == nil {
 			if room := header - feedShotRoom; room >= feedMinScroll {
 				distance = room
@@ -900,6 +929,7 @@ walking:
 		if distance < feedMinScroll {
 			return "", fmt.Errorf("the post %s on %s is too tall to read on one screen", post.label(), anchor.date.Format("2006-01-02"))
 		}
+		r.unread = 0
 		previous = screen.signature()
 		scrolled = int(float64(min(distance, feedMaxScroll)) * reach)
 		if !older.IsZero() {
@@ -978,21 +1008,43 @@ func (r *feedRun) scrollBackTo(ctx context.Context, key string, limit int) error
 	return fmt.Errorf("it was not at the top of the list after %d scrolls", limit)
 }
 
-// find is the index of the post with key whose header is on screen, or -1.
-// The UI dump leaves out views below the list, so a post whose header is at
-// the bottom of the screen may show no title or body yet: an empty title or
-// body on either side matches any.
-func (s feedScreen) find(key string) int {
-	for i, post := range s.posts {
-		if post.hasHeader && sameFeedPost(post.key(), key) {
-			return i
+// place is the index on screen of the post the run follows, or -1. Posts of
+// different days can have the same time, author and text, so the date the app
+// draws has to be the anchor's too: a photo must never get another day's date.
+func (r *feedRun) place(ctx context.Context, screen feedScreen, anchor feedAnchor) (int, error) {
+	if anchor.tail && len(screen.posts) > 0 && !screen.posts[0].hasHeader {
+		return 0, nil
+	}
+	for i, post := range screen.posts {
+		if !post.hasHeader || !sameFeedPost(post.key(), anchor.key) {
+			continue
+		}
+		date, err := r.dateOf(ctx, screen, i)
+		if err != nil {
+			return -1, err
+		}
+		if date.Equal(anchor.date) {
+			return i, nil
 		}
 	}
-	return -1
+	return -1, nil
 }
 
-// sameFeedPost compares two post keys, taking an empty title or body as one
-// not yet on screen.
+// dateOf reads the date of post i on screen: from the nearest band above it, or
+// from the date the app keeps drawn over the top of the list.
+func (r *feedRun) dateOf(ctx context.Context, screen feedScreen, i int) (time.Time, error) {
+	for j := i; j >= 0; j-- {
+		if screen.posts[j].bandFull {
+			return r.readDate(ctx, screen.posts[j].band, screen.posts[i])
+		}
+	}
+	top := screen.list
+	top.Max.Y = top.Min.Y + feedPinnedBand
+	return r.readDate(ctx, top, screen.posts[i])
+}
+
+// sameFeedPost compares two post keys. The UI dump leaves out views below the
+// list, so an empty title or body is taken as one not yet on screen.
 func sameFeedPost(a, b string) bool {
 	x, y := strings.Split(a, "\x1f"), strings.Split(b, "\x1f")
 	if len(x) != len(y) {
