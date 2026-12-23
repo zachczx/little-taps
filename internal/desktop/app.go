@@ -145,6 +145,8 @@ type appSettings struct {
 	Theme string `json:"theme"`
 	// StocktakePhotos shows the saved photos in the stocktake.
 	StocktakePhotos bool `json:"stocktakePhotos"`
+	// ActivityDetails lists the activity days in place of the calendar.
+	ActivityDetails bool `json:"activityDetails"`
 	// LogMode is readable or verbose.
 	LogMode string `json:"logMode"`
 	// NotificationTipDismissed hides the Windows notifications tip for good.
@@ -544,6 +546,7 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result.ActivityFeed = loaded.ActivityFeed
 	result.Continue = loaded.Continue
 	result.StocktakePhotos = loaded.StocktakePhotos
+	result.ActivityDetails = loaded.ActivityDetails
 	switch loaded.Theme {
 	case themeLight, themeDark:
 		result.Theme = loaded.Theme

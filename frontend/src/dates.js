@@ -24,6 +24,13 @@ export function dayMonth(iso) {
   return format(iso, { day: 'numeric', month: 'short' });
 }
 
+// "Fri 18", for a day listed under its month.
+export function dayInMonth(iso) {
+  const date = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${date.getDate()}`;
+}
+
 // "December 2026", from a month such as 2026-12.
 export function monthName(month) {
   return month && format(`${month}-01`, { month: 'long', year: 'numeric' });

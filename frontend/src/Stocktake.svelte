@@ -1,8 +1,8 @@
 <script>
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { callGo, photoURL } from './bridge.js';
-  import { longDate, monthName, shortDate } from './dates.js';
+  import { dayInMonth, longDate, monthName, shortDate } from './dates.js';
   import { expects, isoDate, isWeekend, shiftDate } from './stock.js';
   import { useContextMenu } from './menu.js';
 
@@ -10,8 +10,9 @@
   // whenever the folder may have changed, such as after a save. gaps is what
   // takeGaps found in the same stocktake. monthFolders offers to move files into
   // month folders; busy disables mutations. photos shows the saved photos behind
-  // the marks. skipWeekends and skipHolidays say which attendance days a run
-  // expects.
+  // the marks. details lists the activity days in place of the calendar, and
+  // onDetails asks for one or the other. skipWeekends and skipHolidays say which
+  // attendance days a run expects.
   let {
     mode,
     folder,
@@ -23,17 +24,20 @@
     monthFolders = false,
     busy = false,
     photos = false,
+    details = false,
     skipWeekends = true,
     skipHolidays = true,
     selectedDate = '',
     onSelect = () => {},
     onLoaded = () => {},
+    onDetails = () => {},
     onUseDate = () => {},
     onCopy = () => {}
   } = $props();
 
   const openMenu = useContextMenu();
   let calendarEl = $state(null);
+  let listEl = $state(null);
 
   let stock = $state(null);
   let error = $state('');
@@ -293,11 +297,14 @@
     return week;
   }
 
+  function plural(count, word) {
+    return `${count} ${word}${count === 1 ? '' : 's'}`;
+  }
+
   // Beside the month's name, so the headline's total is not taken for the month's.
   let monthSummary = $derived.by(() => {
     const inMonth = (key) => key.startsWith(`${shownMonth}-`);
     const shown = [...byDate.values()].filter((day) => inMonth(day.date));
-    const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
     if (mode === 'activity') {
       const total = shown.reduce((sum, day) => sum + day.photos, 0);
       return shown.length
@@ -314,6 +321,92 @@
 
   // How close an activity day comes to the busiest one in the folder, from 0 to 1.
   let activityMost = $derived(Math.max(1, ...(stock?.activity ?? []).map((day) => day.photos)));
+
+  // Attendance has only the calendar, because a list would not show its gaps.
+  let listed = $derived(details && mode === 'activity');
+  const views = [
+    { details: false, icon: 'calendar', label: 'Calendar' },
+    { details: true, icon: 'list', label: 'Details' }
+  ];
+
+  // The day that is selected stays in sight when the view changes.
+  $effect(() => {
+    void listed;
+    untrack(async () => {
+      if (!selectedDate) return;
+      if (!listed) {
+        if (month) month = monthOf(selectedDate);
+        return;
+      }
+      await tick();
+      listEl?.querySelector(`[data-date="${selectedDate}"]`)?.scrollIntoView({ block: 'nearest' });
+    });
+  });
+
+  let listDays = $derived(listed ? [...(stock?.activity ?? [])].reverse() : []);
+
+  // The HH:MM of an activity photo, from a name such as
+  // 2026-03-14_110005_003.jpg, or ''.
+  function photoClock(file) {
+    const match = /_(\d{2})(\d{2})\d{2}_\d+\.[a-z]+$/i.exec(file);
+    return match ? `${match[1]}:${match[2]}` : '';
+  }
+
+  // The first to last photo time of a day, such as 11:00–16:45.
+  function daySpan(day) {
+    const clocks = (day.files ?? []).map(photoClock).filter(Boolean).sort();
+    if (!clocks.length) return '';
+    const first = clocks[0];
+    const last = clocks[clocks.length - 1];
+    return first === last ? first : `${first}–${last}`;
+  }
+
+  // The listed days by month, newest first.
+  let listMonths = $derived.by(() => {
+    const groups = [];
+    for (const day of listDays) {
+      const key = day.date.slice(0, 7);
+      let group = groups[groups.length - 1];
+      if (group?.key !== key) {
+        group = { key, days: [], photos: 0 };
+        groups.push(group);
+      }
+      group.days.push({ ...day, span: daySpan(day) });
+      group.photos += day.photos;
+    }
+    return groups;
+  });
+
+  // The one listed day in the Tab order: the selected one, else where the arrow
+  // keys left off, else the newest.
+  let listFocus = $derived(
+    [selectedDate, cursor].find((date) => date && listDays.some((day) => day.date === date)) ??
+      listDays[0]?.date
+  );
+
+  // At least as many photos as a row has room for, so the rest are not loaded:
+  // 116px of the row is always taken, and a photo takes 76px with its gap.
+  let listWidth = $state(0);
+  let stripMost = $derived(Math.max(1, Math.ceil((listWidth - 116) / 76)));
+
+  // Up and Down move between the listed days, Home and End to the ends.
+  async function handleListKey(event, date) {
+    const index = listDays.findIndex((day) => day.date === date);
+    const last = listDays.length - 1;
+    const places = {
+      ArrowDown: Math.min(last, index + 1),
+      ArrowUp: Math.max(0, index - 1),
+      Home: 0,
+      End: last
+    };
+    if (!(event.key in places)) return;
+    event.preventDefault();
+    const target = listDays[places[event.key]].date;
+    cursor = target;
+    if (selectedDate) onSelect(target);
+    await tick();
+    listEl?.querySelector(`[data-date="${target}"]`)?.focus();
+  }
 
   const halfIcons = { saved: 'check', noted: 'remove', save: 'priority', saving: 'more' };
 
@@ -405,10 +498,10 @@
 
 <!-- A saved photo behind a mark. The day's label already names it, and one that
      does not load leaves the plain fill of a saved day. -->
-{#snippet photo(file)}
+{#snippet photo(file, width = 240)}
   {#if photos && file}
     <img
-      src={photoURL('thumb', folder, file, 240, true)}
+      src={photoURL('thumb', folder, file, width, true)}
       alt=""
       loading="lazy"
       decoding="async"
@@ -424,118 +517,185 @@
     <p class="stock-empty">{error}</p>
   {:else if stock}
     <div class="calendar-head">
-      <select
-        aria-label="Month"
-        value={shownMonth}
-        onchange={(event) => (month = monthOf(`${event.currentTarget.value}-01`))}
-      >
-        {#each monthChoices as choice (choice)}
-          <option value={choice}>{monthName(choice)}</option>
-        {/each}
-      </select>
-      <span class="calendar-summary">{monthSummary}</span>
-      <div class="calendar-steps">
+      {#if listed}
+        <h3>All days</h3>
+      {:else}
+        <select
+          aria-label="Month"
+          value={shownMonth}
+          onchange={(event) => (month = monthOf(`${event.currentTarget.value}-01`))}
+        >
+          {#each monthChoices as choice (choice)}
+            <option value={choice}>{monthName(choice)}</option>
+          {/each}
+        </select>
+        <span class="calendar-summary">{monthSummary}</span>
         {#if shownMonth !== monthKey(defaultMonth(stock))}
           <button class="link-button" type="button" onclick={jumpToLatest}>Latest</button>
         {/if}
-        <button
-          class="icon-button"
-          type="button"
-          onclick={() => shiftMonth(-1)}
-          aria-label="Previous month"
-          title="Previous month"
-        >
-          <Icon name="chevronLeft" size={20} />
-        </button>
-        <button
-          class="icon-button"
-          type="button"
-          onclick={() => shiftMonth(1)}
-          aria-label="Next month"
-          title="Next month"
-        >
-          <Icon name="chevronRight" size={20} />
-        </button>
-      </div>
+        <div class="calendar-steps">
+          <button
+            class="icon-button"
+            type="button"
+            onclick={() => shiftMonth(-1)}
+            aria-label="Previous month"
+            title="Previous month"
+          >
+            <Icon name="chevronLeft" size={20} />
+          </button>
+          <button
+            class="icon-button"
+            type="button"
+            onclick={() => shiftMonth(1)}
+            aria-label="Next month"
+            title="Next month"
+          >
+            <Icon name="chevronRight" size={20} />
+          </button>
+        </div>
+      {/if}
+      {#if mode === 'activity'}
+        <div class="view-switch" role="group" aria-label="View">
+          {#each views as view (view.label)}
+            <button
+              class={['icon-button', { selected: listed === view.details }]}
+              type="button"
+              aria-label={view.label}
+              aria-pressed={listed === view.details}
+              title={view.label}
+              onclick={() => onDetails(view.details)}
+            >
+              <Icon name={view.icon} size={20} />
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
 
-    <table class="calendar" style:--weeks={weeks.length} bind:this={calendarEl}>
-      <colgroup>
-        {#each weekdays as weekday, column (weekday)}
-          <col class={{ blank: column > 4 && (mode === 'activity' || skipWeekends) }} />
-        {/each}
-      </colgroup>
-      <thead>
-        <tr>
-          {#each weekdays as weekday}<th scope="col">{weekday}</th>{/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each weeks as week, index (index)}
-          <tr>
-            {#each week as cell, column (column)}
-              {#if cell}
-                <td
-                  class={{
-                    today: cell.key === today,
-                    current: cell.key === current,
-                    selected: cell.key === selectedDate
-                  }}
-                >
+    {#if listed}
+      <div class="day-list" bind:this={listEl} bind:clientWidth={listWidth}>
+        {#each listMonths as group (group.key)}
+          <section aria-label={monthName(group.key)}>
+            <h4>
+              {monthName(group.key)}
+              <small>{plural(group.days.length, 'day')}, {plural(group.photos, 'photo')}</small>
+            </h4>
+            <ol>
+              {#each group.days as day (day.date)}
+                <li class={{ current: day.date === current }}>
                   <button
-                    class="day-button"
+                    class="day-row"
                     type="button"
-                    data-date={cell.key}
-                    tabindex={cell.key === focusDate ? 0 : -1}
-                    onkeydown={(event) => handleDayKey(event, cell.key)}
-                    oncontextmenu={(event) => dayMenu(event, cell.key)}
-                    title={cellLabel(cell)}
-                    aria-label={cellLabel(cell)}
-                    aria-pressed={cell.key === selectedDate}
-                    aria-current={cell.key === today ? 'date' : undefined}
-                    onclick={() => toggleDate(cell.key)}
+                    data-date={day.date}
+                    tabindex={day.date === listFocus ? 0 : -1}
+                    onkeydown={(event) => handleListKey(event, day.date)}
+                    oncontextmenu={(event) => dayMenu(event, day.date)}
+                    aria-label={`${longDate(day.date)}: ${plural(day.photos, 'photo')}${day.span ? `, ${day.span}` : ''}`}
+                    aria-pressed={day.date === selectedDate}
+                    onclick={() => toggleDate(day.date)}
                   >
-                    {#if cell.halves}
-                      <span class="halves" aria-hidden="true">
-                        {#each cell.halves as half (half.side)}
-                          <span
-                            class={['half', half.state, { left: half.left, right: half.right }]}
-                          >
-                            {@render photo(half.file)}
-                            {#if half.time || half.word}
-                              <span class="half-text">{half.time ?? half.word}</span>
-                              <Icon name={halfIcons[half.state]} size={16} />
-                            {/if}
-                          </span>
+                    <time datetime={day.date}>{dayInMonth(day.date)}</time>
+                    {#if photos}
+                      <span class="strip" aria-hidden="true">
+                        {#each (day.files ?? []).slice(0, stripMost) as file (file)}
+                          {@render photo(file, 160)}
                         {/each}
                       </span>
-                    {:else if cell.record?.photos}
-                      <span
-                        class="heat"
-                        style:--heat={cell.record.photos / activityMost}
-                        aria-hidden="true"
-                      >
-                        {#each (cell.record.files ?? []).slice(0, isWeekend(cell.key) ? 1 : 2) as file (file)}
-                          {@render photo(file)}
-                        {/each}
-                      </span>
-                      <span class="day-count">
-                        <strong>{cell.record.photos}</strong>
-                        <span>photo{cell.record.photos === 1 ? '' : 's'}</span>
+                    {:else}
+                      <span class="bar" aria-hidden="true">
+                        <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
                       </span>
                     {/if}
-                    <span class="day-number">{cell.day}</span>
-                    {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
+                    <span class="day-span">{day.span}</span>
+                    <strong>{day.photos}</strong>
                   </button>
-                </td>
-              {:else}
-                <td class="pad"></td>
-              {/if}
-            {/each}
-          </tr>
+                </li>
+              {/each}
+            </ol>
+          </section>
+        {:else}
+          <p class="stock-empty">No activity photos in this folder yet.</p>
         {/each}
-      </tbody>
-    </table>
+      </div>
+    {:else}
+      <table class="calendar" style:--weeks={weeks.length} bind:this={calendarEl}>
+        <colgroup>
+          {#each weekdays as weekday, column (weekday)}
+            <col class={{ blank: column > 4 && (mode === 'activity' || skipWeekends) }} />
+          {/each}
+        </colgroup>
+        <thead>
+          <tr>
+            {#each weekdays as weekday}<th scope="col">{weekday}</th>{/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each weeks as week, index (index)}
+            <tr>
+              {#each week as cell, column (column)}
+                {#if cell}
+                  <td
+                    class={{
+                      today: cell.key === today,
+                      current: cell.key === current,
+                      selected: cell.key === selectedDate
+                    }}
+                  >
+                    <button
+                      class="day-button"
+                      type="button"
+                      data-date={cell.key}
+                      tabindex={cell.key === focusDate ? 0 : -1}
+                      onkeydown={(event) => handleDayKey(event, cell.key)}
+                      oncontextmenu={(event) => dayMenu(event, cell.key)}
+                      title={cellLabel(cell)}
+                      aria-label={cellLabel(cell)}
+                      aria-pressed={cell.key === selectedDate}
+                      aria-current={cell.key === today ? 'date' : undefined}
+                      onclick={() => toggleDate(cell.key)}
+                    >
+                      {#if cell.halves}
+                        <span class="halves" aria-hidden="true">
+                          {#each cell.halves as half (half.side)}
+                            <span
+                              class={['half', half.state, { left: half.left, right: half.right }]}
+                            >
+                              {@render photo(half.file)}
+                              {#if half.time || half.word}
+                                <span class="half-text">{half.time ?? half.word}</span>
+                                <Icon name={halfIcons[half.state]} size={16} />
+                              {/if}
+                            </span>
+                          {/each}
+                        </span>
+                      {:else if cell.record?.photos}
+                        <span
+                          class="heat"
+                          style:--heat={cell.record.photos / activityMost}
+                          aria-hidden="true"
+                        >
+                          {#each (cell.record.files ?? []).slice(0, isWeekend(cell.key) ? 1 : 2) as file (file)}
+                            {@render photo(file)}
+                          {/each}
+                        </span>
+                        <span class="day-count">
+                          <strong>{cell.record.photos}</strong>
+                          <span>photo{cell.record.photos === 1 ? '' : 's'}</span>
+                        </span>
+                      {/if}
+                      <span class="day-number">{cell.day}</span>
+                      {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
+                    </button>
+                  </td>
+                {:else}
+                  <td class="pad"></td>
+                {/if}
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
   {/if}
   {#if stock?.months?.length}
     <p class="stock-note">

@@ -122,6 +122,8 @@
   // Follows the setting once the app is ready to store the thumbnails.
   let stocktakePhotosShown = $state(false);
   let stocktakePhotosQueue = Promise.resolve();
+  // Lists the activity days in place of their calendar.
+  let activityDetails = $state(false);
   let setupWidth = $state(368);
   let sideWidth = $state(400);
   let doctorList = $state(null);
@@ -839,6 +841,7 @@
         theme = settings.theme || 'system';
         stocktakePhotos = Boolean(settings.stocktakePhotos);
         applyStocktakePhotos();
+        activityDetails = Boolean(settings.activityDetails);
         logMode = settings.logMode === 'verbose' ? 'verbose' : 'readable';
         tipDismissed = Boolean(settings.notificationTipDismissed);
         if (settings.setupWidth >= 280 && settings.setupWidth <= 560) {
@@ -895,6 +898,7 @@
       monthFolders,
       theme,
       stocktakePhotos,
+      activityDetails,
       logMode,
       notificationTipDismissed: tipDismissed,
       setupOpen,
@@ -984,6 +988,11 @@
   function showStocktakePhotos(on) {
     stocktakePhotos = on;
     applyStocktakePhotos();
+    saveSettingsNow();
+  }
+
+  function showActivityDetails(on) {
+    activityDetails = on;
     saveSettingsNow();
   }
 
@@ -1750,6 +1759,13 @@
         run: () => {
           if (!stocktakeRef?.nextGap()) flashToast('No days left to save in this folder');
         }
+      },
+      {
+        id: 'activity-view',
+        group: 'Calendar',
+        label: activityDetails ? 'Switch to the calendar view' : 'Switch to the details view',
+        disabled: mode !== 'activity' || !folderSet,
+        run: () => showActivityDetails(!activityDetails)
       },
       {
         id: 'stocktake-photos',
@@ -2775,6 +2791,8 @@
           {monthFolders}
           {busy}
           photos={stocktakePhotosShown}
+          details={activityDetails}
+          onDetails={showActivityDetails}
           {skipWeekends}
           {skipHolidays}
           {selectedDate}

@@ -1918,16 +1918,155 @@ input.slider:disabled {
 .calendar-head select:hover {
   background: var(--color-hover);
 }
+.calendar-head h3 {
+  margin: 0;
+}
+.calendar-head :is(h3, .calendar-summary) {
+  margin-right: auto;
+}
 .calendar-summary {
   color: var(--color-muted);
 }
 .calendar-steps {
   display: flex;
   align-items: center;
-  margin-left: auto;
 }
-.calendar-steps .link-button {
-  margin-right: var(--space-2);
+/* The totals go under the month, so that the view switch keeps its line. */
+@container stock (max-width: 520px) {
+  .activity .calendar-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0;
+  }
+  .activity .calendar-head select {
+    justify-self: start;
+    max-width: calc(100% + var(--space-2));
+  }
+  .activity .calendar-summary {
+    grid-area: 2 / 1;
+  }
+  .activity .calendar-head .link-button {
+    grid-area: 2 / 2 / auto / span 2;
+    justify-self: end;
+  }
+  .view-switch {
+    grid-column: 3;
+  }
+}
+/* The calendar or the list, for activity. It keeps the end of the line in both,
+   so the pointer is still on it after a press. */
+.view-switch {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-button);
+  background: var(--color-hover);
+}
+.view-switch .icon-button {
+  height: 28px;
+}
+.view-switch .selected,
+.view-switch .selected:hover {
+  background: var(--color-tonal);
+  color: var(--color-tonal-ink);
+}
+/* The activity days as a list: the date, how many photos as a bar or the photos
+   themselves, the first and last time, and the number. */
+.day-list ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day-list section + section {
+  margin-top: var(--space-4);
+}
+.day-list h4 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-2);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+.day-list small,
+.day-span {
+  color: var(--color-subtle);
+  font-size: var(--text-caption);
+  line-height: 16px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.day-list li {
+  border-top: 1px solid var(--color-rule);
+}
+.day-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto 28px;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-cell);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.day-row:hover {
+  background: var(--color-hover);
+}
+.day-row[aria-pressed='true'] {
+  background: var(--color-tonal);
+  color: var(--color-tonal-ink);
+}
+.day-row[aria-pressed='true'] .day-span {
+  color: inherit;
+}
+.day-list .current time {
+  color: var(--color-action);
+  font-weight: 500;
+}
+.day-row strong {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.day-row .bar span {
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-heat);
+}
+.photos .day-row {
+  padding-block: 4px;
+}
+/* As many whole photos as the row has room for: the rest wrap out of sight. */
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  height: 54px;
+  overflow: hidden;
+}
+.strip img {
+  width: 72px;
+  height: 54px;
+  border-radius: 4px;
+  object-fit: cover;
+  opacity: var(--photo-mute);
+  filter: saturate(0.6);
+}
+.strip img[hidden] {
+  display: none;
+}
+.day-row:is(:hover, :focus-visible, [aria-pressed='true']) .strip img {
+  opacity: 1;
+  filter: none;
 }
 /* The negative margin cancels the outer border-spacing, so the day cells line
    up with the edges of the blocks above. */
@@ -2761,6 +2900,15 @@ input.slider:disabled {
   }
   .button.primary:focus-visible {
     outline-color: CanvasText;
+  }
+  .view-switch .selected,
+  .day-row[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .day-row .bar span {
+    forced-color-adjust: none;
+    background: Highlight;
   }
   .half,
   .heat,
