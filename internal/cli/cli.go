@@ -189,6 +189,7 @@ func newScrapeFlags(mode scraper.Mode) *scrapeFlags {
 		fs.StringVar(&options.FeedFrom, "from", options.FeedFrom, "with --feed, resume at this day (YYYY-MM-DD) and go on to older ones")
 		fs.StringVar(&options.FeedUntil, "until", options.FeedUntil, "with --feed, go on to older months, up to and including this one (YYYY-MM)")
 		fs.BoolVar(&options.FeedCheck, "check", options.FeedCheck, "with --feed, save nothing: compare how many photos each day has in the app with the output directory")
+		fs.BoolVar(&options.FeedPosts, "posts-only", options.FeedPosts, "with --feed, save only a picture of each post, and no photos")
 	case scraper.AttendanceMode:
 		fs.StringVar(&options.Profile, "profile", options.Profile, "coordinate profile: emulator or pixel8pro")
 		fs.IntVar(&options.MaxItems, "max-pages", options.MaxItems, "maximum attendance dates to visit (1-10000)")
@@ -227,6 +228,9 @@ func ParseScrapeArgs(args []string) (scraper.Options, bool, error) {
 		}
 		if options.FeedCheck && !options.Feed {
 			return options, yes, errors.New("--check needs --feed")
+		}
+		if options.FeedPosts && !options.Feed {
+			return options, yes, errors.New("--posts-only needs --feed")
 		}
 		switch {
 		case options.Feed && fs.NArg() == 1:

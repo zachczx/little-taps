@@ -37,7 +37,7 @@ func checkFakeFeed(t *testing.T, feed *fakeFeed, folder, month, until, from stri
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(*testing.T) {
-		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: folder}, month, until, from, true, 1, 1, notify, 0)
+		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: folder}, month, until, from, true, false, 1, 1, notify, 0)
 	})
 	if err != nil {
 		t.Fatalf("check: %v\n%v", err, messages)

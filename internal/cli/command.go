@@ -51,6 +51,7 @@ func ScrapeArgs(options scraper.Options) []string {
 			text("until", options.FeedUntil, defaults.FeedUntil)
 			text("from", options.FeedFrom, defaults.FeedFrom)
 			flag("check", options.FeedCheck, defaults.FeedCheck)
+			flag("posts-only", options.FeedPosts, defaults.FeedPosts)
 			args = append(args, "--feed", options.Month)
 			break
 		}

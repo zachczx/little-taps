@@ -56,6 +56,8 @@ type scrapeRequest struct {
 	FeedFrom string `json:"feedFrom"`
 	// FeedCheck makes a feed run compare photo counts instead of saving.
 	FeedCheck bool `json:"feedCheck"`
+	// FeedPosts makes a feed run save only the pictures of posts.
+	FeedPosts bool `json:"feedPosts"`
 }
 
 // prepare converts UI units and delegates all scraper validation to the shared runner.
@@ -96,6 +98,7 @@ func (r scrapeRequest) options() (scraper.Options, error) {
 		FeedUntil:    r.FeedUntil,
 		FeedFrom:     r.FeedFrom,
 		FeedCheck:    scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed && r.FeedCheck,
+		FeedPosts:    scraper.Mode(r.Mode) == scraper.ActivityMode && r.Feed && r.FeedPosts,
 	}, nil
 }
 

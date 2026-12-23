@@ -77,10 +77,12 @@
   );
   // The day a feed run resumes at, or empty for all days of its months.
   let feedFrom = $state('');
-  // Makes a feed run compare photo counts with the save folder and save
-  // nothing. It is not kept between sessions, so a run saves by default.
-  let feedCheck = $state(false);
-  let checking = $derived(mode === 'activity' && feed && feedCheck);
+  // What a feed run saves: 'all' for photos and pictures of the posts, 'posts' for
+  // the pictures only, or 'check' to compare photo counts with the save folder and
+  // save nothing. It is not kept between sessions, so a run saves all by default.
+  let feedSaves = $state('all');
+  let checking = $derived(mode === 'activity' && feed && feedSaves === 'check');
+  let postsOnly = $derived(mode === 'activity' && feed && feedSaves === 'posts');
   let until = $state('');
   // The date Save missing days set, until the owner changes it, and the one the
   // current run started with. That run clears it when it finishes.
@@ -222,6 +224,8 @@
   let runFeedMonths = $state('');
   // Whether the last run only checked the saved photos.
   let runCheck = $state(false);
+  // Whether the last run saved only pictures of posts.
+  let runPosts = $state(false);
   // The date inspected in the side pane, and the latest stocktake of the folder.
   let selectedDate = $state('');
   let stock = $state(null);
@@ -360,7 +364,7 @@
         : 'No day to go back to is set, so the end is not known';
     }
     if (runCheck) return 'Counting the photos of each post; nothing is saved';
-    return 'The number of photos in the app is not known in advance';
+    return `The number of ${runPosts ? 'posts' : 'photos'} in the app is not known in advance`;
   });
 
   // How the run ended, for the Log tab. Its photos are counted in the figures under
@@ -509,7 +513,13 @@
     return headlineAction ? 'headline' : '';
   });
   let startLabel = $derived(
-    checking ? 'Check photos' : lead === 'start' ? 'Start run' : 'Run with options'
+    checking
+      ? 'Check photos'
+      : postsOnly
+        ? 'Save posts'
+        : lead === 'start'
+          ? 'Start run'
+          : 'Run with options'
   );
 
   let inspectedHoliday = $derived(
@@ -643,14 +653,15 @@
     if (mode === 'activity' && feed) {
       // The run goes from new to old, so days newer than the one it stopped
       // on are done. It can stop while still passing days newer than feedFrom.
-      // A check and a run that saves do not carry on from each other.
-      const sameRun = runFeedMonths === feedMonths && runCheck === feedCheck;
+      // Runs that save different things do not carry on from each other.
+      const sameRun =
+        runFeedMonths === feedMonths && runCheck === checking && runPosts === postsOnly;
       const month = current.slice(0, 7);
       const reached = sameRun && month >= feedOldest && month <= feedMonth ? current : '';
       const from = reached && (!feedFrom || reached < feedFrom) ? reached : feedFrom;
       return {
         label: `Resume ${from ? `from ${shortDate(from)}` : feedMonths}`,
-        note: 'Resuming skips the photos already saved.',
+        note: `Resuming skips the ${postsOnly ? 'pictures' : 'photos'} already saved.`,
         continueRun: false,
         feedFrom: from
       };
@@ -747,7 +758,8 @@
     const worked = elapsedSeconds - waitedSeconds;
     if (saved > 0 && worked >= 2 && !question) {
       const rate = worked / saved;
-      parts.push(rate >= 10 ? `${Math.round(rate)}s / photo` : `${rate.toFixed(1)}s / photo`);
+      const each = runPosts ? 'picture' : 'photo';
+      parts.push(`${rate >= 10 ? Math.round(rate) : rate.toFixed(1)}s / ${each}`);
     }
     return parts.join(' · ');
   });
@@ -1383,7 +1395,8 @@
         late: startedLate,
         // A check's warnings are the days with photos missing, which its result lists.
         warnings: runCheck ? 0 : countWarnings(events),
-        check: runCheck ? checkResult(events) : null
+        check: runCheck ? checkResult(events) : null,
+        posts: runPosts
       };
       // Whoever stopped a run is here already, and can open it from the log.
       summaryDue = event.kind === 'finished';
@@ -1558,6 +1571,7 @@
     runFilledUntil = runUntil && runUntil === filledUntil ? filledUntil : '';
     runFeedMonths = mode === 'activity' && feed ? feedMonths : '';
     runCheck = checking;
+    runPosts = postsOnly;
     if (lastPhotoTimer) {
       clearTimeout(lastPhotoTimer);
       lastPhotoTimer = null;
@@ -1626,7 +1640,8 @@
       month: feedMonth,
       feedUntil,
       feedFrom,
-      feedCheck: checking
+      feedCheck: checking,
+      feedPosts: postsOnly
     };
   }
 
@@ -1860,9 +1875,11 @@
             group: 'Run',
             label: checking
               ? 'Check saved photos'
-              : lead === 'start'
-                ? `Start ${mode} run`
-                : 'Run with options',
+              : postsOnly
+                ? 'Save post pictures'
+                : lead === 'start'
+                  ? `Start ${mode} run`
+                  : 'Run with options',
             keys: lead === 'start' ? 'Ctrl+Enter' : '',
             disabled: !ready,
             detail: ready ? '' : 'Connect a ready device first',
@@ -2450,7 +2467,7 @@
                     </span>
                   </label>
                   <p class="help">
-                    {checking
+                    {checking || postsOnly
                       ? 'Goes through the posts of these months in the Activities feed without opening them.'
                       : feed
                         ? 'Opens each post of these months in the Activities feed and saves all its photos, named by the post date and time.'
@@ -2460,15 +2477,18 @@
               {/if}
               {#if mode === 'activity' && feed}
                 <div class="field-group">
-                  <label class="switch" for="feed-check">
-                    <input id="feed-check" type="checkbox" role="switch" bind:checked={feedCheck} />
-                    <span class="switch-track" aria-hidden="true"></span>
-                    <span class="field-label">Only check saved photos</span>
-                  </label>
+                  <label class="field-label" for="feed-saves">What to save</label>
+                  <select id="feed-saves" bind:value={feedSaves}>
+                    <option value="all">Photos and post pictures</option>
+                    <option value="posts">Post pictures only</option>
+                    <option value="check">Nothing, only check saved photos</option>
+                  </select>
                   <p class="help">
-                    {feedCheck
-                      ? 'Compares how many photos each day has in the app with the save folder. Saves nothing.'
-                      : 'Turn on to find days with missing photos, without saving any.'}
+                    {checking
+                      ? 'Compares how many photos each day has in the app with the save folder.'
+                      : postsOnly
+                        ? 'Saves a picture of each post with its text. Photos already saved are left as they are.'
+                        : 'Also saves a picture of each post, for its text.'}
                   </p>
                 </div>
                 <div class="paired-fields">
@@ -2546,7 +2566,7 @@
                   </div>
                   <p class="help">
                     {feedFrom
-                      ? `${feedCheck ? 'Checks' : 'Saves'} this day and older days. Scroll the feed to this day first to save time.`
+                      ? `${checking ? 'Checks' : 'Saves'} this day and older days. Scroll the feed to this day first to save time.`
                       : 'If the feed already shows the month, starts from the newest date on screen. Scroll above the month first to read all of it.'}
                   </p>
                 </div>
@@ -2801,7 +2821,10 @@
                 >
                   <Icon name="play" size={20} />
                   <span>{startLabel}</span>
-                  {#if ready && lead === 'start'}<kbd>Ctrl+Enter</kbd>{/if}
+                  <!-- The longer labels leave no room for the shortcut. -->
+                  {#if ready && lead === 'start' && !checking && !postsOnly}
+                    <kbd>Ctrl+Enter</kbd>
+                  {/if}
                 </button>
                 <button
                   class="button secondary"

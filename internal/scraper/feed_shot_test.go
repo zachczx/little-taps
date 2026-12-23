@@ -1,6 +1,7 @@
 package scraper
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -84,6 +85,64 @@ func TestActivityFeedPicturesEachPost(t *testing.T) {
 				t.Fatalf("pictures = %v after %d downloads", got, feed.downloads)
 			}
 		})
+	}
+}
+
+// A run for the pictures only opens no post, passes over pictures already saved,
+// and leaves photos alone, whatever they are named or dated.
+func TestActivityFeedSavesOnlyPictures(t *testing.T) {
+	t.Parallel()
+	output := t.TempDir()
+	odd := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
+	photos := []string{"2026-11-17_110000_000.jpg", "2026-11-17_180500_000.jpg"}
+	writePhotos(t, output, photos...)
+	before := map[string][]byte{}
+	for _, name := range photos {
+		file := filepath.Join(output, name)
+		if err := os.Chtimes(file, odd, odd); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = data
+	}
+	// The limit is for photos, so it does not end the run after one picture.
+	run := func() ([]Event, *fakeFeed) {
+		feed := newFakeFeed(t, sampleFeed())
+		events, err := runFakeFeedOf(t, feed, output, "2026-11", "", "", true, 1)
+		if err != nil {
+			t.Fatalf("%v\n%v", err, events)
+		}
+		if feed.downloads != 0 {
+			t.Errorf("downloaded %d photos", feed.downloads)
+		}
+		return events, feed
+	}
+	events, _ := run()
+	if last := events[len(events)-1]; last.Saved != 5 || !strings.Contains(last.Message, "5 post picture(s)") {
+		t.Errorf("last event = %+v", last)
+	}
+	if shots := shotNames(t, output); len(shots) != 5 {
+		t.Errorf("pictures = %v", shots)
+	}
+	if got := savedNames(t, output); !slices.Equal(got, photos) {
+		t.Errorf("photos = %v", got)
+	}
+	for name, data := range before {
+		file := filepath.Join(output, name)
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, data) || !info.ModTime().Equal(odd) {
+			t.Errorf("%s was changed: %v, dated %v", name, err, info.ModTime())
+		}
+	}
+	events, _ = run()
+	if last := events[len(events)-1]; last.Saved != 0 {
+		t.Errorf("a second run saved %d pictures", last.Saved)
 	}
 }
 

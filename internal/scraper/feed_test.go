@@ -518,6 +518,11 @@ func runFakeFeed(t *testing.T, feed *fakeFeed, output, month string, maxPhotos i
 
 func runFakeFeedFrom(t *testing.T, feed *fakeFeed, output, month, until, from string, maxPhotos int) ([]Event, error) {
 	t.Helper()
+	return runFakeFeedOf(t, feed, output, month, until, from, false, maxPhotos)
+}
+
+func runFakeFeedOf(t *testing.T, feed *fakeFeed, output, month, until, from string, postsOnly bool, maxPhotos int) ([]Event, error) {
+	t.Helper()
 	var events []Event
 	adb := &adbClient{pace: 0.01, runFn: feed.run, photoSource: RecompressedPhotos, report: func(e Event) { events = append(events, e) }}
 	notify, err := alert.New("off")
@@ -525,7 +530,7 @@ func runFakeFeedFrom(t *testing.T, feed *fakeFeed, output, month, until, from st
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(*testing.T) {
-		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, until, from, false, maxPhotos, 1, notify, 0)
+		err = runActivityFeed(context.Background(), adb, &undatedPhotos{}, saveLayout{root: output}, month, until, from, false, postsOnly, maxPhotos, 1, notify, 0)
 	})
 	return events, err
 }

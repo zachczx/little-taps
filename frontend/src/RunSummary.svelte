@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import { isVideo, photoURL } from './bridge.js';
   import { dayInMonth, dayMonth, duration, humaniseDates, monthName, timeSpan } from './dates.js';
-  import { countSaved, summarise } from './summary.js';
+  import { added, countSaved, summarise } from './summary.js';
 
   // What the last run added, in a dialog. run is { mode, status, items, startedAt,
   // endedAt, late, warnings, check }, where check is the result of a run that only
@@ -34,12 +34,13 @@
       const { missing } = run.check;
       return missing ? `${missing} photo${missing === 1 ? '' : 's'} missing` : 'No photos missing';
     }
-    return sum.photos || sum.videos ? `${countSaved(sum)} saved` : 'No new photos';
+    if (added(sum)) return `${countSaved(sum)} saved`;
+    return run.posts ? 'No new post pictures' : 'No new photos';
   });
   let tone = $derived(
     run.check?.missing ? 'attention' : run.status === 'stopped' ? 'stopped' : 'done'
   );
-  let busiest = $derived(Math.max(1, ...sum.months.map((month) => month.photos + month.videos)));
+  let busiest = $derived(Math.max(1, ...sum.months.map(added)));
 
   // What needs a look. A noted photo does not, so it has a plain line of its own.
   let notes = $derived(
@@ -158,8 +159,7 @@
                 <span class="summary-month">{monthName(month.month)}</span>
                 <span class="bar" aria-hidden="true">
                   {#if sum.months.length > 1}
-                    <span style:width={`${((month.photos + month.videos) / busiest) * 100}%`}
-                    ></span>
+                    <span style:width={`${(added(month) / busiest) * 100}%`}></span>
                   {/if}
                 </span>
                 <span class="summary-days">{month.days} {month.days === 1 ? 'day' : 'days'}</span>
@@ -212,7 +212,7 @@
       </button>
       {#if pictures.length}
         <button class="button secondary" type="button" onclick={() => onView(pictures, 0)}>
-          View photos
+          {run.posts ? 'View pictures' : 'View photos'}
         </button>
       {/if}
       <button class="button primary" type="button" onclick={onClose}>Done</button>
