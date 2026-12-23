@@ -12,6 +12,7 @@
     monthFolders = $bindable(false),
     theme = $bindable('system'),
     stocktakePhotos = false,
+    postCounts = false,
     pace = $bindable(1),
     alertMode = $bindable('toast'),
     alertPhoto = $bindable(false),
@@ -26,6 +27,7 @@
     testAlertNote = '',
     onTestAlert = () => {},
     onStocktakePhotos = () => {},
+    onPostCounts = () => {},
     onClose = () => {}
   } = $props();
 
@@ -188,6 +190,24 @@
                   {stocktakePhotos
                     ? 'Keeps small copies of the photos on this PC so they load quickly. Turning this off deletes the copies.'
                     : 'Off: shows plain marks. A day’s details still show its photos.'}
+                </p>
+              </div>
+              <div class="field-group">
+                <label class="switch" for="settings-post-counts">
+                  <input
+                    id="settings-post-counts"
+                    type="checkbox"
+                    role="switch"
+                    checked={postCounts}
+                    onchange={(event) => onPostCounts(event.currentTarget.checked)}
+                    aria-describedby="settings-post-counts-help"
+                  />
+                  <span class="switch-track" aria-hidden="true"></span>
+                  <span class="field-label">Show post counts in the calendar</span>
+                </label>
+                <p class="help" id="settings-post-counts-help">
+                  Shows how many posts are saved beside the number of photos, for each activity day
+                  and in the totals.
                 </p>
               </div>
             </section>

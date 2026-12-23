@@ -130,6 +130,8 @@
   // Follows the setting once the app is ready to store the thumbnails.
   let stocktakePhotosShown = $state(false);
   let stocktakePhotosQueue = Promise.resolve();
+  // Counts the saved posts beside the photos.
+  let postCounts = $state(false);
   // Lists the activity days in place of their calendar.
   let activityDetails = $state(false);
   let setupWidth = $state(368);
@@ -937,6 +939,7 @@
         theme = settings.theme || 'system';
         stocktakePhotos = Boolean(settings.stocktakePhotos);
         applyStocktakePhotos();
+        postCounts = Boolean(settings.postCounts);
         activityDetails = Boolean(settings.activityDetails);
         logMode = settings.logMode === 'verbose' ? 'verbose' : 'readable';
         tipDismissed = Boolean(settings.notificationTipDismissed);
@@ -997,6 +1000,7 @@
       monthFolders,
       theme,
       stocktakePhotos,
+      postCounts,
       activityDetails,
       logMode,
       notificationTipDismissed: tipDismissed,
@@ -1087,6 +1091,11 @@
   function showStocktakePhotos(on) {
     stocktakePhotos = on;
     applyStocktakePhotos();
+    saveSettingsNow();
+  }
+
+  function showPostCounts(on) {
+    postCounts = on;
     saveSettingsNow();
   }
 
@@ -1985,6 +1994,13 @@
         label: stocktakePhotos ? 'Hide photos in the calendar' : 'Show photos in the calendar',
         detail: stocktakePhotos ? 'Deletes the small copies kept on this PC' : '',
         run: () => showStocktakePhotos(!stocktakePhotos)
+      },
+      {
+        id: 'post-counts',
+        group: 'Calendar',
+        label: postCounts ? 'Hide post counts in the calendar' : 'Show post counts in the calendar',
+        disabled: mode !== 'activity',
+        run: () => showPostCounts(!postCounts)
       },
       {
         id: 'months',
@@ -3010,6 +3026,7 @@
             {gaps}
             {busy}
             {ready}
+            {postCounts}
             action={headlineAction}
             leads={lead === 'headline'}
             onSave={saveMissing}
@@ -3049,6 +3066,7 @@
           {monthFolders}
           {busy}
           photos={stocktakePhotosShown}
+          {postCounts}
           details={activityDetails}
           onDetails={showActivityDetails}
           {skipWeekends}
@@ -3335,6 +3353,7 @@
   bind:monthFolders
   bind:theme
   {stocktakePhotos}
+  {postCounts}
   bind:pace
   bind:alertMode
   bind:alertPhoto
@@ -3349,6 +3368,7 @@
   {testAlertNote}
   onTestAlert={testAlert}
   onStocktakePhotos={showStocktakePhotos}
+  onPostCounts={showPostCounts}
   onClose={() => {
     settingsOpen = false;
     testAlertNote = '';
