@@ -136,15 +136,16 @@ func (r *feedRun) saveShot(ctx context.Context, screen feedScreen, p openPost) e
 	}
 	r.shots++
 	r.monitor.Progress()
+	// Before the picture is reported, since the app then opens it for a preview.
+	if p.stamp.After(lateCutoff(p.stamp)) {
+		r.orderLatePhotos(p.stamp)
+	}
 	kind := "progress"
 	if r.postsOnly {
 		kind = "saved"
 		r.saved++
 	}
 	r.adb.emit(Event{Kind: kind, Message: "Saved the post " + p.label(), Current: p.day, Saved: r.saved, File: file})
-	if p.stamp.After(lateCutoff(p.stamp)) {
-		r.orderLatePhotos(p.stamp)
-	}
 	return nil
 }
 
