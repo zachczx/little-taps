@@ -76,7 +76,9 @@ type messagesRun struct {
 	device, singapore *time.Location
 	maxFiles          int
 	attempts          int
-	monitor           *progressMonitor
+	// pictures makes the run save each day as pictures of the chat too.
+	pictures bool
+	monitor  *progressMonitor
 
 	screen chatScreen
 	// offset turns a place on screen into one in the chat, which does not change
@@ -87,8 +89,17 @@ type messagesRun struct {
 	// the place, until the next message was dealt with. steps counts the scrolls
 	// since the last one that was.
 	reach, steps int
+	// shot is a screenshot of the screen as it is, if one was taken. drawn is the
+	// place in the chat down to which the pictures go, tail what the screen showed
+	// above that, and seam the same once the chat lost its place in a message taller
+	// than the screen.
+	shot       image.Image
+	drawn      int
+	tail, seam *image.RGBA
 	// atEnd says the chat does not scroll further down.
 	atEnd bool
+	// recorded says that the last message dealt with is from a day to save.
+	recorded bool
 
 	group    chatGroup
 	day      *chatDay
@@ -135,7 +146,7 @@ func messagesRange(date, until string) (first, last time.Time, err error) {
 	return first, last, nil
 }
 
-func runMessages(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, date, until string, maxFiles, attempts int, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
+func runMessages(ctx context.Context, adb *adbClient, undated *undatedPhotos, layout saveLayout, date, until string, maxFiles, attempts int, pictures bool, notify *alert.Notifier, stallAfter time.Duration) (runErr error) {
 	first, last, err := messagesRange(date, until)
 	if err != nil {
 		return err
@@ -143,7 +154,7 @@ func runMessages(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 	if err := runPreflight(ctx, adb, MessagesMode, attendanceCoordinates{}); err != nil {
 		return err
 	}
-	r := &messagesRun{adb: adb, undated: undated, layout: layout, first: first, last: last, singapore: first.Location(), maxFiles: maxFiles, attempts: attempts, stray: map[string]time.Time{}}
+	r := &messagesRun{adb: adb, undated: undated, layout: layout, first: first, last: last, singapore: first.Location(), maxFiles: maxFiles, attempts: attempts, pictures: pictures, stray: map[string]time.Time{}}
 	if end := layout.yearEnd(r.singapore); last.IsZero() && !end.IsZero() {
 		r.last, r.yearEnd = end, true
 	}
@@ -272,7 +283,9 @@ func (r *messagesRun) screenshot(ctx context.Context) (image.Image, error) {
 	}
 }
 
+// look finds how the photos without a caption look, on a screen just read.
 func (r *messagesRun) look(ctx context.Context, screen chatScreen) error {
+	r.shot = nil
 	if !slices.ContainsFunc(screen.messages, func(m chatMessage) bool { return m.wordless(screen) }) {
 		return nil
 	}
@@ -281,6 +294,7 @@ func (r *messagesRun) look(ctx context.Context, screen chatScreen) error {
 		return err
 	}
 	screen.addLooks(shot)
+	r.shot = shot
 	return nil
 }
 
@@ -512,7 +526,18 @@ func (r *messagesRun) scroll(ctx context.Context, distance int) (bool, error) {
 					err = r.recover(ctx, distance)
 					r.reach = max(r.reach/2, 3*chatMinScroll)
 				}
+				if err == nil && r.recorded && (r.seam != nil || r.handledEnd > r.drawn) {
+					err = r.picture(ctx, time.Time{})
+				}
 				return true, err
+			}
+			// In the middle of a message taller than the screen, nothing but the
+			// picture says that the chat moved.
+			if r.recorded && r.inside() {
+				r.seam = r.tail
+				if err := r.picture(ctx, time.Time{}); err != nil {
+					return false, err
+				}
 			}
 			if err := r.adb.settle(ctx, time.Duration(attempt+1)*time.Second); err != nil {
 				return false, err
@@ -571,7 +596,7 @@ func (r *messagesRun) follow(after chatScreen, want int, strayed bool) error {
 	if len(after.messages) > 0 && len(before.messages) > 0 && !after.messages[0].placed(after) {
 		rest, tall := after.messages[0], before.messages[len(before.messages)-1]
 		if rest.text != "" && rest.text == tall.text && (!tall.hasHead || tall.place(r.offset) <= r.handled) && tall.bounds.Max.Y >= before.list.Max.Y && tall.bounds.Dy() > before.list.Dy()/2 {
-			r.screen, r.offset = after, 0
+			r.screen, r.offset, r.seam = after, 0, r.tail
 			r.handled, r.handledEnd = rest.bounds.Min.Y, rest.bounds.Max.Y
 			if rest.hasHead {
 				r.handled = rest.place(0)
@@ -613,6 +638,7 @@ func (r *messagesRun) handle(ctx context.Context, m chatMessage) (bool, error) {
 		}
 		r.group = chatGroup{label: m.label, start: start}
 	}
+	r.recorded = false
 	// Without a time, the message is from before the first one that has it.
 	if start := r.group.start; !start.IsZero() && !start.Before(r.first) {
 		if !r.last.IsZero() && !start.Before(r.last.AddDate(0, 0, 1)) {
@@ -622,6 +648,7 @@ func (r *messagesRun) handle(ctx context.Context, m chatMessage) (bool, error) {
 		if err := r.record(ctx, m, place); err != nil {
 			return false, err
 		}
+		r.recorded = true
 	}
 	// Opening what a message holds can leave the chat elsewhere.
 	m, err := r.find(place)
@@ -630,6 +657,10 @@ func (r *messagesRun) handle(ctx context.Context, m chatMessage) (bool, error) {
 	}
 	r.handled, r.handledEnd = place, m.bounds.Max.Y+r.offset
 	r.reach, r.steps = chatMaxScroll, 0
+	if r.recorded {
+		r.drawn, r.seam = m.bounds.Min.Y+r.offset, nil
+		return false, r.picture(ctx, r.group.start)
+	}
 	return false, nil
 }
 

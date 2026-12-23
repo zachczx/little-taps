@@ -77,6 +77,7 @@ type chatDay struct {
 	// earlier runs wrote there.
 	file, partial   string
 	old, oldPartial string
+	pictures        chatPictures
 }
 
 // pageText is what an earlier run wrote down of the announcement whose first file
@@ -139,7 +140,7 @@ func (r *messagesRun) openDay() error {
 	if err := r.closeDay(true); err != nil {
 		return err
 	}
-	r.day = &chatDay{date: date, stamp: r.group.start}
+	r.day = &chatDay{date: date, stamp: r.group.start, pictures: chatPictures{folder: r.layout.root}}
 	var err error
 	if r.day.file, r.day.old, err = r.dayFile(date + chatTextSuffix); err != nil {
 		return err
@@ -162,16 +163,20 @@ func (r *messagesRun) closeDay(whole bool) error {
 	}
 	if !whole {
 		err := r.writePartial()
+		day.pictures.discard()
 		r.day = nil
 		return err
 	}
 	r.day = nil
-	if text := day.text.String(); text != day.old {
+	defer day.pictures.discard()
+	text := day.text.String()
+	if text != day.old {
 		if err := r.writeText(day, day.file, text); err != nil {
 			return err
 		}
 		r.adb.emit(Event{Kind: "progress", Message: "Saved the messages of " + day.date, Current: day.date, Saved: r.saved, File: day.file})
 	}
+	r.savePictures(day, text != day.old)
 	if err := os.Remove(day.partial); err != nil && !errors.Is(err, os.ErrNotExist) {
 		r.adb.emit(Event{Kind: "warning", Message: "Could not remove the text of an unfinished day: " + err.Error(), File: day.partial})
 	}

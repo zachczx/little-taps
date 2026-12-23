@@ -37,8 +37,8 @@ type ActivityDay struct {
 	Date   string   `json:"date"`
 	Photos int      `json:"photos"`
 	Files  []string `json:"files,omitempty"`
-	// Posts lists the pictures of the day's posts, which are not counted as
-	// photos.
+	// Posts lists the pictures of the day's posts, or of its messages, which are
+	// not counted as photos.
 	Posts []string `json:"posts,omitempty"`
 	// NotSaved lists the notes for videos, or files of messages, that could not
 	// be saved.
@@ -132,10 +132,13 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 			if !saved && mode == ActivityMode {
 				date, shot = parseShotName(name)
 			}
+			if !saved && mode == MessagesMode {
+				date, shot = parseChatPictureName(name)
+			}
 			if !saved && !shot {
 				date, noted = parseNotSavedNote(name)
 			}
-			if !saved && !noted && mode == MessagesMode {
+			if !saved && !shot && !noted && mode == MessagesMode {
 				if date, whole, text = parseChatTextName(name); !text {
 					date, document = parseDocumentName(name)
 				}

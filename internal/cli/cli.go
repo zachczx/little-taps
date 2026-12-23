@@ -200,6 +200,7 @@ func newScrapeFlags(mode scraper.Mode) *scrapeFlags {
 	case scraper.MessagesMode:
 		fs.StringVar(&options.Until, "until", options.Until, "stop after the messages of this date (YYYY-MM-DD) instead of at the newest")
 		fs.IntVar(&options.MaxItems, "max-files", options.MaxItems, "maximum files to save (1-10000)")
+		fs.BoolVar(&options.ChatPictures, "pictures", options.ChatPictures, "also save each day as pictures of the chat, for a photo library")
 	}
 	return f
 }

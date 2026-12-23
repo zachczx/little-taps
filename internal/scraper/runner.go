@@ -99,6 +99,9 @@ type Options struct {
 	// FeedPosts makes a feed run save only the posts, each as a screenshot: it opens no
 	// post, and leaves the photos in Output as they are.
 	FeedPosts bool
+	// ChatPictures makes a messages run save each day as pictures of the chat too,
+	// beside its text file.
+	ChatPictures bool
 }
 
 // toastPhoto is the photo event saved, if the finished toast may show it.
@@ -147,6 +150,7 @@ func DefaultOptions(mode Mode) Options {
 		options.SkipHolidays = true
 	case MessagesMode:
 		options.Output, options.MaxItems = "downloaded_chat", 500
+		options.ChatPictures = true
 	}
 	return options
 }
@@ -357,7 +361,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 			plan.options.DownloadAttempts, plan.until, notify, plan.options.StallAfter, hooks)
 	case MessagesMode:
 		return runMessages(ctx, adb, undated, plan.layout(), plan.options.Date, plan.options.Until, plan.options.MaxItems,
-			plan.options.DownloadAttempts, notify, plan.options.StallAfter)
+			plan.options.DownloadAttempts, plan.options.ChatPictures, notify, plan.options.StallAfter)
 	default:
 		return fmt.Errorf("unsupported scrape mode %q", plan.options.Mode)
 	}

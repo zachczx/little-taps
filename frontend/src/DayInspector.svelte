@@ -48,6 +48,8 @@
         ? (record?.documents ?? []).filter(isPage)
         : []
   );
+  // Pictures of the day's messages.
+  let chatPictures = $derived(mode === 'messages' ? (record?.posts ?? []) : []);
   let documents = $derived(
     mode === 'messages' ? (record?.documents ?? []).filter((path) => !isPage(path)) : []
   );
@@ -154,7 +156,9 @@
       onOpenPath(fullFilePath(relPath));
       return;
     }
-    const pictures = posts.includes(relPath) ? posts : photos.filter((path) => !isVideo(path));
+    const pictures =
+      [posts, chatPictures].find((files) => files.includes(relPath)) ??
+      photos.filter((path) => !isVideo(path));
     onView(pictures, Math.max(0, pictures.indexOf(relPath)));
   }
 
@@ -177,9 +181,10 @@
 
   // "11:00:05" for an activity photo named 2026-03-14_110005_003.jpg, or ''.
   function photoTime(file) {
-    const match = /^\d{4}-\d{2}-\d{2}_(\d{2})(\d{2})(\d{2})_(?:\d+[._]|post(?:-\d+)?\.)/i.exec(
-      nameOf(file)
-    );
+    const match =
+      /^\d{4}-\d{2}-\d{2}_(\d{2})(\d{2})(\d{2})_(?:\d+[._]|post(?:-\d+)?\.|messages-\d+\.)/i.exec(
+        nameOf(file)
+      );
     return match ? match.slice(1).join(':') : '';
   }
 
@@ -282,6 +287,24 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if chatPictures.length}
+    <div class="inspector-actions">
+      <p class="help">
+        {chatPictures.length} picture{chatPictures.length === 1 ? '' : 's'} of the messages
+      </p>
+    </div>
+    <div class="activity-thumbs posts">
+      {#each chatPictures as file (file)}
+        {@render thumb(
+          file,
+          `Messages from ${photoTime(file).slice(0, 5)}`,
+          360,
+          'activity-thumb',
+          photoTime(file).slice(0, 5)
+        )}
+      {/each}
+    </div>
   {/if}
   {#if textFile}
     <div class="inspector-actions day-messages-head">
