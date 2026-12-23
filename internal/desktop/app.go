@@ -148,6 +148,8 @@ type appSettings struct {
 	Theme string `json:"theme"`
 	// StocktakePhotos shows the saved photos in the stocktake.
 	StocktakePhotos bool `json:"stocktakePhotos"`
+	// PostCounts counts the saved posts beside the photos in the stocktake.
+	PostCounts bool `json:"postCounts"`
 	// ActivityDetails lists the activity days in place of the calendar.
 	ActivityDetails bool `json:"activityDetails"`
 	// LogMode is readable or verbose.
@@ -550,6 +552,7 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result.ActivityFeed = loaded.ActivityFeed
 	result.Continue = loaded.Continue
 	result.StocktakePhotos = loaded.StocktakePhotos
+	result.PostCounts = loaded.PostCounts
 	result.ActivityDetails = loaded.ActivityDetails
 	switch loaded.Theme {
 	case themeLight, themeDark:

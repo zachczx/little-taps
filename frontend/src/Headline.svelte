@@ -5,7 +5,8 @@
 
   // The top of the centre pane: what is left to save, and the one button that
   // saves it. action is 'gaps', 'today' or '' for what that button would save, and
-  // leads says whether it is the window's one strong button.
+  // leads says whether it is the window's one strong button. postCounts counts the
+  // saved posts beside the photos.
   let {
     mode,
     stock,
@@ -14,12 +15,13 @@
     leads = false,
     busy = false,
     ready = false,
+    postCounts = false,
     onSave = () => {},
     onJump = () => {}
   } = $props();
 
   let activity = $derived(stock.activity ?? []);
-  let counts = $derived(countActivity(activity));
+  let counts = $derived(countActivity(activity, postCounts));
 
   let title = $derived.by(() => {
     if (mode === 'activity') {

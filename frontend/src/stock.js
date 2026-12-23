@@ -86,23 +86,20 @@ function plural(count, word) {
 
 // What activity days hold: "166 photos" and the 14 days they are on, or the posts
 // where no day has a photo. A day whose posts had only text is not one with photos.
-export function countActivity(days) {
-  const total = (list, count) => list.reduce((sum, day) => sum + count(day), 0);
-  const withPhotos = days.filter((day) => day.photos);
-  if (withPhotos.length || !days.length) {
-    return {
-      days: plural(withPhotos.length, 'day'),
-      items: plural(
-        total(withPhotos, (day) => day.photos),
-        'photo'
-      )
-    };
-  }
+// withPosts counts the posts beside the photos, and then such a day too.
+export function countActivity(days, withPosts = false) {
+  const total = (count) => days.reduce((sum, day) => sum + count(day), 0);
+  const photos = total((day) => day.photos);
+  const posts = total((day) => day.posts?.length ?? 0);
+  const onlyPosts = !photos && posts > 0;
+  const showPosts = onlyPosts || (withPosts && posts > 0);
   return {
-    days: plural(days.length, 'day'),
-    items: plural(
-      total(days, (day) => day.posts?.length ?? 0),
-      'post'
-    )
+    days: plural(
+      days.filter((day) => day.photos || (showPosts && day.posts?.length)).length,
+      'day'
+    ),
+    items: [!onlyPosts && plural(photos, 'photo'), showPosts && plural(posts, 'post')]
+      .filter(Boolean)
+      .join(', ')
   };
 }

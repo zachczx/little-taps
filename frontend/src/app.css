@@ -2013,6 +2013,17 @@ input.slider:disabled {
 .calendar-summary {
   color: var(--color-muted);
 }
+/* The totals take a second line before the view switch does. */
+.activity .calendar-head {
+  flex-wrap: nowrap;
+}
+.activity .calendar-summary {
+  min-width: 0;
+  text-wrap: balance;
+}
+.activity .calendar-head :is(select, .calendar-steps, .link-button) {
+  flex: none;
+}
 .calendar-steps {
   display: flex;
   align-items: center;
@@ -2030,6 +2041,9 @@ input.slider:disabled {
   }
   .activity .calendar-summary {
     grid-area: 2 / 1;
+  }
+  .activity .calendar-summary:not(:has(+ .link-button)) {
+    grid-column: 1 / -1;
   }
   .activity .calendar-head .link-button {
     grid-area: 2 / 2 / auto / span 2;
@@ -2352,6 +2366,17 @@ input.slider:disabled {
   font-size: var(--text-card);
   font-variant-numeric: tabular-nums;
 }
+/* Across from the day's number, where neither the photos' count nor the mark of the
+   new ones reaches, however short the cell. */
+.post-count {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+}
 /* With the setting that shows them, the photos stay toned down, so a month reads
    as a calendar and a gap is the strongest thing in it. The day under the pointer
    shows its own in full. */
@@ -2382,10 +2407,14 @@ input.slider:disabled {
 }
 /* The number, the time and the count keep a ground of their own over a photo. */
 .half:has(img:not([hidden])) :is(.half-text, svg),
-.heat:has(img:not([hidden])) ~ .day-count {
+.heat:has(img:not([hidden])) ~ :is(.day-count, .post-count) {
   padding: 0 5px;
   border-radius: var(--radius-full);
   background: var(--color-paper);
+}
+.heat:has(img:not([hidden])) ~ .post-count {
+  right: 3px;
+  padding: 0 4px;
 }
 :is(.halves, .heat):has(img:not([hidden])) ~ .day-number {
   background: var(--color-paper);
@@ -2447,8 +2476,11 @@ input.slider:disabled {
   right: 5px;
   box-shadow: 0 0 0 2px var(--color-paper);
 }
-.day-new {
+.day-new,
+.day-posts {
   margin-right: var(--space-2);
+}
+.day-new {
   color: var(--color-ink);
 }
 .day-row[aria-pressed='true'] .day-new {
@@ -2520,6 +2552,12 @@ input.slider:disabled {
   }
   .day-count {
     right: 6px;
+  }
+}
+/* The day's number and the posts share a line. The tooltip still counts them. */
+@container (max-width: 77px) {
+  .post-count {
+    display: none;
   }
 }
 /* Not enough for a number and an icon side by side. */

@@ -10,7 +10,8 @@
   // whenever the folder may have changed, such as after a save. gaps is what
   // takeGaps found in the same stocktake. monthFolders offers to move files into
   // month folders; busy disables mutations. photos shows the saved photos behind
-  // the marks. details lists the activity days in place of the calendar, and
+  // the marks, and postCounts the number of posts beside that of the photos.
+  // details lists the activity days in place of the calendar, and
   // onDetails asks for one or the other. skipWeekends and skipHolidays say which
   // attendance days a run expects. newDays are the ones the last run added to.
   let {
@@ -24,6 +25,7 @@
     monthFolders = false,
     busy = false,
     photos = false,
+    postCounts = false,
     details = false,
     skipWeekends = true,
     skipHolidays = true,
@@ -298,8 +300,9 @@
     const inMonth = (key) => key.startsWith(`${shownMonth}-`);
     const shown = [...byDate.values()].filter((day) => inMonth(day.date));
     if (mode === 'activity') {
-      const { days, items } = countActivity(shown);
-      return shown.length ? `${days}, ${items}` : 'Nothing saved';
+      const { days, items } = countActivity(shown, postCounts);
+      // A number stays with its word when these take two lines.
+      return shown.length ? `${days}, ${items}`.replace(/(\d) /g, '$1\u00a0') : 'Nothing saved';
     }
     const saved = shown.filter(
       ({ signIn, signOut }) =>
@@ -476,11 +479,17 @@
     return newDays.get(date) ? `, ${newDays.get(date)} new` : ', new posts';
   }
 
-  // "12 photos", or "2 posts without photos".
-  function dayHolds({ photos: count, posts }) {
-    return !count && posts?.length
-      ? `${plural(posts.length, 'post')} without photos`
-      : plural(count, 'photo');
+  // "3 posts" for a day that has photos too, when the setting counts them, or ''.
+  function postsBeside(day) {
+    return postCounts && day.photos && day.posts?.length ? plural(day.posts.length, 'post') : '';
+  }
+
+  // "12 photos", "12 photos, 3 posts", or "2 posts without photos".
+  function dayHolds(day) {
+    if (!day.photos && day.posts?.length) {
+      return `${plural(day.posts.length, 'post')} without photos`;
+    }
+    return [plural(day.photos, 'photo'), postsBeside(day)].filter(Boolean).join(', ');
   }
 
   // What a day's cell shows, in words, for its tooltip and a screen reader.
@@ -587,7 +596,7 @@
       <div class="day-list" bind:this={listEl} bind:clientWidth={listWidth}>
         {#each listMonths as group (group.key)}
           <section aria-label={monthName(group.key)}>
-            {const counts = $derived(countActivity(group.days))}
+            {const counts = $derived(countActivity(group.days, postCounts))}
             <h4>
               {monthName(group.key)}
               <small>{counts.days}, {counts.items}</small>
@@ -622,6 +631,7 @@
                       {#if someNew(day)}<span class="day-new">
                           {newDays.get(day.date)} new
                         </span>{/if}
+                      {#if postsBeside(day)}<span class="day-posts">{postsBeside(day)}</span>{/if}
                       {day.photos || !day.posts?.length
                         ? day.span
                         : plural(day.posts.length, 'post')}
@@ -699,6 +709,9 @@
                           <strong>{cell.record.photos}</strong>
                           <span>photo{cell.record.photos === 1 ? '' : 's'}</span>
                         </span>
+                        {#if postsBeside(cell.record)}
+                          <span class="post-count">{postsBeside(cell.record)}</span>
+                        {/if}
                       {:else if cell.record?.posts?.length}
                         <span class="day-count">
                           <strong>{cell.record.posts.length}</strong>
