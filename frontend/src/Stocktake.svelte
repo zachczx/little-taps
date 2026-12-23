@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import { callGo, photoURL } from './bridge.js';
   import { dayInMonth, longDate, monthName, shortDate } from './dates.js';
-  import { expects, isoDate, isWeekend, shiftDate } from './stock.js';
+  import { countActivity, expects, isoDate, isWeekend, shiftDate } from './stock.js';
   import { useContextMenu } from './menu.js';
 
   // The calendar of what the save folder holds, for both modes. refresh changes
@@ -298,10 +298,8 @@
     const inMonth = (key) => key.startsWith(`${shownMonth}-`);
     const shown = [...byDate.values()].filter((day) => inMonth(day.date));
     if (mode === 'activity') {
-      const total = shown.reduce((sum, day) => sum + day.photos, 0);
-      return shown.length
-        ? `${plural(shown.length, 'day')}, ${plural(total, 'photo')}`
-        : 'Nothing saved';
+      const { days, items } = countActivity(shown);
+      return shown.length ? `${days}, ${items}` : 'Nothing saved';
     }
     const saved = shown.filter(
       ({ signIn, signOut }) =>
@@ -360,11 +358,10 @@
       const key = day.date.slice(0, 7);
       let group = groups[groups.length - 1];
       if (group?.key !== key) {
-        group = { key, days: [], photos: 0 };
+        group = { key, days: [] };
         groups.push(group);
       }
       group.days.push({ ...day, span: daySpan(day) });
-      group.photos += day.photos;
     }
     return groups;
   });
@@ -469,7 +466,21 @@
   // Whether only some of a day's photos are new, so that their number says more than
   // the day's own.
   function someNew(day) {
-    return (newDays.get(day?.date) ?? day?.photos) < day?.photos;
+    const count = newDays.get(day?.date);
+    return count > 0 && count < day?.photos;
+  }
+
+  // ", 2 new" for a day's label, or that only its posts are.
+  function newLabel(date) {
+    if (!newDays.has(date)) return '';
+    return newDays.get(date) ? `, ${newDays.get(date)} new` : ', new posts';
+  }
+
+  // "12 photos", or "2 posts without photos".
+  function dayHolds({ photos: count, posts }) {
+    return !count && posts?.length
+      ? `${plural(posts.length, 'post')} without photos`
+      : plural(count, 'photo');
   }
 
   // What a day's cell shows, in words, for its tooltip and a screen reader.
@@ -477,12 +488,11 @@
     const date = longDate(cell.key);
     let named = cell.holiday ? `${date} (${cell.holiday})` : date;
     if (cell.key === today) named += ', today';
-    if (newDays.has(cell.key)) named += `, ${newDays.get(cell.key)} new`;
+    named += newLabel(cell.key);
     if (mode === 'activity') {
-      const count = cell.record?.photos ?? 0;
-      const posts = cell.record?.posts?.length ?? 0;
-      if (!count && posts) return `${named}: ${plural(posts, 'post')} without photos`;
-      return `${named}: ${count ? plural(count, 'photo') : 'nothing saved'}`;
+      const { record } = cell;
+      const saved = record?.photos || record?.posts?.length;
+      return `${named}: ${saved ? dayHolds(record) : 'nothing saved'}`;
     }
     if (busy && cell.key === current) named += ', being read now';
     if (cell.halves) {
@@ -577,9 +587,10 @@
       <div class="day-list" bind:this={listEl} bind:clientWidth={listWidth}>
         {#each listMonths as group (group.key)}
           <section aria-label={monthName(group.key)}>
+            {const counts = $derived(countActivity(group.days))}
             <h4>
               {monthName(group.key)}
-              <small>{plural(group.days.length, 'day')}, {plural(group.photos, 'photo')}</small>
+              <small>{counts.days}, {counts.items}</small>
             </h4>
             <ol>
               {#each group.days as day (day.date)}
@@ -591,7 +602,7 @@
                     tabindex={day.date === listFocus ? 0 : -1}
                     onkeydown={(event) => handleListKey(event, day.date)}
                     oncontextmenu={(event) => dayMenu(event, day.date)}
-                    aria-label={`${longDate(day.date)}: ${plural(day.photos, 'photo')}${day.span ? `, ${day.span}` : ''}${newDays.has(day.date) ? `, ${newDays.get(day.date)} new` : ''}`}
+                    aria-label={`${longDate(day.date)}: ${dayHolds(day)}${day.span ? `, ${day.span}` : ''}${newLabel(day.date)}`}
                     aria-pressed={day.date === selectedDate}
                     onclick={() => toggleDate(day.date)}
                   >
@@ -611,9 +622,11 @@
                       {#if someNew(day)}<span class="day-new">
                           {newDays.get(day.date)} new
                         </span>{/if}
-                      {day.span}
+                      {day.photos || !day.posts?.length
+                        ? day.span
+                        : plural(day.posts.length, 'post')}
                     </span>
-                    <strong>{day.photos}</strong>
+                    <strong>{day.photos || !day.posts?.length ? day.photos : ''}</strong>
                   </button>
                 </li>
               {/each}

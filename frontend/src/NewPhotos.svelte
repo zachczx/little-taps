@@ -43,7 +43,7 @@
       /^(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})\d*_(sign-in|sign-out|post|\d+)(?:-\d+)?\./.exec(file) ??
       [];
     if (!date) return file;
-    if (side === 'post') return `${shortDate(date)} ${hour}:${minute}, picture of the post`;
+    if (side === 'post') return `${shortDate(date)} ${hour}:${minute}, post`;
     return /^\d+$/.test(side)
       ? `${shortDate(date)} ${hour}:${minute}, ${isVideo(path) ? 'video' : 'photo'} ${Number(side)}`
       : `${shortDate(date)} ${side}`;

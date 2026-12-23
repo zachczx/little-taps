@@ -160,7 +160,10 @@ func TakeStock(folder string, mode Mode) (Stocktake, error) {
 	sort.Slice(result.Attendance, func(i, j int) bool { return result.Attendance[i].Date < result.Attendance[j].Date })
 	for _, day := range activity {
 		sort.Strings(day.Files)
-		sort.Strings(day.Posts)
+		// Without the extension, a minute's second post, _post-2, is after its first.
+		sort.Slice(day.Posts, func(i, j int) bool {
+			return strings.TrimSuffix(day.Posts[i], filepath.Ext(day.Posts[i])) < strings.TrimSuffix(day.Posts[j], filepath.Ext(day.Posts[j]))
+		})
 		sort.Strings(day.NotSaved)
 		result.Activity = append(result.Activity, *day)
 	}

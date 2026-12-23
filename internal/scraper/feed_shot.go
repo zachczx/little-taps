@@ -113,7 +113,7 @@ func (r *feedRun) pictureOnly(ctx context.Context, screen feedScreen, post feedP
 	}
 	if r.hasShot(p) {
 		r.monitor.Progress()
-		r.adb.emit(Event{Kind: "progress", Message: "Already saved the picture of " + p.label(), Current: p.day, Saved: r.saved})
+		r.adb.emit(Event{Kind: "progress", Message: "Already saved the post " + p.label(), Current: p.day, Saved: r.saved})
 		return nil
 	}
 	return r.saveShot(ctx, screen, p)
@@ -131,7 +131,7 @@ func (r *feedRun) saveShot(ctx context.Context, screen feedScreen, p openPost) e
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not save a picture of the post %s on %s: %v; carrying on", p.label(), p.day, err), Current: p.day, Saved: r.saved})
+		r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not save the post %s on %s: %v; carrying on", p.label(), p.day, err), Current: p.day, Saved: r.saved})
 		return nil
 	}
 	r.shots++
@@ -141,7 +141,7 @@ func (r *feedRun) saveShot(ctx context.Context, screen feedScreen, p openPost) e
 		kind = "saved"
 		r.saved++
 	}
-	r.adb.emit(Event{Kind: kind, Message: "Pictured the post " + p.label(), Current: p.day, Saved: r.saved, File: file})
+	r.adb.emit(Event{Kind: kind, Message: "Saved the post " + p.label(), Current: p.day, Saved: r.saved, File: file})
 	if p.stamp.After(lateCutoff(p.stamp)) {
 		r.orderLatePhotos(p.stamp)
 	}
@@ -182,10 +182,10 @@ func (r *feedRun) writeShot(ctx context.Context, bounds image.Rectangle, file st
 	return err
 }
 
-// savedCount says how many photos, or post pictures, the run saved.
+// savedCount says how many photos, or posts, the run saved.
 func (r *feedRun) savedCount() string {
 	if r.postsOnly {
-		return fmt.Sprintf("%d post picture(s)", r.saved)
+		return fmt.Sprintf("%d post(s)", r.saved)
 	}
 	return fmt.Sprintf("%d photos", r.saved)
 }
@@ -195,5 +195,5 @@ func (r *feedRun) shotsSummary() string {
 	if r.shots == 0 {
 		return ""
 	}
-	return fmt.Sprintf(". Pictured %d post(s)", r.shots)
+	return fmt.Sprintf(". Saved %d post(s) as pictures", r.shots)
 }

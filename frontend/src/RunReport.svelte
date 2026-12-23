@@ -2,12 +2,13 @@
   import Icon from './Icon.svelte';
   import RunLog from './RunLog.svelte';
   import { dayMonth } from './dates.js';
-  import { countEvents, savedPictures } from './log.js';
+  import { countEvents, savedPosts } from './log.js';
 
   // A run's figures, the counts that filter its log, and the log. The run on now,
   // the last run and one opened from History all read the same way. events are
   // newest first; total is how many there were when some are no longer kept. head is
   // how far the run has got or how it ended, on one sheet with its figures and pace.
+  // posts says the run saves only posts, before it has saved any.
   let {
     mode,
     events,
@@ -16,6 +17,7 @@
     current = '',
     elapsed = '',
     live = false,
+    posts = false,
     verbose = false,
     head = undefined,
     pace = undefined,
@@ -44,7 +46,9 @@
   {@render head?.()}
   <div class="run-summary">
     <div>
-      <span class="summary-label">{savedPictures(events) ? 'Pictures' : 'Photos'} saved</span>
+      <span class="summary-label">
+        {posts || savedPosts(events) ? 'Posts' : 'Photos'} saved
+      </span>
       <strong>{saved}</strong>
     </div>
     {#if mode === 'attendance' && (live || counts.pages)}

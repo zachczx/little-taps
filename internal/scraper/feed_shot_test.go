@@ -66,7 +66,7 @@ func TestActivityFeedPicturesEachPost(t *testing.T) {
 				checkShot(t, filepath.Join(output, name), feed.posts[post].mark(post), true)
 			}
 			checkPhotoTimes(t, output, map[string]string{"2026-11-16_125900_post.jpg": "12:59:00", "2026-11-17_180500_post.jpg": "17:00:00"})
-			if last := events[len(events)-1]; last.Saved != 17 || !strings.Contains(last.Message, "Pictured 5 post(s)") {
+			if last := events[len(events)-1]; last.Saved != 17 || !strings.Contains(last.Message, "Saved 5 post(s) as pictures") {
 				t.Errorf("last event = %+v", last)
 			}
 
@@ -121,7 +121,7 @@ func TestActivityFeedSavesOnlyPictures(t *testing.T) {
 		return events, feed
 	}
 	events, _ := run()
-	if last := events[len(events)-1]; last.Saved != 5 || !strings.Contains(last.Message, "5 post picture(s)") {
+	if last := events[len(events)-1]; last.Saved != 5 || !strings.Contains(last.Message, "saved 5 post(s)") {
 		t.Errorf("last event = %+v", last)
 	}
 	if shots := shotNames(t, output); len(shots) != 5 {
@@ -195,6 +195,9 @@ func TestPicturesOfPostsAreFiledWithTheirPhotos(t *testing.T) {
 	}
 	if len(stock.Activity) != 2 || stock.Activity[0].Photos != 1 || len(stock.Activity[0].Posts) != 2 || stock.Activity[1].Photos != 0 || len(stock.Activity[1].Posts) != 1 || stock.Other != 2 {
 		t.Fatalf("stock = %+v", stock)
+	}
+	if first := filepath.Base(stock.Activity[0].Posts[0]); first != "2026-12-18_110000_post.jpg" {
+		t.Errorf("the first post of the minute comes after %s", first)
 	}
 	moved, err := MoveIntoMonthFolders(folder)
 	if err != nil || moved.Moved != 4 {

@@ -28,9 +28,9 @@
   import RunSummary from './RunSummary.svelte';
   import { provideContextMenu } from './menu.js';
   import { takeGaps, todayISO } from './stock.js';
-  import { checkResult, countWarnings, runItem } from './summary.js';
+  import { checkResult, countPictured, countWarnings, runItem } from './summary.js';
   import { applyTheme, storedTheme } from './theme.js';
-  import { dateOf, folderKey, modeOf, nameOf, savedFiles } from './unseen.js';
+  import { dateOf, folderKey, isPost, modeOf, nameOf, savedFiles } from './unseen.js';
 
   const SETUP_GUIDE = 'https://github.com/zachczx/little-taps/blob/main/docs/emulator-setup.md';
 
@@ -77,8 +77,11 @@
   );
   // The day a feed run resumes at, or empty for all days of its months.
   let feedFrom = $state('');
-  // What a feed run saves: 'all' for photos and pictures of the posts, 'posts' for
-  // the pictures only, or 'check' to compare photo counts with the save folder and
+  // The date Resume set there, until the owner changes it. It goes when that run
+  // finishes or another choice is made, so the next run does not leave days out.
+  let filledFrom = '';
+  // What a feed run saves: 'all' for photos and the posts themselves, 'posts' for
+  // the posts only, each as a screenshot, or 'check' to compare photo counts with the save folder and
   // save nothing. It is not kept between sessions, so a run saves all by default.
   let feedSaves = $state('all');
   let checking = $derived(mode === 'activity' && feed && feedSaves === 'check');
@@ -224,7 +227,7 @@
   let runFeedMonths = $state('');
   // Whether the last run only checked the saved photos.
   let runCheck = $state(false);
-  // Whether the last run saved only pictures of posts.
+  // Whether the last run saved only posts.
   let runPosts = $state(false);
   // The date inspected in the side pane, and the latest stocktake of the folder.
   let selectedDate = $state('');
@@ -436,12 +439,13 @@
     stock && stock.mode === mode && stock.folder === output.trim() ? stock : null
   );
   let filesHere = $derived(savedFiles(shownStock));
-  // How many photos of each day have not been looked at.
+  // How many photos of each day have not been looked at. A day with only new pictures
+  // of posts is there too, with none.
   let newDays = $derived.by(() => {
     const days = new Map();
     for (const path of filesHere) {
       if (!unseenHere.has(nameOf(path))) continue;
-      days.set(dateOf(path), (days.get(dateOf(path)) ?? 0) + 1);
+      days.set(dateOf(path), (days.get(dateOf(path)) ?? 0) + (isPost(path) ? 0 : 1));
     }
     return days;
   });
@@ -661,7 +665,7 @@
       const from = reached && (!feedFrom || reached < feedFrom) ? reached : feedFrom;
       return {
         label: `Resume ${from ? `from ${shortDate(from)}` : feedMonths}`,
-        note: `Resuming skips the ${postsOnly ? 'pictures' : 'photos'} already saved.`,
+        note: `Resuming skips the ${postsOnly ? 'posts' : 'photos'} already saved.`,
         continueRun: false,
         feedFrom: from
       };
@@ -758,7 +762,7 @@
     const worked = elapsedSeconds - waitedSeconds;
     if (saved > 0 && worked >= 2 && !question) {
       const rate = worked / saved;
-      const each = runPosts ? 'picture' : 'photo';
+      const each = runPosts ? 'post' : 'photo';
       parts.push(`${rate >= 10 ? Math.round(rate) : rate.toFixed(1)}s / ${each}`);
     }
     return parts.join(' · ');
@@ -1234,11 +1238,7 @@
   function placeRunPhotos(taken) {
     if (!taken || taken.folder !== runFolder || taken.mode !== runMode) return;
     const base = (path) => path.split('/').pop();
-    const files = [
-      ...(taken.attendance ?? []).flatMap((day) => [day.signIn?.file, day.signOut?.file]),
-      ...(taken.activity ?? []).flatMap((day) => day.files ?? [])
-    ];
-    const now = new Map(files.filter(Boolean).map((path) => [base(path), path]));
+    const now = new Map(savedFiles(taken).map((path) => [base(path), path]));
     const kept = runPhotos.filter((path) => now.has(base(path)) || !placedPhotos.has(base(path)));
     runPhotos = kept.map((path) => now.get(base(path)) ?? path);
     for (const path of runPhotos) if (now.has(base(path))) placedPhotos.add(base(path));
@@ -1396,11 +1396,13 @@
         // A check's warnings are the days with photos missing, which its result lists.
         warnings: runCheck ? 0 : countWarnings(events),
         check: runCheck ? checkResult(events) : null,
-        posts: runPosts
+        posts: runPosts,
+        pictured: runPosts ? 0 : countPictured(events)
       };
       // Whoever stopped a run is here already, and can open it from the log.
       summaryDue = event.kind === 'finished';
     }
+    if (event.kind === 'finished' && runMode === 'activity') clearFilledFrom();
     // The run Save missing days started is over, so the next one is a daily run again.
     // One that failed or was stopped keeps the date, to carry on.
     if (event.kind === 'finished' && runFilledUntil && runFilledUntil === filledUntil) {
@@ -1770,11 +1772,19 @@
     }
   }
 
+  function clearFilledFrom() {
+    if (filledFrom && feedFrom === filledFrom) feedFrom = '';
+    filledFrom = '';
+  }
+
   function resumeRun() {
     if (!resume || busy) return;
     // Read before feedFrom changes: resume is derived.
     const { continueRun: nextContinue, feedFrom: nextFrom } = resume;
-    if (nextFrom !== undefined) feedFrom = nextFrom;
+    if (nextFrom !== undefined && nextFrom !== feedFrom) {
+      feedFrom = nextFrom;
+      filledFrom = nextFrom;
+    }
     // It goes back as far as the run it carries on from.
     start({
       ...runChanges,
@@ -1876,7 +1886,7 @@
             label: checking
               ? 'Check saved photos'
               : postsOnly
-                ? 'Save post pictures'
+                ? 'Save posts'
                 : lead === 'start'
                   ? `Start ${mode} run`
                   : 'Run with options',
@@ -2478,17 +2488,17 @@
               {#if mode === 'activity' && feed}
                 <div class="field-group">
                   <label class="field-label" for="feed-saves">What to save</label>
-                  <select id="feed-saves" bind:value={feedSaves}>
-                    <option value="all">Photos and post pictures</option>
-                    <option value="posts">Post pictures only</option>
+                  <select id="feed-saves" bind:value={feedSaves} onchange={clearFilledFrom}>
+                    <option value="all">Photos and posts</option>
+                    <option value="posts">Posts only</option>
                     <option value="check">Nothing, only check saved photos</option>
                   </select>
                   <p class="help">
                     {checking
                       ? 'Compares how many photos each day has in the app with the save folder.'
                       : postsOnly
-                        ? 'Saves a picture of each post with its text. Photos already saved are left as they are.'
-                        : 'Also saves a picture of each post, for its text.'}
+                        ? 'Saves a screenshot of each post, for its text. Photos already saved are left as they are.'
+                        : 'Also saves a screenshot of each post, for its text.'}
                   </p>
                 </div>
                 <div class="paired-fields">
@@ -3182,6 +3192,7 @@
               {current}
               elapsed={runStartedAt ? formatElapsed(elapsedSeconds) : ''}
               live={busy}
+              posts={runPosts}
               verbose={logMode === 'verbose'}
               onMenu={(event, report) =>
                 openLogMenu(event, report, {
@@ -3222,7 +3233,9 @@
                         </span>
                         <span class="summary-label">{lastPhoto.time}</span>
                       {:else}
-                        <span class="summary-label">The last photo saved shows here.</span>
+                        <span class="summary-label">
+                          The last {runPosts ? 'post' : 'photo'} saved shows here.
+                        </span>
                       {/if}
                     </div>
                   </div>

@@ -39,10 +39,13 @@ export const logFilters = {
   issues: isIssue
 };
 
-// Whether a run counts the pictures of posts it saves, as one for only those does.
-export function savedPictures(events) {
+// Whether a run counts the posts it saves, as one for only those does.
+export function savedPosts(events) {
   return events.some(
-    (event) => event.kind === 'saved' && readPost(event.message)?.does === 'pictured'
+    (event) =>
+      (event.kind === 'saved' && readPost(event.message)?.does === 'pictured') ||
+      // One that had them all already says so only as it ends.
+      (event.kind === 'alert' && /: \d+ post(?: picture)?\(s\) saved\./.test(event.message))
   );
 }
 
@@ -246,8 +249,8 @@ function attendanceOutcome(steps) {
 
 function photoOutcome(steps) {
   const saved = steps.filter(logFilters.saved).length;
-  if (savedPictures(steps)) {
-    return `${saved} post picture${saved === 1 ? '' : 's'} saved`;
+  if (savedPosts(steps)) {
+    return `${saved} post${saved === 1 ? '' : 's'} saved`;
   }
   if (saved) return `${saved} photo${saved === 1 ? '' : 's'} saved`;
   if (steps.some(isAlreadySaved)) return 'already saved';

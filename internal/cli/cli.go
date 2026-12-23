@@ -189,7 +189,7 @@ func newScrapeFlags(mode scraper.Mode) *scrapeFlags {
 		fs.StringVar(&options.FeedFrom, "from", options.FeedFrom, "with --feed, resume at this day (YYYY-MM-DD) and go on to older ones")
 		fs.StringVar(&options.FeedUntil, "until", options.FeedUntil, "with --feed, go on to older months, up to and including this one (YYYY-MM)")
 		fs.BoolVar(&options.FeedCheck, "check", options.FeedCheck, "with --feed, save nothing: compare how many photos each day has in the app with the output directory")
-		fs.BoolVar(&options.FeedPosts, "posts-only", options.FeedPosts, "with --feed, save only a picture of each post, and no photos")
+		fs.BoolVar(&options.FeedPosts, "posts-only", options.FeedPosts, "with --feed, save only the posts, each as a screenshot with its text, and no photos")
 	case scraper.AttendanceMode:
 		fs.StringVar(&options.Profile, "profile", options.Profile, "coordinate profile: emulator or pixel8pro")
 		fs.IntVar(&options.MaxItems, "max-pages", options.MaxItems, "maximum attendance dates to visit (1-10000)")
@@ -375,7 +375,7 @@ func printStocktake(w io.Writer, stock scraper.Stocktake) {
 		for _, day := range stock.Activity {
 			fmt.Fprintf(w, "%s  %d photo(s)", day.Date, day.Photos)
 			if len(day.Posts) > 0 {
-				fmt.Fprintf(w, ", %d post picture(s)", len(day.Posts))
+				fmt.Fprintf(w, ", %d post(s)", len(day.Posts))
 			}
 			if len(day.NotSaved) > 0 {
 				fmt.Fprintf(w, ", %d note(s) of videos not saved", len(day.NotSaved))

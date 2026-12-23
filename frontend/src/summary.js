@@ -76,7 +76,7 @@ export function countSaved({ photos, videos, posts }) {
   return [
     [photos, 'photo'],
     [videos, 'video'],
-    [posts, 'post picture']
+    [posts, 'post']
   ]
     .filter(([count]) => count)
     .map(([count, what]) => `${count} ${what}${count === 1 ? '' : 's'}`)
@@ -110,6 +110,13 @@ export function checkResult(events) {
     )?.message ?? '';
   const missing = Number(/, (\d+) missing: /.exec(text)?.[1] ?? 0);
   return { text, missing };
+}
+
+// How many pictures of posts a run saved beside the photos.
+export function countPictured(events) {
+  return events.filter(
+    (event) => event.kind === 'progress' && readPost(event.message)?.does === 'pictured'
+  ).length;
 }
 
 // The lines of the log that still need a look: not the questions, which were

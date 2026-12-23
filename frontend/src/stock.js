@@ -79,3 +79,30 @@ export function takeGaps(stock, today, settings) {
   gaps.newest = gaps.todayOpen ? today : [...gaps.missing, ...gaps.half].sort().at(-1);
   return gaps;
 }
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+// What activity days hold: "166 photos" and the 14 days they are on, or the posts
+// where no day has a photo. A day whose posts had only text is not one with photos.
+export function countActivity(days) {
+  const total = (list, count) => list.reduce((sum, day) => sum + count(day), 0);
+  const withPhotos = days.filter((day) => day.photos);
+  if (withPhotos.length || !days.length) {
+    return {
+      days: plural(withPhotos.length, 'day'),
+      items: plural(
+        total(withPhotos, (day) => day.photos),
+        'photo'
+      )
+    };
+  }
+  return {
+    days: plural(days.length, 'day'),
+    items: plural(
+      total(days, (day) => day.posts?.length ?? 0),
+      'post'
+    )
+  };
+}
