@@ -6,6 +6,8 @@
 :root {
   color-scheme: light;
   --font-ui: 'Google Sans Flex Variable', sans-serif;
+  /* Turns on the rounded cut of the same font, for the headline and key figures. */
+  --font-round: 'ROND' 100;
   /* The raw log only. */
   --font-data: 'IBM Plex Mono', monospace;
   /* Three surfaces: the canvas the outer panes sit on, the stocktake's card on
@@ -66,14 +68,286 @@
   --color-toast-ink: #f0f1ef;
   --shadow-overlay: 0 24px 56px -18px #00000059;
   --shadow-float: 0 12px 28px -10px #00000047;
-  /* Four sizes: headlines and key figures, titles, body and labels, and
-     captions. Their line heights are whole pixels: 32, 24, 20 and 16. */
+  /* Five sizes: what is left to save, headings and key figures, titles, body and
+     labels, and captions. Their line heights are whole pixels: 40, 32, 24, 20
+     and 16. */
+  --text-hero: 36px;
   --text-title: 24px;
   --text-card: 16px;
   --text-body: 14px;
   --text-caption: 12px;
   /* Quick to start and slow to settle, for something that moves across. */
   --ease-move: cubic-bezier(0.2, 0, 0, 1);
+  /* Springs for the badge, a button let go of and the progress line, and nothing
+     else. Each is a duration with its curve. The fast one hardly overshoots. */
+  --spring-fast: 260ms
+    linear(
+      0,
+      0.117,
+      0.344,
+      0.57,
+      0.749,
+      0.873,
+      0.949,
+      0.99,
+      1.009,
+      1.015,
+      1.014,
+      1.011,
+      1.008,
+      1.005,
+      1.002,
+      1.001,
+      1
+    );
+  --spring: 620ms
+    linear(
+      0,
+      0.12,
+      0.372,
+      0.638,
+      0.853,
+      0.997,
+      1.071,
+      1.094,
+      1.086,
+      1.063,
+      1.038,
+      1.016,
+      1.002,
+      0.994,
+      0.991,
+      0.992,
+      0.994,
+      0.996,
+      0.998,
+      1,
+      1
+    );
+  /* The headline's badge: days to save, today to save, and all caught up. Each has
+     72 points at the same angles, so one turns into another. */
+  --badge-gaps: polygon(
+    50% 0%,
+    54.3% 0.8%,
+    58.3% 3.1%,
+    61.8% 5.8%,
+    65.2% 8.2%,
+    68.8% 9.7%,
+    72.9% 10.4%,
+    77.3% 11%,
+    81.7% 12.2%,
+    85.4% 14.6%,
+    87.8% 18.3%,
+    89% 22.7%,
+    89.6% 27.1%,
+    90.3% 31.2%,
+    91.8% 34.8%,
+    94.2% 38.2%,
+    96.9% 41.7%,
+    99.2% 45.7%,
+    100% 50%,
+    99.2% 54.3%,
+    96.9% 58.3%,
+    94.2% 61.8%,
+    91.8% 65.2%,
+    90.3% 68.8%,
+    89.6% 72.9%,
+    89% 77.3%,
+    87.8% 81.7%,
+    85.4% 85.4%,
+    81.7% 87.8%,
+    77.3% 89%,
+    72.9% 89.6%,
+    68.8% 90.3%,
+    65.2% 91.8%,
+    61.8% 94.2%,
+    58.3% 96.9%,
+    54.3% 99.2%,
+    50% 100%,
+    45.7% 99.2%,
+    41.7% 96.9%,
+    38.2% 94.2%,
+    34.8% 91.8%,
+    31.2% 90.3%,
+    27.1% 89.6%,
+    22.7% 89%,
+    18.3% 87.8%,
+    14.6% 85.4%,
+    12.2% 81.7%,
+    11% 77.3%,
+    10.4% 72.9%,
+    9.7% 68.8%,
+    8.2% 65.2%,
+    5.8% 61.8%,
+    3.1% 58.3%,
+    0.8% 54.3%,
+    0% 50%,
+    0.8% 45.7%,
+    3.1% 41.7%,
+    5.8% 38.2%,
+    8.2% 34.8%,
+    9.7% 31.2%,
+    10.4% 27.1%,
+    11% 22.7%,
+    12.2% 18.3%,
+    14.6% 14.6%,
+    18.3% 12.2%,
+    22.7% 11%,
+    27.1% 10.4%,
+    31.2% 9.7%,
+    34.8% 8.2%,
+    38.2% 5.8%,
+    41.7% 3.1%,
+    45.7% 0.8%
+  );
+  --badge-today: polygon(
+    50% 0.8%,
+    54.3% 0.7%,
+    58.7% 0.4%,
+    63.4% 0.1%,
+    68.2% 0%,
+    73.2% 0.2%,
+    78.2% 1.1%,
+    83.1% 2.7%,
+    87.7% 5.1%,
+    91.7% 8.3%,
+    94.9% 12.3%,
+    97.3% 16.9%,
+    98.9% 21.8%,
+    99.8% 26.8%,
+    100% 31.8%,
+    99.9% 36.6%,
+    99.6% 41.3%,
+    99.3% 45.7%,
+    99.2% 50%,
+    99.3% 54.3%,
+    99.6% 58.7%,
+    99.9% 63.4%,
+    100% 68.2%,
+    99.8% 73.2%,
+    98.9% 78.2%,
+    97.3% 83.1%,
+    94.9% 87.7%,
+    91.7% 91.7%,
+    87.7% 94.9%,
+    83.1% 97.3%,
+    78.2% 98.9%,
+    73.2% 99.8%,
+    68.2% 100%,
+    63.4% 99.9%,
+    58.7% 99.6%,
+    54.3% 99.3%,
+    50% 99.2%,
+    45.7% 99.3%,
+    41.3% 99.6%,
+    36.6% 99.9%,
+    31.8% 100%,
+    26.8% 99.8%,
+    21.8% 98.9%,
+    16.9% 97.3%,
+    12.3% 94.9%,
+    8.3% 91.7%,
+    5.1% 87.7%,
+    2.7% 83.1%,
+    1.1% 78.2%,
+    0.2% 73.2%,
+    0% 68.2%,
+    0.1% 63.4%,
+    0.4% 58.7%,
+    0.7% 54.3%,
+    0.8% 50%,
+    0.7% 45.7%,
+    0.4% 41.3%,
+    0.1% 36.6%,
+    0% 31.8%,
+    0.2% 26.8%,
+    1.1% 21.8%,
+    2.7% 16.9%,
+    5.1% 12.3%,
+    8.3% 8.3%,
+    12.3% 5.1%,
+    16.9% 2.7%,
+    21.8% 1.1%,
+    26.8% 0.2%,
+    31.8% 0%,
+    36.6% 0.1%,
+    41.3% 0.4%,
+    45.7% 0.7%
+  );
+  --badge-done: polygon(
+    50% 0%,
+    54.4% 0.2%,
+    58.7% 0.8%,
+    62.9% 1.7%,
+    67.1% 3%,
+    71.1% 4.7%,
+    75% 6.7%,
+    78.7% 9%,
+    82.1% 11.7%,
+    85.4% 14.6%,
+    88.3% 17.9%,
+    91% 21.3%,
+    93.3% 25%,
+    95.3% 28.9%,
+    97% 32.9%,
+    98.3% 37.1%,
+    99.2% 41.3%,
+    99.8% 45.6%,
+    100% 50%,
+    99.8% 54.4%,
+    99.2% 58.7%,
+    98.3% 62.9%,
+    97% 67.1%,
+    95.3% 71.1%,
+    93.3% 75%,
+    91% 78.7%,
+    88.3% 82.1%,
+    85.4% 85.4%,
+    82.1% 88.3%,
+    78.7% 91%,
+    75% 93.3%,
+    71.1% 95.3%,
+    67.1% 97%,
+    62.9% 98.3%,
+    58.7% 99.2%,
+    54.4% 99.8%,
+    50% 100%,
+    45.6% 99.8%,
+    41.3% 99.2%,
+    37.1% 98.3%,
+    32.9% 97%,
+    28.9% 95.3%,
+    25% 93.3%,
+    21.3% 91%,
+    17.9% 88.3%,
+    14.6% 85.4%,
+    11.7% 82.1%,
+    9% 78.7%,
+    6.7% 75%,
+    4.7% 71.1%,
+    3% 67.1%,
+    1.7% 62.9%,
+    0.8% 58.7%,
+    0.2% 54.4%,
+    0% 50%,
+    0.2% 45.6%,
+    0.8% 41.3%,
+    1.7% 37.1%,
+    3% 32.9%,
+    4.7% 28.9%,
+    6.7% 25%,
+    9% 21.3%,
+    11.7% 17.9%,
+    14.6% 14.6%,
+    17.9% 11.7%,
+    21.3% 9%,
+    25% 6.7%,
+    28.9% 4.7%,
+    32.9% 3%,
+    37.1% 1.7%,
+    41.3% 0.8%,
+    45.6% 0.2%
+  );
   /* Desktop controls are 32px high, on a 4px grid. */
   --control: 32px;
   --space-1: 4px;
@@ -84,12 +358,15 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-10: 40px;
-  /* Containers step down as they nest: the stocktake and dialogs, a card in
-     one, and a cell or picture in that. Controls all share one corner. */
-  --radius-pane: 16px;
-  --radius-card: 12px;
+  /* Containers step down as they nest: panes and dialogs, a card in one, a field,
+     and a cell or picture. A button is round, with a radius that is half the
+     tallest one so that it squares off at once when pressed. */
+  --radius-pane: 24px;
+  --radius-card: 16px;
+  --radius-control: 10px;
   --radius-cell: 8px;
-  --radius-control: 8px;
+  --radius-button: 24px;
+  --radius-pressed: 8px;
   --radius-full: 999px;
 }
 

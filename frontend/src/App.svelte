@@ -105,7 +105,7 @@
   // The backend takes 0 minutes as off; the UI keeps a switch and remembers the minutes.
   let stallEnabled = $state(true);
   let stallValue = $state(1);
-  let stallMinutes = $derived(stallEnabled ? Number(stallValue) : 0);
+  let stallMinutes = $derived(stallEnabled ? Number(stallValue) || 1 : 0);
   let pace = $state(1);
   let photoSource = $state('original');
   let alertMode = $state('toast');
@@ -114,6 +114,7 @@
   let continueRun = $state(false);
   let monthFolders = $state(false);
   let settingsOpen = $state(false);
+  let settingsSection = $state('general');
   let theme = $state(storedTheme());
   let stocktakePhotos = $state(false);
   // Follows the setting once the app is ready to store the thumbnails.
@@ -351,20 +352,20 @@
     const minutes = Math.round(((worked / daysDone) * left) / 60);
     return minutes < 1 ? 'Under a minute left' : `About ${minutes} min left`;
   });
-  // The progress block's first line, and what the run is doing under it. An activity
-  // run does not know its end, so it leads with the date its photos are saved for.
-  let progressLead = $derived.by(() => {
-    if (question || status !== 'running') return headerText;
-    if (runMode === 'activity' && current) return shortDate(current);
-    return timeLeft || currentStep || headerText;
-  });
-  let progressDetail = $derived(
-    question
-      ? `${shortDate(question.date)}, ${question.side}`
-      : progressLead === currentStep
-        ? ''
-        : currentStep
+  // The progress block's first line is short enough for its size: the time left, or
+  // the date being read. What the run is doing, which can be long, is under it.
+  let progressLead = $derived(
+    question || status !== 'running'
+      ? headerText
+      : timeLeft || (current && shortDate(current)) || headerText
   );
+  let progressDetail = $derived.by(() => {
+    if (question) return `${shortDate(question.date)}, ${question.side}`;
+    const said = `${progressLead}: `;
+    if (!currentStep.startsWith(said)) return currentStep;
+    const rest = currentStep.slice(said.length);
+    return rest[0].toUpperCase() + rest.slice(1);
+  });
 
   // The sides the day being read has a time for, so has a photo to save.
   let readingSides = $derived.by(() => {
@@ -2371,7 +2372,14 @@
 
               <div class="settings-summary-bar">
                 <span class="settings-summary-text" title={settingsSummary}>{settingsSummary}</span>
-                <button class="link-button" type="button" onclick={() => (settingsOpen = true)}>
+                <button
+                  class="link-button"
+                  type="button"
+                  onclick={() => {
+                    settingsSection = mode === 'attendance' ? 'attendance' : 'alerts';
+                    settingsOpen = true;
+                  }}
+                >
                   Configure
                 </button>
               </div>
@@ -2880,7 +2888,10 @@
                   aria-valuemin="0"
                   aria-valuemax="100"
                 >
-                  <div class="progress-fill" style:width={`${progressPercent ?? 0}%`}></div>
+                  <div
+                    class="progress-fill"
+                    style:width={progressPercent === null ? undefined : `${progressPercent}%`}
+                  ></div>
                 </div>
                 <span class="progress-text">
                   {progressText}{#if progressPercent !== null}<strong>
@@ -2959,6 +2970,7 @@
 
 <SettingsModal
   open={settingsOpen}
+  bind:section={settingsSection}
   {busy}
   {outputYear}
   bind:profile

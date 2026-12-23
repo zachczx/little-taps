@@ -45,7 +45,10 @@
 
 <div class="headline">
   {#if gaps.count || settled}
-    <span class={['headline-badge', { settled }]} aria-hidden="true">
+    <span
+      class={['headline-badge', { settled, today: settled && gaps.todayOpen }]}
+      aria-hidden="true"
+    >
       {#if settled}<Icon name="check" size={28} />{:else}{gaps.count}{/if}
     </span>
   {/if}
