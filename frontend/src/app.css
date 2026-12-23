@@ -3249,6 +3249,10 @@ input.slider:disabled {
   :is(.halves, .heat) ~ .day-number {
     left: 8px;
   }
+  /* Clear of that bar, which has the same colour. */
+  :is(.halves, .heat) ~ .new-mark {
+    left: 15px;
+  }
   .calendar td.selected,
   .calendar td.current {
     outline-color: Highlight;
