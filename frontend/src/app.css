@@ -1496,6 +1496,19 @@ input.slider:disabled {
 .answer span {
   color: var(--color-muted);
 }
+/* Too narrow for the screenshot beside the answers, such as with Run options open, so
+   it goes under them. */
+@container stock (max-width: 400px) {
+  .question {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .question-answer {
+    order: 1;
+  }
+  .question-shot {
+    order: 2;
+  }
+}
 /* The new photos, above the calendar. */
 .new-photos {
   max-width: 960px;
