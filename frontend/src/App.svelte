@@ -109,6 +109,8 @@
   let pace = $state(1);
   let photoSource = $state('original');
   let alertMode = $state('toast');
+  // Puts a new photo in the toast that says a run finished.
+  let alertPhoto = $state(false);
   let skipWeekends = $state(true);
   let skipHolidays = $state(true);
   let continueRun = $state(false);
@@ -123,8 +125,12 @@
   let setupWidth = $state(368);
   let sideWidth = $state(400);
   let doctorList = $state(null);
-  let setupCollapsed = $state(false);
-  let autoCollapsedSetup = false;
+  // Run options starts closed, since the headline's button needs nothing from it.
+  // setupOpen is whether the owner left it open, and is what is saved.
+  let setupCollapsed = $state(true);
+  let setupOpen = $state(false);
+  // What it was needed for when the owner closed it anyway.
+  let needDismissed = '';
   let draggingSplitter = $state('');
   let sideTab = $state('log');
   // The open context menu { x, y, items } and the viewer: { photos, index }
@@ -251,6 +257,7 @@
   // Shown in the Settings dialog, where the Test button is.
   let testAlertNote = $state('');
   let settingsLoaded = false;
+  let formLoaded = $state(false);
   let saveTimer = null;
   let saveQueue = Promise.resolve();
   let saveFailed = false;
@@ -282,6 +289,7 @@
     if (photoSource === 'recompressed') parts.push('App copy');
     if (alertMode === 'off') parts.push('Alerts off');
     else if (alertMode !== 'toast') parts.push(`Alert: ${alertMode}`);
+    else if (alertPhoto) parts.push('Photo in toast');
     if (!parts.length) parts.push(`Max ${maxItems} · Pace 1.0× · Windows toast`);
     return parts.join(' · ');
   });
@@ -291,6 +299,7 @@
       monthFolders ||
       photoSource !== 'original' ||
       alertMode !== 'toast' ||
+      alertPhoto ||
       !stallEnabled ||
       Number(stallValue) !== 1 ||
       !skipWeekends ||
@@ -480,9 +489,18 @@
     document.getElementById(`side-tab-${sideTab}`)?.focus();
   }
 
+  // A run folds Run options away. After it, it comes back if the owner had it open.
+  function unfoldSetup() {
+    if (setupOpen || (optionsNeed && optionsNeed !== needDismissed)) setupCollapsed = false;
+  }
+
   function toggleSetup() {
+    const inside = document.getElementById('setup-pane')?.contains(document.activeElement);
     setupCollapsed = !setupCollapsed;
-    autoCollapsedSetup = false;
+    if (setupCollapsed && inside) document.getElementById('setup-toggle')?.focus();
+    if (busy) return;
+    setupOpen = !setupCollapsed;
+    needDismissed = setupCollapsed ? optionsNeed : '';
   }
 
   function resetSplitter(which) {
@@ -600,6 +618,38 @@
       rest: items.filter((item) => !problems.includes(item)),
       passed: items.filter((item) => item.status === 'ok').length
     };
+  });
+
+  // What in Run options has to be seen to before a run, if anything: it has no save
+  // folder, a device has to be picked from several, or it is an activity run, whose
+  // date and time are set for each one.
+  let optionsNeed = $derived.by(() => {
+    if (!formLoaded) return '';
+    if (!output.trim()) return 'folder';
+    if (mode === 'activity') return 'activity';
+    return devicesChecked && !ready && devices.some(({ state }) => state === 'device')
+      ? 'device'
+      : '';
+  });
+  // Opens it when that comes up, but not again for something the owner closed it on.
+  // The choice of a device is only settled once one is ready.
+  $effect(() => {
+    if (!optionsNeed) {
+      if (needDismissed !== 'device' || ready) needDismissed = '';
+    } else if (optionsNeed !== needDismissed && !untrack(() => busy)) {
+      setupCollapsed = false;
+    }
+  });
+
+  // What Start would do, said in the command bar while Run options is closed.
+  let startPlan = $derived.by(() => {
+    if (lead !== 'start') return '';
+    if (mode === 'activity' && feed)
+      return feedFrom ? `${feedMonths}, from ${shortDate(feedFrom)}` : feedMonths;
+    if (mode === 'activity') return date ? `Photos of ${shortDate(date)}` : '';
+    const back = until ? `back to ${shortDate(until)}` : '';
+    if (continueRun) return `From the oldest saved day${back && `, ${back}`}`;
+    return back && back[0].toUpperCase() + back.slice(1);
   });
 
   // What stops a run from starting or going on, shown at the top of the centre
@@ -781,6 +831,7 @@
         pace = settings.pace || 1;
         photoSource = settings.photoSource || 'original';
         alertMode = settings.alert || 'toast';
+        alertPhoto = Boolean(settings.alertPhoto);
         skipWeekends = !settings.includeWeekends;
         skipHolidays = !settings.includeHolidays;
         continueRun = Boolean(settings.continue);
@@ -797,7 +848,10 @@
           sideWidth = settings.sideWidth;
         }
         output = mode === 'activity' ? activityOutput : attendanceOutput;
+        setupOpen = Boolean(settings.setupOpen);
+        setupCollapsed = !setupOpen;
         settingsLoaded = true;
+        formLoaded = true;
         refreshDevices();
         loadRecentRuns();
       })
@@ -834,6 +888,7 @@
       pace: Number(pace),
       photoSource,
       alert: alertMode,
+      alertPhoto,
       includeWeekends: !skipWeekends,
       includeHolidays: !skipHolidays,
       continue: continueRun,
@@ -842,6 +897,7 @@
       stocktakePhotos,
       logMode,
       notificationTipDismissed: tipDismissed,
+      setupOpen,
       setupWidth,
       sideWidth
     };
@@ -890,11 +946,13 @@
       pace,
       photoSource,
       alertMode,
+      alertPhoto,
       skipWeekends,
       skipHolidays,
       continueRun,
       monthFolders,
       theme,
+      setupOpen,
       setupWidth,
       sideWidth
     ];
@@ -1146,10 +1204,7 @@
     if (['finished', 'stopped', 'error'].includes(event.kind)) {
       closeQuestion();
       if (viewer?.sources) viewer = null;
-      if (autoCollapsedSetup) {
-        setupCollapsed = false;
-        autoCollapsedSetup = false;
-      }
+      unfoldSetup();
       if (event.kind === 'error' && event.preflight) {
         setupCollapsed = false;
         queueMicrotask(runDoctor);
@@ -1306,12 +1361,7 @@
     today = todayISO();
     const request = { ...runRequest(), ...changes };
     saveSettingsNow();
-    if (!setupCollapsed) {
-      setupCollapsed = true;
-      autoCollapsedSetup = true;
-    } else {
-      autoCollapsedSetup = false;
-    }
+    setupCollapsed = true;
     sideTab = 'log';
     historyRun = null;
     message = '';
@@ -1360,6 +1410,7 @@
       await callGo('Start', request);
       if (status === 'starting') status = 'running';
     } catch (error) {
+      unfoldSetup();
       status = 'error';
       message = String(error);
     }
@@ -1382,6 +1433,7 @@
       pace: Number(pace),
       photoSource,
       alert: alertMode,
+      alertPhoto,
       includeWeekends: !skipWeekends,
       includeHolidays: !skipHolidays,
       continue: continueRun,
@@ -1564,6 +1616,8 @@
       until = chosenDate;
       filledUntil = '';
     }
+    // The date chosen is in Run options, beside the button that uses it.
+    setupCollapsed = false;
   }
 
   function formatRunStart(iso) {
@@ -1968,6 +2022,7 @@
     <h1 class="visually-hidden">Little Taps</h1>
     <div class="topbar-left">
       <button
+        id="setup-toggle"
         class={['rail-toggle', { active: !setupCollapsed }]}
         type="button"
         aria-expanded={!setupCollapsed}
@@ -2013,6 +2068,7 @@
 
     {#if !busy && setupCollapsed && output.trim()}
       <div class="topbar-center">
+        {#if startPlan}<span class="topbar-plan">{startPlan}</span>{/if}
         <span class="path-text topbar-path keep-end" title={`Saving to ${output}`}>
           <bdi>{output}</bdi>
         </span>
@@ -2037,7 +2093,7 @@
           type="button"
           onclick={() => start()}
           disabled={!ready}
-          title="Start run (Ctrl+Enter)"
+          title={`${startPlan || startLabel} (Ctrl+Enter)`}
         >
           <Icon name="play" size={20} />
           <span>{startLabel}</span>
@@ -2981,6 +3037,7 @@
   {stocktakePhotos}
   bind:pace
   bind:alertMode
+  bind:alertPhoto
   bind:stallEnabled
   bind:stallValue
   bind:activityMax

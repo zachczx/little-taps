@@ -58,6 +58,9 @@ type Options struct {
 	Pace        float64
 	PhotoSource PhotoSource
 	Alert       string
+	// AlertPhoto shows one of the run's new photos in the toast that says it
+	// finished. It is off by default, since others may see the screen.
+	AlertPhoto bool
 	// SkipWeekends moves an attendance run from Monday straight to Friday
 	// without reading Saturday and Sunday.
 	SkipWeekends bool
@@ -86,6 +89,14 @@ type Options struct {
 	// FeedCheck makes a feed run save nothing: it reads how many photos the
 	// months' posts have and compares each day with the photos in Output.
 	FeedCheck bool
+}
+
+// toastPhoto is the photo event saved, if the finished toast may show it.
+func (o Options) toastPhoto(event Event) string {
+	if !o.AlertPhoto || event.Kind != "saved" {
+		return ""
+	}
+	return event.File
 }
 
 // Plan is a validated run returned by Prepare.
@@ -228,6 +239,10 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 
 	report := func(event Event) {
 		recorder.Record(event)
+		// The notifier reports its own alerts through here while it is locked.
+		if photo := plan.options.toastPhoto(event); photo != "" {
+			notify.SetPhoto(photo)
+		}
 		if interaction.Report != nil {
 			interaction.Report(event)
 		}

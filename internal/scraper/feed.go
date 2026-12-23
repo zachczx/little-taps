@@ -416,13 +416,9 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 			return err
 		}
 	}
-	run.monitor = newProgressMonitor(ctx, stallAfter, notify.Alert)
+	run.monitor = newProgressMonitor(ctx, stallAfter, notify.Alert, notify.Finish)
 	defer run.monitor.Close()
-	defer func() {
-		if runErr != nil && ctx.Err() == nil {
-			run.monitor.StopAlert("Activity feed stopped: " + runErr.Error())
-		}
-	}()
+	defer func() { run.monitor.Ended(ctx, "Activity feed", runErr) }()
 	if err := run.leaveOpenViewer(ctx); err != nil {
 		return err
 	}
@@ -442,14 +438,14 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 	if run.check != nil {
 		message = run.check.summary() + run.startNote
 		adb.emit(Event{Kind: "progress", Message: message})
-		run.monitor.StopAlert(message)
+		run.monitor.FinishAlert(message)
 		return nil
 	}
 	if run.startNote != "" {
 		message += "." + run.startNote
 	}
 	adb.emit(Event{Kind: "progress", Message: message, Saved: run.saved})
-	run.monitor.StopAlert(fmt.Sprintf("Activity feed finished %s: %d photos saved. %s", feedMonths(first, last), run.saved, message))
+	run.monitor.FinishAlert(fmt.Sprintf("Activity feed finished %s: %d photos saved. %s", feedMonths(first, last), run.saved, message))
 	return nil
 }
 

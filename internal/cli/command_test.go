@@ -16,6 +16,7 @@ func TestScrapeArgsRoundTrip(t *testing.T) {
 	attendance.Until = "2026-01-05"
 	attendance.SkipWeekends = false
 	attendance.Continue = true
+	attendance.AlertPhoto = true
 	attendance.MonthFolders = true
 	attendance.Pace = 1.5
 	attendance.StallAfter = 5 * time.Minute

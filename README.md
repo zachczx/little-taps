@@ -69,7 +69,7 @@ just app
 .\build\bin\little-taps.exe
 ```
 
-In the desktop window:
+In the desktop window, **Run options** (`Ctrl+B`) holds the device, the dates and the save folder. It is closed at first, opens by itself when it needs something, such as a save folder or an activity's date, and otherwise stays as you left it.
 
 1. Choose **Activity** or **Attendance** in the command bar.
 2. Pick the device from the list of connected devices, which also refreshes when the window regains focus. The top of the main pane says what to do if no device is ready, for example allowing USB debugging. To type a serial instead, choose **Enter a serial manually…**. If ADB was not found, enter its path as the **ADB executable** in Settings and press **Refresh devices**. When no device is connected or ADB is missing, **How to set up an emulator** opens the [setup guide](docs/emulator-setup.md) in your browser.
@@ -152,7 +152,7 @@ For example, after preparing the Android app screen:
 .\build\bin\little-taps-cli.exe activity --help
 ```
 
-Both download commands alert when they stop or make no progress for one minute. The default alert (`toast`) shows a persistent Windows toast notification (falling back to the Windows warning sound if toast delivery fails). When `little-taps.exe` is this program or sits beside the CLI, clicking the toast or its **Open Little Taps** button opens the desktop app, or brings its window forward. For that, the first toast registers a `little-taps:` link for your Windows user, and it keeps the toast's icon in `%LOCALAPPDATA%\Little Taps`. Use `--alert sound`, `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. Stop and failure alerts still fire even after an earlier stall alert, unless `--alert off` is set.
+Both download commands alert when they stop or make no progress for one minute. The default alert (`toast`) shows a persistent Windows toast notification (falling back to the Windows warning sound if toast delivery fails). When `little-taps.exe` is this program or sits beside the CLI, clicking the toast or its **Open Little Taps** button opens the desktop app, or brings its window forward. For that, the first toast registers a `little-taps:` link for your Windows user, and it keeps the toast's icon in `%LOCALAPPDATA%\Little Taps`. `--alert-photo`, or **Show a new photo in the finished toast** in Settings, puts the first photo the run saved in the toast that says it finished. It is off by default, since anyone who can see the screen or its notifications then sees the photo; a photo Windows cannot show is left out. Use `--alert sound`, `--alert popup`, `--alert terminal`, or `--alert off` to change it. `--stall-after 2m` changes the no-progress interval; `--stall-after 0` disables only that timer. Stop and failure alerts still fire even after an earlier stall alert, unless `--alert off` is set.
 
 `--pace` (0.5 to 3, default 1) scales how long the scraper waits for the app to settle after a tap or swipe, and how long it waits for a downloaded photo to appear. Raise it, for example to `--pace 1.5`, if a slow emulator misses photos or loses its place; lower it to run faster on a quick device. The swipe gesture itself keeps its fixed length so it is not read as a fling or long press. The desktop app has the same setting as Pace.
 

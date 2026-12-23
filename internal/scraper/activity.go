@@ -63,20 +63,16 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 		last = &activityPhoto{img: img}
 	}
 	adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Starting at photo %d", saved+1), Current: start.Format("2006-01-02"), Saved: saved})
-	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert)
+	monitor := newProgressMonitor(ctx, stallAfter, notify.Alert, notify.Finish)
 	defer monitor.Close()
-	defer func() {
-		if runErr != nil && ctx.Err() == nil {
-			monitor.StopAlert("Activity stopped: " + runErr.Error())
-		}
-	}()
+	defer func() { monitor.Ended(ctx, "Activity", runErr) }()
 
 	finish := func(message, stopped string) error {
 		if err := adb.tap(ctx, activityCoordinates.close); err != nil {
 			return err
 		}
 		adb.emit(Event{Kind: "progress", Message: message, Saved: saved})
-		monitor.StopAlert(stopped)
+		monitor.FinishAlert(stopped)
 		return nil
 	}
 	viewer := &feedRun{adb: adb}
@@ -193,7 +189,7 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 		}
 	}
 	adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Stopped at the %d-photo limit", maxPhotos), Saved: saved})
-	monitor.StopAlert(fmt.Sprintf("Activity reached its %d-photo limit.", maxPhotos))
+	monitor.FinishAlert(fmt.Sprintf("Activity reached its %d-photo limit.", maxPhotos))
 	return nil
 }
 

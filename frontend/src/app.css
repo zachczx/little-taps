@@ -116,6 +116,11 @@ kbd {
   padding: 0 var(--space-2);
   font-size: var(--text-body);
 }
+.topbar-plan {
+  flex: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
 .topbar-path {
   flex: 1 1 auto;
   min-width: 0;
@@ -2613,6 +2618,20 @@ input.slider:disabled {
 @media (min-width: 881px) and (max-width: 1100px) {
   button.preflight-shot {
     width: 84px;
+  }
+}
+/* What Start would do has a row of its own before it runs into the button. */
+@media (max-width: 1240px) {
+  .topbar:has(.topbar-plan) {
+    flex-wrap: wrap;
+  }
+  .topbar:has(.topbar-plan) .topbar-actions {
+    margin-left: auto;
+  }
+  .topbar-center:has(.topbar-plan) {
+    order: 3;
+    flex-basis: 100%;
+    padding: 0 var(--space-3);
   }
 }
 @media (max-width: 880px) {
