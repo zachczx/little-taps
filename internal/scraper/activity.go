@@ -55,7 +55,7 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 		return err
 	}
 	var last *activityPhoto
-	if lastSaved != "" {
+	if lastSaved != "" && !isVideoExt(filepath.Ext(lastSaved)) {
 		img, err := decodeImage(lastSaved)
 		if err != nil {
 			return err
@@ -67,7 +67,12 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 	defer monitor.Close()
 	defer func() { monitor.Ended(ctx, "Activity", runErr) }()
 
+	unsavedVideos := 0
 	finish := func(message, stopped string) error {
+		if unsavedVideos > 0 {
+			note := fmt.Sprintf("; %d video(s) could not be saved, see the log", unsavedVideos)
+			message, stopped = message+note, stopped+note
+		}
 		if err := adb.tap(ctx, activityCoordinates.close); err != nil {
 			return err
 		}
@@ -110,10 +115,69 @@ func runActivity(ctx context.Context, adb *adbClient, undated *undatedPhotos, la
 		turned, err = viewer.nextPhoto(ctx, page.index+1)
 		return false, err
 	}
+	// saveOpenVideo saves the video on show. One that cannot be saved is passed
+	// over, and the next photo takes its place in the sequence.
+	saveOpenVideo := func(screen feedScreen) error {
+		stamp := start.Add(time.Duration(saved) * time.Second)
+		name := fmt.Sprintf("%s_%s_%03d", start.Format("2006-01-02"), stamp.Format("150405"), saved)
+		file, err := saveVideo(ctx, adb, screen, downloadAttempts, output, filepath.Join(dest, name), stamp, monitor.Progress)
+		if err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			unsavedVideos++
+			adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not save the video after saved photo %d: %v; carrying on", saved, err), Current: start.Format("2006-01-02"), Saved: saved})
+			return nil
+		}
+		saved++
+		monitor.Progress()
+		adb.emit(Event{Kind: "saved", Message: fmt.Sprintf("Saved activity photo %d, a video", saved), Current: start.Format("2006-01-02"), Saved: saved, File: file})
+		return nil
+	}
+	if !paged {
+		screen, err := viewer.read(ctx)
+		if err != nil {
+			return err
+		}
+		if screen.player && !screen.viewer {
+			// The app's player holds one video and nothing to swipe to.
+			if err := saveOpenVideo(screen); err != nil {
+				return err
+			}
+			if err := viewer.waitNoticeGone(ctx); err != nil {
+				return err
+			}
+			return finish(fmt.Sprintf("Reached the end of the open video with %d saved", saved), fmt.Sprintf("Activity finished the open video with %d saved.", saved))
+		}
+	}
 	duplicates := 0
 	for saved < maxPhotos {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		page, paged, err := viewer.viewerPage(ctx)
+		if err != nil {
+			return err
+		}
+		if paged && page.video {
+			screen, err := viewer.read(ctx)
+			if err != nil {
+				return err
+			}
+			if err := saveOpenVideo(screen); err != nil {
+				return err
+			}
+			last, duplicates = nil, 0
+			if saved < maxPhotos {
+				done, err := advance()
+				if err != nil {
+					return err
+				}
+				if done {
+					return finish(fmt.Sprintf("Reached the post's last photo with %d saved", saved), fmt.Sprintf("Activity reached the last photo with %d saved.", saved))
+				}
+			}
+			continue
 		}
 		name, err := adb.downloadPicture(ctx, activityCoordinates.download, downloadAttempts, adb.paced(8*time.Second))
 		if err != nil {
@@ -246,7 +310,7 @@ func collectActivitySequence(output, date string, start time.Time, files map[int
 	found := 0
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, date+"_") {
+		if entry.IsDir() || !strings.HasPrefix(name, date+"_") || strings.HasSuffix(name, notSavedNoteSuffix) {
 			continue
 		}
 		ext := filepath.Ext(name)

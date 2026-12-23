@@ -91,6 +91,8 @@ type feedPost struct {
 	first      image.Rectangle
 	hasFirst   bool
 	totalLabel string
+	// video says the first item is marked as a video. photos counts it too.
+	video bool
 	// complete says the whole post is on screen, so photos can be trusted.
 	complete bool
 }
@@ -121,6 +123,9 @@ type feedScreen struct {
 	posts []feedPost
 
 	viewer bool
+	// player says a video is on show: in the photo viewer, or, if viewer is
+	// false, in the app's separate player.
+	player bool
 	// notice is the app's "saved to phone" box, which swallows a swipe
 	// while it shows.
 	notice      bool
@@ -189,6 +194,8 @@ func parseFeedScreen(data []byte) (feedScreen, error) {
 			return nil
 		case viewerGalleryID:
 			screen.viewer = true
+		case videoPlayerID:
+			screen.player = true
 		case viewerSaveID:
 			if r, ok := parseBounds(node.Bounds); ok {
 				screen.save, screen.hasSave = center(r), true
@@ -256,6 +263,8 @@ func parseFeedPost(node uiNode, list image.Rectangle, above int) (feedPost, erro
 			post.totalLabel = strings.TrimSpace(n.Text)
 		case n.ResourceID == feedCommentsID:
 			post.complete = true
+		case n.ResourceID == videoBadgeID:
+			post.video = true
 		case strings.HasPrefix(n.ResourceID, feedPhotoIDPrefix):
 			thumbnails++
 			if n.ResourceID == feedFirstPhotoID {
@@ -380,6 +389,8 @@ type feedRun struct {
 	// done holds the posts already saved or checked, which the feed may list
 	// again.
 	done map[string]bool
+	// notSaved names the videos passed over because they could not be saved.
+	notSaved []string
 	// repeatedAt is the oldest day the feed had reached when it last went back
 	// to newer posts, and repeats counts how often it did so from there.
 	repeatedAt time.Time
@@ -441,6 +452,7 @@ func runActivityFeed(ctx context.Context, adb *adbClient, undated *undatedPhotos
 		run.monitor.FinishAlert(message)
 		return nil
 	}
+	message += run.notSavedSummary()
 	if run.startNote != "" {
 		message += "." + run.startNote
 	}
@@ -497,10 +509,10 @@ func (r *feedRun) leaveOpenViewer(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if screen.feed || !screen.viewer || !screen.hasClose {
+	if screen.feed || !(screen.viewer || screen.player) || !screen.hasClose {
 		return nil
 	}
-	r.adb.emit(Event{Kind: "progress", Message: "Closing the open photo to start from the Activities feed"})
+	r.adb.emit(Event{Kind: "progress", Message: "Closing the open photo or video to start from the Activities feed"})
 	return r.closeViewer(ctx, screen)
 }
 
@@ -889,30 +901,27 @@ func feedPhotoName(stamp time.Time, ordinal, i int) string {
 	return fmt.Sprintf("%s_%s_%03d", stamp.Format("2006-01-02"), stamp.Add(time.Duration(i)*time.Second).Format("150405"), ordinal*1000+i)
 }
 
-// savedPhotos counts the photos of a post already saved, from its first, in
-// any folder the layout keeps the date's photos in, and returns the last.
-func (r *feedRun) savedPhotos(stamp time.Time, ordinal, photos int) (int, string) {
-	last := ""
-	for i := 0; i < photos; i++ {
-		found := ""
-		for _, dir := range r.layout.lookIn(stamp) {
-			for _, ext := range []string{".jpg", ".png", ".gif", ".jpeg"} {
-				file := filepath.Join(dir, feedPhotoName(stamp, ordinal, i)+ext)
-				if _, err := os.Stat(file); err == nil {
-					found = file
-					break
-				}
-			}
-			if found != "" {
-				break
-			}
-		}
-		if found == "" {
-			return i, last
-		}
-		last = found
+// savedItems finds the photos and videos of a post already saved, in any folder
+// the layout keeps the date's photos in. An item not saved has an empty name.
+func (r *feedRun) savedItems(stamp time.Time, ordinal, items int) []string {
+	files := make([]string, items)
+	for i := range files {
+		files[i] = r.savedFile(stamp, feedPhotoName(stamp, ordinal, i), append([]string{".jpg", ".png", ".gif", ".jpeg"}, videoExts...))
 	}
-	return photos, last
+	return files
+}
+
+// savedFile finds the file name with one of exts, or returns an empty name.
+func (r *feedRun) savedFile(stamp time.Time, name string, exts []string) string {
+	for _, dir := range r.layout.lookIn(stamp) {
+		for _, ext := range exts {
+			file := filepath.Join(dir, name+ext)
+			if _, err := os.Stat(file); err == nil {
+				return file
+			}
+		}
+	}
+	return ""
 }
 
 // postTime is the date and time a post was made.
@@ -924,8 +933,43 @@ func postTime(date time.Time, clock string) (time.Time, error) {
 	return time.Date(date.Year(), date.Month(), date.Day(), parsed.Hour(), parsed.Minute(), 0, 0, date.Location()), nil
 }
 
-// savePost opens a post's first photo, saves the photos not yet saved, and
-// closes the viewer.
+// openPost is a post whose photos and videos are being saved.
+type openPost struct {
+	feedPost
+	day     string
+	stamp   time.Time
+	ordinal int
+	dest    string
+}
+
+// base is where the post's item i is saved, without its extension.
+func (p openPost) base(i int) string {
+	return filepath.Join(p.dest, feedPhotoName(p.stamp, p.ordinal, i))
+}
+
+// taken is the time the post's item i is dated. The filename keeps the post's
+// own time, which finds the item again.
+func (p openPost) taken(i int) time.Time {
+	taken := p.stamp
+	if cutoff := lateCutoff(taken); taken.After(cutoff) {
+		taken = cutoff
+	}
+	return taken.Add(time.Duration(i) * time.Second)
+}
+
+// contents says what the post holds, as far as the feed shows it.
+func (p openPost) contents() string {
+	switch {
+	case p.video && p.photos == 1:
+		return "1 video"
+	case p.video:
+		return fmt.Sprintf("%d items, the first a video", p.photos)
+	}
+	return fmt.Sprintf("%d photos", p.photos)
+}
+
+// savePost opens a post's first photo or video, saves the items not yet saved,
+// and closes the viewer. A video that cannot be saved is noted and passed over.
 func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) error {
 	r.posts++
 	before := r.saved
@@ -946,30 +990,31 @@ func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) e
 	if err != nil {
 		return err
 	}
-	ordinal := r.ordinal(date, post)
-	have, lastFile := r.savedPhotos(stamp, ordinal, post.photos)
-	if have >= post.photos {
-		r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Already saved %s on %s (%d photos)", post.label(), day, post.photos), Current: day, Saved: r.saved})
+	p := openPost{feedPost: post, day: day, stamp: stamp, ordinal: r.ordinal(date, post), dest: r.layout.dir(date)}
+	files := r.savedItems(stamp, p.ordinal, post.photos)
+	missing, final := 0, 0
+	for i, file := range files {
+		if file == "" {
+			missing, final = missing+1, i
+		}
+	}
+	if missing == 0 {
+		r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Already saved %s on %s (%s)", post.label(), day, p.contents()), Current: day, Saved: r.saved})
+		return nil
+	}
+	if isVideoExt(filepath.Ext(files[0])) && r.savedFile(stamp, feedPhotoName(stamp, p.ordinal, 1), []string{notSavedNoteSuffix}) != "" {
+		r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Already saved the video of %s on %s; the app does not open the post's other items", post.label(), day), Current: day, Saved: r.saved})
 		return nil
 	}
 	if r.saved >= r.maxPhotos {
 		return errFeedLimit
 	}
-	dest := r.layout.dir(date)
-	if err := os.MkdirAll(dest, 0o700); err != nil {
+	if err := os.MkdirAll(p.dest, 0o700); err != nil {
 		return err
 	}
-	var last *activityPhoto
-	if lastFile != "" {
-		img, err := decodeImage(lastFile)
-		if err != nil {
-			return err
-		}
-		last = &activityPhoto{img: img}
-	}
-	message := fmt.Sprintf("Opening %s on %s: %d photos", post.label(), day, post.photos)
-	if have > 0 {
-		message = fmt.Sprintf("Opening %s on %s: %d photos, %d already saved", post.label(), day, post.photos, have)
+	message := fmt.Sprintf("Opening %s on %s: %s", post.label(), day, p.contents())
+	if have := post.photos - missing; have > 0 {
+		message += fmt.Sprintf(", %d already saved", have)
 	}
 	r.adb.emit(Event{Kind: "progress", Message: message, Current: day, Saved: r.saved})
 	if err := r.adb.tap(ctx, center(post.first)); err != nil {
@@ -977,43 +1022,175 @@ func (r *feedRun) savePost(ctx context.Context, post feedPost, date time.Time) e
 	}
 	viewer, err := r.waitViewer(ctx, post, day)
 	if err != nil {
-		return err
-	}
-	// turned says the viewer was seen to turn to the photo it shows, so that
-	// photo is not the one before it even if they look the same.
-	turned := false
-	for i := 0; i < have; i++ {
-		if turned, err = r.nextPhoto(ctx, i+1); err != nil {
+		if !post.video || ctx.Err() != nil {
 			return err
 		}
+		return r.passUnopened(ctx, p, err)
 	}
-	for i := have; i < post.photos; i++ {
-		if r.saved >= r.maxPhotos {
+	if viewer.player && !viewer.viewer {
+		return r.savePlayer(ctx, p, viewer, files[0] != "")
+	}
+	// last is the photo before the one on show, and lastFile where an earlier
+	// run saved it. turned says the viewer was seen to turn to the photo it
+	// shows, so that photo is not the one before it even if they look the same.
+	var last *activityPhoto
+	lastFile, turned, onVideo := "", false, false
+	for i := 0; i <= final; i++ {
+		if files[i] == "" && r.saved >= r.maxPhotos {
 			if err := r.closeViewer(ctx, viewer); err != nil {
 				return err
 			}
 			return errFeedLimit
 		}
-		final, next, err := r.savePhoto(ctx, viewer, dest, stamp, ordinal, i, last)
+		if i > 0 {
+			if turned, err = r.nextPhoto(ctx, i); err != nil {
+				if !onVideo || ctx.Err() != nil {
+					return err
+				}
+				// The player on a video's page can take the swipe.
+				r.noteNotSaved(p, i, post.photos-1, fmt.Errorf("the app did not go on from the video before: %w", err))
+				return r.closeViewer(ctx, viewer)
+			}
+		}
+		if files[i] != "" {
+			last, lastFile, onVideo = nil, files[i], isVideoExt(filepath.Ext(files[i]))
+			continue
+		}
+		page, paged, err := r.viewerPage(ctx)
+		if err != nil {
+			return err
+		}
+		if onVideo = paged && page.video; onVideo {
+			last, lastFile = nil, ""
+			// The save button is not where it is for a photo.
+			screen, err := r.read(ctx)
+			if err != nil {
+				return err
+			}
+			if err := r.saveVideo(ctx, p, screen, i); err != nil {
+				return err
+			}
+			continue
+		}
+		if last == nil && lastFile != "" && !isVideoExt(filepath.Ext(lastFile)) {
+			img, err := decodeImage(lastFile)
+			if err != nil {
+				return err
+			}
+			last = &activityPhoto{img: img}
+		}
+		file, next, err := r.savePhoto(ctx, viewer, p, i, last)
 		if err != nil {
 			return err
 		}
 		if last != nil && next.duplicate && turned {
-			r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Photo %d of %s on %s is identical to photo %d in the app; both are saved", i+1, post.label(), day, i), Current: day, Saved: r.saved, File: final})
+			r.adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Photo %d of %s on %s is identical to photo %d in the app; both are saved", i+1, post.label(), day, i), Current: day, Saved: r.saved, File: file})
 		} else if last != nil && next.duplicate {
-			r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Photo %d of %s on %s looks the same as the one before it; the swipe may not have moved", i+1, post.label(), day), File: final})
+			r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Photo %d of %s on %s looks the same as the one before it; the swipe may not have moved", i+1, post.label(), day), File: file})
 		}
 		last = &next.photo
 		r.saved++
 		r.monitor.Progress()
-		r.adb.emit(Event{Kind: "saved", Message: fmt.Sprintf("Saved photo %d of %d from %s", i+1, post.photos, post.label()), Current: day, Saved: r.saved, File: final})
-		if i < post.photos-1 {
-			if turned, err = r.nextPhoto(ctx, i+1); err != nil {
+		r.adb.emit(Event{Kind: "saved", Message: fmt.Sprintf("Saved photo %d of %d from %s", i+1, post.photos, post.label()), Current: day, Saved: r.saved, File: file})
+	}
+	return r.closeViewer(ctx, viewer)
+}
+
+// savePlayer saves the one video the app's player shows and closes it. The app
+// does not open the rest of a post that starts with a video, so they are noted.
+func (r *feedRun) savePlayer(ctx context.Context, p openPost, player feedScreen, saved bool) error {
+	if !saved {
+		if err := r.saveVideo(ctx, p, player, 0); err != nil {
+			return err
+		}
+	}
+	if p.photos > 1 {
+		r.noteNotSaved(p, 1, p.photos-1, errors.New("the app opens only the first video of a post that starts with one"))
+	}
+	if err := r.waitNoticeGone(ctx); err != nil {
+		return err
+	}
+	return r.closeViewer(ctx, player)
+}
+
+// saveVideo saves the video on screen as the post's item i. A video that cannot
+// be saved is noted instead, so an error means the run was cancelled.
+func (r *feedRun) saveVideo(ctx context.Context, p openPost, screen feedScreen, i int) error {
+	file, err := saveVideo(ctx, r.adb, screen, r.attempts, r.layout.root, p.base(i), p.taken(i), r.monitor.Progress)
+	if err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		r.noteNotSaved(p, i, i, err)
+		return nil
+	}
+	if note := r.savedFile(p.stamp, feedPhotoName(p.stamp, p.ordinal, i), []string{notSavedNoteSuffix}); note != "" {
+		if err := os.Remove(note); err != nil {
+			r.adb.emit(Event{Kind: "warning", Message: "Saved a video, but could not remove the note that it was not saved: " + err.Error(), File: note})
+		}
+	}
+	r.saved++
+	r.monitor.Progress()
+	r.adb.emit(Event{Kind: "saved", Message: fmt.Sprintf("Saved video %d of %d from %s", i+1, p.photos, p.label()), Current: p.day, Saved: r.saved, File: file})
+	return nil
+}
+
+// noteNotSaved warns that the post's items from first to last were not saved,
+// and leaves a note in the save folder that says so.
+func (r *feedRun) noteNotSaved(p openPost, first, last int, reason error) {
+	what := "the video"
+	switch {
+	case last > first:
+		what = fmt.Sprintf("items %d to %d", first+1, last+1)
+	case p.photos > 1:
+		what = fmt.Sprintf("item %d", first+1)
+	}
+	what += fmt.Sprintf(" of %s on %s", p.label(), p.day)
+	r.notSaved = append(r.notSaved, what)
+	note, err := writeNotSavedNote(p.base(first), what, reason.Error())
+	if err != nil {
+		note = ""
+		r.adb.emit(Event{Kind: "warning", Message: "Could not write a note about a video that was not saved: " + err.Error()})
+	}
+	r.adb.emit(Event{Kind: "warning", Message: fmt.Sprintf("Could not save %s: %v; carrying on", what, reason), Current: p.day, Saved: r.saved, File: note})
+}
+
+// passUnopened notes a video that did not open, and goes back to the feed if
+// the app left it. It returns reason if the feed does not come back.
+func (r *feedRun) passUnopened(ctx context.Context, p openPost, reason error) error {
+	for attempt := 0; attempt < 2; attempt++ {
+		screen, err := r.read(ctx)
+		if err != nil {
+			return err
+		}
+		if screen.feed {
+			r.noteNotSaved(p, 0, p.photos-1, reason)
+			return nil
+		}
+		if attempt == 0 {
+			if err := r.adb.back(ctx); err != nil {
+				return err
+			}
+			if err := r.adb.settle(ctx, 2*time.Second); err != nil {
 				return err
 			}
 		}
 	}
-	return r.closeViewer(ctx, viewer)
+	return reason
+}
+
+// notSavedSummary lists what was not saved, for the run's last message.
+func (r *feedRun) notSavedSummary() string {
+	if len(r.notSaved) == 0 {
+		return ""
+	}
+	const most = 5
+	shown, more := r.notSaved, ""
+	if len(shown) > most {
+		more = fmt.Sprintf(" and %d more", len(shown)-most)
+		shown = shown[:most]
+	}
+	return ". Not saved: " + strings.Join(shown, "; ") + more + ". A note in the save folder says why"
 }
 
 type feedSaved struct {
@@ -1023,7 +1200,7 @@ type feedSaved struct {
 
 // savePhoto downloads the photo on screen in the viewer and saves it as the
 // post's photo index i.
-func (r *feedRun) savePhoto(ctx context.Context, viewer feedScreen, dest string, stamp time.Time, ordinal, i int, last *activityPhoto) (string, feedSaved, error) {
+func (r *feedRun) savePhoto(ctx context.Context, viewer feedScreen, p openPost, i int, last *activityPhoto) (string, feedSaved, error) {
 	name, err := r.adb.downloadPicture(ctx, viewer.save, r.attempts, r.adb.paced(8*time.Second))
 	if err != nil {
 		return "", feedSaved{}, err
@@ -1043,13 +1220,8 @@ func (r *feedRun) savePhoto(ctx context.Context, viewer feedScreen, dest string,
 		return "", feedSaved{}, err
 	}
 	duplicate := last != nil && ((last.hasDigest && last.digest == digest) || equalImages(last.img, img))
-	final := filepath.Join(dest, feedPhotoName(stamp, ordinal, i)+photo.ext)
-	// The filename keeps the post's own time, which finds the photo again.
-	taken := stamp
-	if cutoff := lateCutoff(stamp); taken.After(cutoff) {
-		taken = cutoff
-	}
-	if err := finalizePhoto(r.adb, r.undated, staged, final, taken.Add(time.Duration(i)*time.Second)); err != nil {
+	final := p.base(i) + photo.ext
+	if err := finalizePhoto(r.adb, r.undated, staged, final, p.taken(i)); err != nil {
 		os.Remove(staged)
 		return "", feedSaved{}, err
 	}
@@ -1092,11 +1264,12 @@ func sameView(a, b image.Image) bool {
 	return true
 }
 
-// viewerPage is the photo the viewer shows: its index in the post, from 0, and
-// whether it is the post's last.
+// viewerPage is the photo or video the viewer shows: its index in the post, from
+// 0, whether it is the post's last, and whether it is a video.
 type viewerPage struct {
 	index int
 	last  bool
+	video bool
 }
 
 // viewerPage reads which of the post's photos the viewer shows, and whether
@@ -1113,18 +1286,28 @@ func (r *feedRun) viewerPage(ctx context.Context) (viewerPage, bool, error) {
 	return page, ok, nil
 }
 
-const viewerPageCommand = "dumpsys activity top | grep -E 'mUserVisibleHint=|mView=.*id/urltouchiv'; true"
+const viewerPageCommand = "dumpsys activity top | grep -E 'mUserVisibleHint=|mContainer=|mView='; true"
 
-var viewerPageBounds = regexp.MustCompile(`mView=\S+\{.* (\d+),\d+-(\d+),\d+ .*id/urltouchiv\}`)
+var viewerPageBounds = regexp.MustCompile(`mView=\S+\{.* (\d+),\d+-(\d+),\d+\b.*\}`)
 
 // parseViewerPage finds the one page marked as on show. Each page's mark comes
 // before its view. The app also keeps the pages next to it, so the page on show
-// is the last if none is further on.
+// is the last if none is further on. A photo's page is a view of its own kind;
+// any other page in the gallery is a video's. Other parts of the app and of
+// Android are listed too, and are not in the gallery.
 func parseViewerPage(dump string) (viewerPage, bool) {
-	page, furthest, found, visible := 0, 0, false, false
+	page, furthest, found, visible, gallery, video := 0, 0, false, false, false, false
 	for line := range strings.Lines(dump) {
 		if _, hint, ok := strings.Cut(line, "mUserVisibleHint="); ok {
-			visible = strings.HasPrefix(hint, "true")
+			visible, gallery = strings.HasPrefix(hint, "true"), false
+			continue
+		}
+		if strings.Contains(line, "mContainer=") {
+			gallery = strings.Contains(line, "id/gvp_gallery")
+			continue
+		}
+		photo := strings.Contains(line, "id/urltouchiv")
+		if !photo && !gallery {
 			continue
 		}
 		match := viewerPageBounds.FindStringSubmatch(line)
@@ -1139,13 +1322,13 @@ func parseViewerPage(dump string) (viewerPage, bool) {
 		index := left / (right - left)
 		furthest = max(furthest, index)
 		if visible {
-			page, found, visible = index, true, false
+			page, found, visible, video = index, true, false, !photo
 		}
 	}
 	if !found {
 		return viewerPage{}, false
 	}
-	return viewerPage{index: page, last: page == furthest}, true
+	return viewerPage{index: page, last: page == furthest, video: video}, true
 }
 
 // nextPhoto swipes the viewer to the post's photo index to, the one after the
@@ -1227,9 +1410,12 @@ func (r *feedRun) waitNoticeGone(ctx context.Context) error {
 	return errors.New("the app's 'saved to phone' box did not go away")
 }
 
-// waitViewer waits for the photo viewer after tapping a post's first photo.
+// waitViewer waits for the photo viewer, or the player of a post that starts
+// with a video, after tapping a post's first photo. A player without a save
+// button is returned too, once it has had time to show one.
 func (r *feedRun) waitViewer(ctx context.Context, post feedPost, day string) (feedScreen, error) {
-	for attempt := 0; attempt < 6; attempt++ {
+	const attempts = 6
+	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := r.adb.settle(ctx, time.Second); err != nil {
 			return feedScreen{}, err
 		}
@@ -1237,11 +1423,14 @@ func (r *feedRun) waitViewer(ctx context.Context, post feedPost, day string) (fe
 		if err != nil {
 			return feedScreen{}, err
 		}
-		if screen.viewer && screen.hasSave && screen.hasClose {
+		if (screen.viewer || screen.player) && screen.hasSave && screen.hasClose {
+			return screen, nil
+		}
+		if attempt == attempts && screen.player && screen.hasClose {
 			return screen, nil
 		}
 	}
-	return feedScreen{}, fmt.Errorf("the photos of %s on %s did not open", post.label(), day)
+	return feedScreen{}, fmt.Errorf("the photos or videos of %s on %s did not open", post.label(), day)
 }
 
 // closeViewer closes the photo viewer and waits for the feed, pressing Back
@@ -1258,7 +1447,7 @@ func (r *feedRun) closeViewer(ctx context.Context, viewer feedScreen) error {
 		if err != nil {
 			return err
 		}
-		if screen.feed && !screen.viewer {
+		if screen.feed && !screen.viewer && !screen.player {
 			return nil
 		}
 		if attempt == 1 {

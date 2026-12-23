@@ -348,7 +348,7 @@
   // The HH:MM of an activity photo, from a name such as
   // 2026-03-14_110005_003.jpg, or ''.
   function photoClock(file) {
-    const match = /_(\d{2})(\d{2})\d{2}_\d+\.[a-z]+$/i.exec(file);
+    const match = /_(\d{2})(\d{2})\d{2}_\d+\.[a-z0-9]+$/i.exec(file);
     return match ? `${match[1]}:${match[2]}` : '';
   }
 

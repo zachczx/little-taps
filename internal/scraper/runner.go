@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -93,7 +94,7 @@ type Options struct {
 
 // toastPhoto is the photo event saved, if the finished toast may show it.
 func (o Options) toastPhoto(event Event) string {
-	if !o.AlertPhoto || event.Kind != "saved" {
+	if !o.AlertPhoto || event.Kind != "saved" || isVideoExt(filepath.Ext(event.File)) {
 		return ""
 	}
 	return event.File

@@ -2514,6 +2514,10 @@ input.slider:disabled {
   font-size: var(--text-caption);
   line-height: 16px;
 }
+.thumb-fallback.video {
+  display: grid;
+  justify-items: center;
+}
 .slot-meta {
   display: flex;
   flex-direction: column;

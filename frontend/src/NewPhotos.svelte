@@ -1,15 +1,40 @@
 <script>
   import Icon from './Icon.svelte';
-  import { photoURL } from './bridge.js';
+  import { isVideo, photoURL } from './bridge.js';
   import { shortDate } from './dates.js';
 
   // The photos the last run saved, in a strip above the calendar. photos are paths
   // inside folder; onView gets the ones still there and the place of the one to open.
-  let { folder, photos, onView = () => {}, onOpenFolder = () => {}, onClose = () => {} } = $props();
+  // onOpenVideo gets the path of a video, which the viewer cannot show.
+  let {
+    folder,
+    photos,
+    onView = () => {},
+    onOpenVideo = () => {},
+    onOpenFolder = () => {},
+    onClose = () => {}
+  } = $props();
 
   // A photo deleted or moved since the run does not load, and is left out.
   let gone = $state({});
   let there = $derived(photos.filter((path) => !gone[path]));
+
+  let pictures = $derived(there.filter((path) => !isVideo(path)));
+  let videoCount = $derived(there.length - pictures.length);
+  let heading = $derived(
+    [
+      [pictures.length, 'photo'],
+      [videoCount, 'video']
+    ]
+      .filter(([count]) => count)
+      .map(([count, what]) => `${count} new ${what}${count === 1 ? '' : 's'}`)
+      .join(', ')
+  );
+
+  function open(path) {
+    if (isVideo(path)) onOpenVideo(path);
+    else onView(pictures, pictures.indexOf(path));
+  }
 
   // A long run saves hundreds, and the viewer steps through them all.
   const most = 40;
@@ -30,8 +55,12 @@
 {#if there.length}
   <section class="new-photos" aria-labelledby="new-photos-heading">
     <div class="new-photos-head">
-      <h3 id="new-photos-heading">{there.length} new photo{there.length === 1 ? '' : 's'}</h3>
-      <button class="link-button" type="button" onclick={() => onView(there, 0)}>View all</button>
+      <h3 id="new-photos-heading">{heading}</h3>
+      {#if pictures.length}
+        <button class="link-button" type="button" onclick={() => onView(pictures, 0)}>
+          View all
+        </button>
+      {/if}
       <button class="link-button" type="button" onclick={onOpenFolder}>Open folder</button>
       <button
         class="icon-button"
@@ -45,19 +74,28 @@
     </div>
     <div class="new-photos-strip">
       {#each shown as path, index (path)}
-        <button type="button" onclick={() => onView(there, index)} title={named(path, index)}>
-          <img
-            src={photoURL('thumb', folder, path, 160)}
-            alt={named(path, index)}
-            loading="lazy"
-            decoding="async"
-            draggable="false"
-            onerror={() => (gone[path] = true)}
-          />
+        <button
+          type="button"
+          onclick={() => open(path)}
+          title={named(path, index)}
+          aria-label={isVideo(path) ? `${named(path, index)}, a video` : undefined}
+        >
+          {#if isVideo(path)}
+            <Icon name="play" size={24} />
+          {:else}
+            <img
+              src={photoURL('thumb', folder, path, 160)}
+              alt={named(path, index)}
+              loading="lazy"
+              decoding="async"
+              draggable="false"
+              onerror={() => (gone[path] = true)}
+            />
+          {/if}
         </button>
       {/each}
       {#if there.length > most}
-        <button class="more" type="button" onclick={() => onView(there, most)}>
+        <button class="more" type="button" onclick={() => open(there[most])}>
           {there.length - most} more
         </button>
       {/if}

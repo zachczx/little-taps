@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
-  import { callGo, onFolderDrop, onScrapeEvent, openWebPage } from './bridge.js';
+  import { callGo, isVideo, onFolderDrop, onScrapeEvent, openWebPage } from './bridge.js';
   import { opensPicker } from './dateField.js';
   import {
     asSentence,
@@ -1255,20 +1255,25 @@
     const wait = Math.max(0, 1500 - (Date.now() - lastPhotoLoadedAt));
     if (wait === 0 && !lastPhotoLoading) {
       const target = lastPhoto?.file;
-      if (target) fetchLastPhotoPreview(target);
+      if (target && !isVideo(target)) fetchLastPhotoPreview(target);
       return;
     }
     lastPhotoTimer = setTimeout(
       () => {
         lastPhotoTimer = null;
         const target = lastPhoto?.file;
-        if (target) fetchLastPhotoPreview(target);
+        if (target && !isVideo(target)) fetchLastPhotoPreview(target);
       },
       Math.max(50, wait)
     );
   }
 
   function showLastPhoto(file, time) {
+    if (isVideo(file)) {
+      // It has no picture to show, and the last photo's would pass for its own.
+      lastPhoto = { file, time, src: '' };
+      return;
+    }
     lastPhoto = { file, time, src: lastPhoto?.src ?? '' };
     scheduleLastPhotoPreview();
   }
@@ -2777,6 +2782,8 @@
             folder={runFolder}
             photos={runPhotos}
             onView={(photos, index) => (viewer = { photos, index })}
+            onOpenVideo={(path) =>
+              openPath(`${runFolder.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`)}
             onOpenFolder={() => openPath(runFolder)}
             onClose={() => (photosDismissed = true)}
           />
@@ -2936,7 +2943,13 @@
                 {#if lastPhoto?.src}
                   <img src={lastPhoto.src} alt="Last saved" />
                 {:else}
-                  <span class="thumb-fallback">{lastPhoto ? 'Loading…' : 'Nothing saved yet'}</span>
+                  <span class="thumb-fallback">
+                    {!lastPhoto
+                      ? 'Nothing saved yet'
+                      : isVideo(lastPhoto.file)
+                        ? 'Video'
+                        : 'Loading…'}
+                  </span>
                 {/if}
               </button>
               <div>

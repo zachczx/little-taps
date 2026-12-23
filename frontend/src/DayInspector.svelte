@@ -1,6 +1,6 @@
 <script>
   import Icon from './Icon.svelte';
-  import { callGo, photoURL } from './bridge.js';
+  import { callGo, isVideo, photoURL } from './bridge.js';
   import { longDate, shortDate } from './dates.js';
   import { useContextMenu } from './menu.js';
 
@@ -34,6 +34,19 @@
       .filter((entry) => entry?.status === 'photo' && entry.file)
       .map((entry) => entry.file);
   });
+
+  let videoCount = $derived(photos.filter(isVideo).length);
+
+  // "3 photos, 1 video".
+  let countText = $derived(
+    [
+      [photos.length - videoCount, 'photo'],
+      [videoCount, 'video']
+    ]
+      .filter(([count]) => count)
+      .map(([count, what]) => `${count} ${what}${count === 1 ? '' : 's'}`)
+      .join(', ')
+  );
 
   // The first to last photo time of an activity day, such as "11:00 to 16:45".
   let span = $derived.by(() => {
@@ -87,13 +100,19 @@
         : `Run date set to ${shortDate(date)}.`;
   }
 
+  // The photo viewer steps through the photos; a video opens in the default app.
   function view(relPath) {
-    onView(photos, Math.max(0, photos.indexOf(relPath)));
+    if (isVideo(relPath)) {
+      onOpenPath(fullFilePath(relPath));
+      return;
+    }
+    const pictures = photos.filter((path) => !isVideo(path));
+    onView(pictures, Math.max(0, pictures.indexOf(relPath)));
   }
 
   function photoMenu(event, relPath) {
     openMenu(event, [
-      { label: 'View', action: () => view(relPath) },
+      ...(isVideo(relPath) ? [] : [{ label: 'View', action: () => view(relPath) }]),
       { label: 'Open in the default app', action: () => onOpenPath(fullFilePath(relPath)) },
       { label: 'Reveal in Explorer', action: () => reveal(relPath) },
       { label: 'Copy path', action: () => onCopy(fullFilePath(relPath)) }
@@ -110,7 +129,7 @@
 
   // "11:00:05" for an activity photo named 2026-03-14_110005_003.jpg, or ''.
   function photoTime(file) {
-    const match = /_(\d{2})(\d{2})(\d{2})_\d+\.[a-z]+$/i.exec(file);
+    const match = /_(\d{2})(\d{2})(\d{2})_\d+\.[a-z0-9]+$/i.exec(file);
     return match ? match.slice(1).join(':') : '';
   }
 
@@ -118,7 +137,7 @@
   function photoBadge(file, index) {
     const time = photoTime(file);
     if (!time) return String(index + 1);
-    return `${time} · ${Number(/_(\d+)\.[a-z]+$/i.exec(file)[1])}`;
+    return `${time} · ${Number(/_(\d+)\.[a-z0-9]+$/i.exec(file)[1])}`;
   }
 </script>
 
@@ -130,7 +149,9 @@
     onclick={() => view(relPath)}
     oncontextmenu={(event) => photoMenu(event, relPath)}
   >
-    {#if failed[relPath]}
+    {#if isVideo(relPath)}
+      <span class="thumb-fallback video"><Icon name="play" size={28} />Video</span>
+    {:else if failed[relPath]}
       <span class="thumb-fallback">Preview unavailable</span>
     {:else}
       <img
@@ -143,6 +164,17 @@
     {/if}
     {#if badge}<span class="thumb-badge">{badge}</span>{/if}
   </button>
+{/snippet}
+
+{#snippet notSaved()}
+  {#each record?.notSaved ?? [] as file (file)}
+    <div class="inspector-actions">
+      <p class="help" title={file}>A video could not be saved. The note says which and why.</p>
+      <button class="link-button" type="button" onclick={() => onOpenPath(fullFilePath(file))}>
+        Open note
+      </button>
+    </div>
+  {/each}
 {/snippet}
 
 <div class="day-inspector" role="region" aria-labelledby="inspector-title">
@@ -226,13 +258,22 @@
   {:else if photos.length}
     <div class="inspector-actions">
       <p class="help">
-        {photos.length} photo{photos.length === 1 ? '' : 's'}{span ? `, ${span}` : ''}
+        {countText}{span ? `, ${span}` : ''}
       </p>
-      <button class="link-button" type="button" onclick={() => view(photos[0])}>View all</button>
+      {#if photos.length > videoCount}
+        <button
+          class="link-button"
+          type="button"
+          onclick={() => view(photos.find((path) => !isVideo(path)))}
+        >
+          View all
+        </button>
+      {/if}
       <button class="link-button" type="button" onclick={() => reveal(photos[0])}>
         Reveal in Explorer
       </button>
     </div>
+    {@render notSaved()}
     <div class="activity-thumbs">
       {#each photos as file, index (file)}
         {@render thumb(file, file, 240, 'activity-thumb', photoBadge(file, index))}
@@ -240,6 +281,7 @@
     </div>
   {:else}
     <p class="slot-empty">No activity photos saved for this date.</p>
+    {@render notSaved()}
   {/if}
 
   {#if note}<p class="stock-note" role="status">{note}</p>{/if}
