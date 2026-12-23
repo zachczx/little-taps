@@ -126,3 +126,24 @@ export function countSkippedDays(message) {
   if (!message.startsWith('Skipped ')) return 0;
   return message.match(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2}\b/g)?.length ?? 0;
 }
+
+// When something ran, as "Wed 23 Dec, 10:04 to 10:11", with both days when it went
+// past midnight. Takes times in milliseconds.
+export function timeSpan(start, end) {
+  const day = (time) =>
+    new Date(time)
+      .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+      .replace(',', '');
+  const clock = (time) =>
+    new Date(time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const until = day(start) === day(end) ? clock(end) : `${day(end)}, ${clock(end)}`;
+  return `${day(start)}, ${clock(start)} to ${until}`;
+}
+
+// "45 s", "7 min 12 s" or "1 h 5 min".
+export function duration(milliseconds) {
+  const seconds = Math.max(0, Math.round(milliseconds / 1000));
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  return minutes ? `${minutes} min ${seconds % 60} s` : `${seconds} s`;
+}

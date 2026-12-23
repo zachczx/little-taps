@@ -12,7 +12,7 @@
   // month folders; busy disables mutations. photos shows the saved photos behind
   // the marks. details lists the activity days in place of the calendar, and
   // onDetails asks for one or the other. skipWeekends and skipHolidays say which
-  // attendance days a run expects.
+  // attendance days a run expects. newDays are the ones the last run added to.
   let {
     mode,
     folder,
@@ -28,6 +28,7 @@
     skipWeekends = true,
     skipHolidays = true,
     selectedDate = '',
+    newDays = new Set(),
     onSelect = () => {},
     onLoaded = () => {},
     onDetails = () => {},
@@ -184,6 +185,15 @@
     if (today.startsWith(prefix)) return today;
     return `${prefix}01`;
   });
+
+  // Brings a day into sight, in the calendar or the list.
+  export async function reveal(date) {
+    month = monthOf(date);
+    await tick();
+    (listed ? listEl : calendarEl)
+      ?.querySelector(`[data-date="${date}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }
 
   // Shows the next date of a kind after the selected one, newest first,
   // wrapping to the newest.
@@ -479,6 +489,7 @@
     const date = longDate(cell.key);
     let named = cell.holiday ? `${date} (${cell.holiday})` : date;
     if (cell.key === today) named += ', today';
+    if (newDays.has(cell.key)) named += ', added to by the last run';
     if (mode === 'activity') {
       const count = cell.record?.photos ?? 0;
       return `${named}: ${count ? `${count} photo${count === 1 ? '' : 's'}` : 'nothing saved'}`;
@@ -584,13 +595,13 @@
               {#each group.days as day (day.date)}
                 <li class={{ current: day.date === current }}>
                   <button
-                    class="day-row"
+                    class={['day-row', { new: newDays.has(day.date) }]}
                     type="button"
                     data-date={day.date}
                     tabindex={day.date === listFocus ? 0 : -1}
                     onkeydown={(event) => handleListKey(event, day.date)}
                     oncontextmenu={(event) => dayMenu(event, day.date)}
-                    aria-label={`${longDate(day.date)}: ${plural(day.photos, 'photo')}${day.span ? `, ${day.span}` : ''}`}
+                    aria-label={`${longDate(day.date)}: ${plural(day.photos, 'photo')}${day.span ? `, ${day.span}` : ''}${newDays.has(day.date) ? ', added to by the last run' : ''}`}
                     aria-pressed={day.date === selectedDate}
                     onclick={() => toggleDate(day.date)}
                   >
@@ -684,6 +695,7 @@
                         </span>
                       {/if}
                       <span class="day-number">{cell.day}</span>
+                      {#if newDays.has(cell.key)}<span class="new-dot"></span>{/if}
                       {#if cell.holiday}<span class="holiday-name">{cell.holiday}</span>{/if}
                     </button>
                   </td>
