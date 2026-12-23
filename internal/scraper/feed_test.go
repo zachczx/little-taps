@@ -201,6 +201,7 @@ type fakeFeed struct {
 	order       []string
 	downloads   int
 	saveTaps    int
+	// scrollsBack counts the scrolls back up before the first photo is saved.
 	scrollsBack int
 	// loseScrolls drops this many feed scrolls once the feed is at or past
 	// loseFrom, as when the app is still loading posts.
@@ -472,7 +473,7 @@ func (f *fakeFeed) run(_ context.Context, args ...string) ([]byte, error) {
 			if moved > 0 {
 				moved += moved * f.overshoot / 100
 			}
-			if moved < 0 {
+			if moved < 0 && f.saveTaps == 0 {
 				f.scrollsBack++
 			}
 			f.offset = min(f.maxOffset(), max(0, f.offset+moved))
@@ -909,6 +910,78 @@ func TestActivityFeedStartsFromTheDayOnScreen(t *testing.T) {
 				t.Errorf("last message = %q", last)
 			}
 		})
+	}
+}
+
+// topPost is the first post whose header is on screen.
+func (f *fakeFeed) topPost() fakePost {
+	for i := range f.posts {
+		if f.screenY(f.tops[i])+118 >= fakeListTop {
+			return f.posts[i]
+		}
+	}
+	return fakePost{}
+}
+
+func TestActivityFeedReturnsToTheLastPostOfTheMonth(t *testing.T) {
+	t.Parallel()
+	// More older posts than a run reads on through, one by the same teacher at
+	// the same minute as the last one of November.
+	long := sampleFeed()
+	for day := 29; day > 11; day-- {
+		long = append(long, fakePost{date: fmt.Sprintf("2026-10-%02d", day), clock: fmt.Sprintf("13:%02d", day-11), title: "Old", photos: 9})
+	}
+	for name, test := range map[string]struct {
+		posts        []fakePost
+		month, until string
+		overshoot    int
+		want         string
+	}{
+		"one month":               {posts: long, month: "2026-11", want: "Project"},
+		"several months":          {posts: long, month: "2026-12", until: "2026-11", want: "Project"},
+		"scrolls that go too far": {posts: long, month: "2026-11", overshoot: 20, want: "Project"},
+		"the feed ends first":     {posts: longFeed(), month: "2026-11", want: "Project"},
+		// Not the post of October listed among those of September.
+		"repeated and late posts": {posts: repeatingFeed(), month: "2026-10", want: "Party"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			feed := newFakeFeed(t, test.posts)
+			feed.overshoot = test.overshoot
+			events, err := runFakeFeedFrom(t, feed, t.TempDir(), test.month, test.until, "", 100)
+			if err != nil {
+				t.Fatalf("%v\n%v", err, events)
+			}
+			if got := feed.topPost(); got.title != test.want {
+				t.Errorf("the feed was left at %s %q, want %q", got.date, got.title, test.want)
+			}
+			for _, event := range events {
+				if event.Kind == "warning" {
+					t.Errorf("warning: %s", event.Message)
+				}
+			}
+		})
+	}
+}
+
+// Going on to the month before, from where the last run left the feed, reads
+// that month from its newest day.
+func TestActivityFeedGoesOnToTheMonthBefore(t *testing.T) {
+	t.Parallel()
+	posts := sampleFeed()
+	for day := 29; day > 11; day-- {
+		posts = append(posts, fakePost{date: fmt.Sprintf("2026-10-%02d", day), clock: fmt.Sprintf("10:%02d", day), title: "Old", photos: 1})
+	}
+	feed := newFakeFeed(t, posts)
+	output := t.TempDir()
+	for _, month := range []string{"2026-11", "2026-10"} {
+		if events, err := runFakeFeed(t, feed, output, month, 100); err != nil {
+			t.Fatalf("%s: %v\n%v", month, err, events)
+		}
+	}
+	// 17 photos of November, 3 of 30 October and one of each day before it.
+	if got := len(savedNames(t, output)); got != 17+3+18 {
+		t.Errorf("saved %d photos, want %d", got, 17+3+18)
 	}
 }
 
