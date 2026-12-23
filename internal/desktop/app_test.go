@@ -302,6 +302,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.Continue = true
 	custom.ActivityFeed = true
 	custom.StocktakePhotos = true
+	custom.ActivityDetails = true
 	custom.AlertPhoto = true
 	custom.SetupOpen = true
 	if err := app.SaveSettings(custom); err != nil {
@@ -311,7 +312,7 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
 		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 ||
-		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue || !loaded.ActivityFeed || !loaded.StocktakePhotos || !loaded.AlertPhoto || !loaded.SetupOpen {
+		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue || !loaded.ActivityFeed || !loaded.StocktakePhotos || !loaded.ActivityDetails || !loaded.AlertPhoto || !loaded.SetupOpen {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
 	}
 }
