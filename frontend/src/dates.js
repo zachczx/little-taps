@@ -106,16 +106,60 @@ export function describeStep(message) {
     message
   );
   if (done) return `${done[1] === 'sign-in' ? 'Sign-in' : 'Sign-out'} already saved or noted`;
+  const post = readPost(message);
+  if (post?.does === 'saved') {
+    return `${post.name}, ${post.what} ${post.number} of ${post.total}`;
+  }
+  if (post?.does === 'opening') return `Opening ${post.name}, ${post.holds}`;
+  if (post?.does === 'already') return `${post.name}, ${post.holds} already saved`;
+  if (post?.does === 'empty') return `${post.name}, no photos`;
   const read = /^Attendance (\S+): sign-in "(.*?)", sign-out "(.*?)"$/.exec(message);
   if (!read) return humaniseDates(message);
   const [, date, signIn, signOut] = read;
   return `${shortDate(date)}: ${hasClock(signIn) ? `in ${signIn}` : 'no sign-in'}, ${hasClock(signOut) ? `out ${signOut}` : 'no sign-out'}`;
 }
 
+const post = String.raw`(?<clock>\d{1,2}:\d{2}) (?<quoted>"(?:[^"\\]|\\.)*")`;
+const postLines = Object.entries({
+  saved: `^Saved (?<what>photo|video) (?<number>\\d+) of (?<total>\\d+) from ${post}$`,
+  opening: `^Opening ${post} on \\S+: (?<holds>.+)$`,
+  already: `^Already saved ${post} on \\S+ \\((?<holds>.+)\\)$`,
+  empty: `^${post} on \\S+ has no photos$`
+}).map(([does, pattern]) => [does, new RegExp(pattern)]);
+
+// The post a feed run's line is about, or null: { does, key, name, what, number, total,
+// holds }. The scraper quotes a post as 13:31 "Water play", and one without a title is
+// named by its time.
+export function readPost(message) {
+  for (const [does, pattern] of postLines) {
+    const read = pattern.exec(message)?.groups;
+    if (!read) continue;
+    let title = read.quoted.slice(1, -1);
+    try {
+      title = JSON.parse(read.quoted);
+    } catch {
+      // Go escapes a few characters in ways JSON does not. The text still reads.
+    }
+    return {
+      does,
+      key: read.clock + read.quoted,
+      name: title === 'untitled post' ? `Post at ${read.clock}` : title,
+      what: read.what,
+      number: Number(read.number),
+      total: Number(read.total),
+      holds: read.holds
+    };
+  }
+  return null;
+}
+
 // A row of the readable log. A failure reads as it does in the centre pane, and a
 // saved attendance photo names its day, which the scraper's message leaves out.
 export function describeEvent(event) {
   if (event.kind === 'error') return describeFailure(event.message);
+  if (readPost(event.message)?.does === 'saved') return describeStep(event.message);
+  const activity = /^Saved activity photo (\d+)(, a video)?$/.exec(event.message);
+  if (activity) return `${activity[2] ? 'Video' : 'Photo'} ${activity[1]}`;
   const read = /^Saved (sign-in|sign-out) attendance photo$/.exec(event.message);
   if (!read || !event.current) return event.message;
   return `${read[1] === 'sign-in' ? 'Sign-in' : 'Sign-out'} saved, ${event.current}`;

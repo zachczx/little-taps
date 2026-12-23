@@ -30,6 +30,7 @@
   import { takeGaps, todayISO } from './stock.js';
   import { checkResult, countWarnings, runItem } from './summary.js';
   import { applyTheme, storedTheme } from './theme.js';
+  import { dateOf, folderKey, modeOf, nameOf, savedFiles } from './unseen.js';
 
   const SETUP_GUIDE = 'https://github.com/zachczx/little-taps/blob/main/docs/emulator-setup.md';
 
@@ -236,7 +237,6 @@
   // day first as the run went.
   let runPhotos = $state([]);
   let runFolder = $state('');
-  let photosDismissed = $state(false);
   // What the run has added so far, and its summary once it is over. A finished run
   // opens the summary, as soon as nothing else is open over the window.
   let runItems = [];
@@ -245,11 +245,18 @@
   let summaryOpen = $state(false);
   // Whether the centre pane is of the folder and mode the last run saved to.
   let runHere = $derived(runFolder !== '' && runFolder === output.trim() && runMode === mode);
-  let showNew = $derived(!busy && runHere && !photosDismissed && runPhotos.length > 0);
-  // The days the last run added to, marked for as long as its photos are shown.
-  let newDays = $derived(
-    new Set(showNew ? runPhotos.map((path) => path.split('/').pop().slice(0, 10)) : [])
-  );
+  // The names of the photos not looked at yet, by save folder. They are kept between
+  // starts, so what a run saved while the owner was away is still marked.
+  let unseen = $state.raw({});
+  // Those looked at since the last run started, as folder|name. They stay in the strip,
+  // so that it does not change under the pointer.
+  let seenLately = $state.raw(new Set());
+  // Hidden during a run, the strip comes back with what is new when the run ends.
+  let stripHidden = $state(false);
+  let unseenTimer = null;
+  let unseenQueue = Promise.resolve();
+  let hereKey = $derived(folderKey(output));
+  let unseenHere = $derived(new Set(unseen[hereKey] ?? []));
   // Their filenames that a stocktake has held. One it no longer holds was deleted.
   let placedPhotos = new Set();
 
@@ -424,6 +431,51 @@
   let shownStock = $derived(
     stock && stock.mode === mode && stock.folder === output.trim() ? stock : null
   );
+  let filesHere = $derived(savedFiles(shownStock));
+  // How many photos of each day have not been looked at.
+  let newDays = $derived.by(() => {
+    const days = new Map();
+    for (const path of filesHere) {
+      if (!unseenHere.has(nameOf(path))) continue;
+      days.set(dateOf(path), (days.get(dateOf(path)) ?? 0) + 1);
+    }
+    return days;
+  });
+  // The strip has the newest day first, and during a run the photo just saved first.
+  let stripPhotos = $derived.by(() => {
+    if (stripHidden) return [];
+    const kept = filesHere.filter(
+      (path) => unseenHere.has(nameOf(path)) || seenLately.has(`${hereKey}|${nameOf(path)}`)
+    );
+    const place = new Map(busy && runHere ? runPhotos.map((path, i) => [nameOf(path), i]) : []);
+    const placed = (path) => place.get(nameOf(path)) ?? -1;
+    return kept.sort(
+      (a, b) =>
+        placed(b) - placed(a) || (dateOf(a) < dateOf(b) ? 1 : dateOf(a) > dateOf(b) ? -1 : 0)
+    );
+  });
+
+  // Opening a day is looking at its photos. Those that were new keep their mark in the
+  // Day tab while it stays open; one saved into it meanwhile stays new.
+  let openDay = $derived(
+    sideTab === 'day' && selectedDate && shownStock ? `${mode}|${hereKey}|${selectedDate}` : ''
+  );
+  let openDayNew = $state.raw(new Set());
+  $effect(() => {
+    if (!openDay) return;
+    untrack(() => {
+      const names = filesHere
+        .filter((path) => dateOf(path) === selectedDate)
+        .map(nameOf)
+        .filter((name) => unseenHere.has(name));
+      openDayNew = new Set(names);
+      markSeen(names);
+    });
+  });
+  $effect(() => {
+    const path = viewer?.photos?.[viewer.index];
+    if (path) untrack(() => markSeen([nameOf(path)]));
+  });
   let gaps = $derived(takeGaps(shownStock, today, { skipWeekends, skipHolidays }));
 
   // What the headline's button would save: every gap, only today, or nothing.
@@ -885,6 +937,9 @@
         formLoaded = true;
         refreshDevices();
         loadRecentRuns();
+        callGo('UnseenPhotos')
+          .then((kept) => (unseen = { ...kept, ...unseen }))
+          .catch(() => {});
       })
       .catch((error) => {
         message = String(error);
@@ -1177,6 +1232,63 @@
     for (const path of runPhotos) if (now.has(base(path))) placedPhotos.add(base(path));
   }
 
+  function setUnseen(key, names) {
+    unseen = { ...unseen, [key]: names };
+  }
+
+  // Saves a folder's list, one at a time so that an older one never lands last. The
+  // marks are a convenience, so a failure is not worth interrupting for.
+  function saveUnseen(key) {
+    const names = unseen[key] ?? [];
+    unseenQueue = unseenQueue.then(() => callGo('SetUnseenPhotos', key, names)).catch(() => {});
+  }
+
+  function addUnseen(path) {
+    const key = folderKey(runFolder);
+    setUnseen(key, [...(unseen[key] ?? []).filter((name) => name !== nameOf(path)), nameOf(path)]);
+    // A run can save several a second.
+    unseenTimer ??= setTimeout(() => flushUnseen(key), 1000);
+  }
+
+  function flushUnseen(key) {
+    if (!unseenTimer) return;
+    clearTimeout(unseenTimer);
+    unseenTimer = null;
+    saveUnseen(key);
+  }
+
+  // Takes the mark off photos in the folder on show.
+  function markSeen(names) {
+    const seen = new Set(names.filter((name) => unseenHere.has(name)));
+    if (!seen.size) return;
+    seenLately = new Set([...seenLately, ...[...seen].map((name) => `${hereKey}|${name}`)]);
+    setUnseen(
+      hereKey,
+      unseen[hereKey].filter((name) => !seen.has(name))
+    );
+    saveUnseen(hereKey);
+  }
+
+  function markAllSeen() {
+    markSeen(filesHere.map(nameOf));
+    seenLately = new Set();
+    stripHidden = busy;
+  }
+
+  // Forgets the photos deleted since. A folder that lists none may only be out of
+  // reach, and during a run a list can be older than the newest photo.
+  function forgetDeleted(taken) {
+    const files = savedFiles(taken);
+    if (busy || !files.length) return;
+    const key = folderKey(taken.folder);
+    const there = new Set(files.map(nameOf));
+    const names = unseen[key] ?? [];
+    const kept = names.filter((name) => there.has(name) || modeOf(name) !== taken.mode);
+    if (kept.length === names.length) return;
+    setUnseen(key, kept);
+    saveUnseen(key);
+  }
+
   function closeQuestion() {
     if (question) waitedSeconds += (Date.now() - questionSince) / 1000;
     question = null;
@@ -1219,7 +1331,10 @@
       if (event.file) {
         showLastPhoto(event.file, item.time);
         const path = insideFolder(event.file, runFolder);
-        if (path) runPhotos.push(path);
+        if (path) {
+          runPhotos.push(path);
+          addUnseen(path);
+        }
       }
     }
     if (event.kind === 'progress') noteProgress();
@@ -1246,6 +1361,8 @@
     }
     if (['finished', 'stopped', 'error'].includes(event.kind)) {
       closeQuestion();
+      flushUnseen(folderKey(runFolder));
+      stripHidden = false;
       if (viewer?.sources) viewer = null;
       unfoldSetup();
       if (event.kind === 'error' && event.preflight) {
@@ -1456,7 +1573,8 @@
     runPhotos = [];
     placedPhotos = new Set();
     runFolder = request.output.trim();
-    photosDismissed = false;
+    seenLately = new Set();
+    stripHidden = false;
     runItems = [];
     runSummary = null;
     summaryDue = false;
@@ -1516,7 +1634,7 @@
   // of the newest day.
   async function closeSummary() {
     summaryOpen = false;
-    const newest = runHere && !busy ? [...newDays].sort().at(-1) : '';
+    const newest = runHere && !busy ? runPhotos.map(dateOf).sort().at(-1) : '';
     if (!newest) return;
     await stocktakeRef?.reveal(newest);
     document.getElementById('new-photos-heading')?.scrollIntoView({ block: 'nearest' });
@@ -1923,6 +2041,13 @@
         detail: 'What the last run in this window added',
         disabled: busy || !runSummary,
         run: () => (summaryOpen = true)
+      },
+      {
+        id: 'seen',
+        group: 'View',
+        label: 'Mark all new photos as seen',
+        disabled: !newDays.size,
+        run: markAllSeen
       },
       {
         id: 'settings',
@@ -2857,15 +2982,23 @@
         {:else}
           <h2 id="stock-heading" class="visually-hidden">Saved days</h2>
         {/if}
-        {#if showNew}
+        {#if stripPhotos.length}
           <NewPhotos
-            folder={runFolder}
-            photos={runPhotos}
+            folder={output}
+            photos={stripPhotos}
+            unseen={unseenHere}
+            live={busy}
             onView={(photos, index) => (viewer = { photos, index })}
-            onOpenVideo={(path) =>
-              openPath(`${runFolder.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`)}
-            onOpenFolder={() => openPath(runFolder)}
-            onClose={() => (photosDismissed = true)}
+            onOpenVideo={(path) => {
+              markSeen([nameOf(path)]);
+              openPath(`${output.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`);
+            }}
+            onOpenFolder={() => openPath(output)}
+            onDay={(day) => {
+              selectDate(day);
+              stocktakeRef?.reveal(day);
+            }}
+            onClose={markAllSeen}
           />
         {/if}
       {/if}
@@ -2892,6 +3025,7 @@
           onLoaded={(next) => {
             stock = next;
             placeRunPhotos(next);
+            if (next) forgetDeleted(next);
             stockRead = `${mode}|${output.trim()}`;
           }}
           onUseDate={pickDateFromStocktake}
@@ -2951,6 +3085,7 @@
             date={selectedDate}
             record={inspectedRecord}
             holiday={inspectedHoliday}
+            isNew={(path) => openDayNew.has(nameOf(path)) || unseenHere.has(nameOf(path))}
             {busy}
             onPickDate={pickDateFromStocktake}
             onOpenPath={openPath}
