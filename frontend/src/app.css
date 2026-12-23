@@ -1271,7 +1271,10 @@ input.slider:disabled {
 .help.forecast {
   margin: calc(-1 * var(--space-2)) 0 var(--space-4);
 }
-.help.forecast.problem {
+.help.shares-folder {
+  margin-top: var(--space-2);
+}
+:is(.help.forecast.problem, .help.shares-folder) {
   color: var(--color-alert);
   font-weight: 500;
 }
@@ -1584,6 +1587,20 @@ input.slider:disabled {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+/* A document has no picture, so it says what kind it is. */
+.new-photo:has(.file-type) {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.file-type {
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
 }
 .new-photo:hover img {
   filter: brightness(0.92);
@@ -2066,7 +2083,7 @@ input.slider:disabled {
     grid-column: 3;
   }
 }
-/* The calendar or the list, for activity. It keeps the end of the line in both,
+/* The calendar or the list, for activity and the chat. It keeps the end of the line in both,
    so the pointer is still on it after a press. */
 .view-switch {
   display: flex;
@@ -2084,7 +2101,7 @@ input.slider:disabled {
   background-color: var(--color-chosen);
   color: var(--color-ink);
 }
-/* The activity days as a list: the date, how many photos as a bar or the photos
+/* The days of an activity or the chat as a list: the date, how many files as a bar or the photos
    themselves, the first and last time, and the number. */
 .day-list ol {
   margin: 0;
@@ -2375,6 +2392,10 @@ input.slider:disabled {
   font-size: var(--text-caption);
   line-height: 20px;
 }
+/* Stands in for the word of a day without files, in a cell too narrow for it. */
+.day-count svg {
+  display: none;
+}
 .day-count strong {
   font-size: var(--text-card);
   font-variant-numeric: tabular-nums;
@@ -2560,7 +2581,8 @@ input.slider:disabled {
   .day-count span {
     display: none;
   }
-  .half svg {
+  .half svg,
+  .day-count svg {
     display: block;
   }
   .day-count {
@@ -2782,6 +2804,64 @@ input.slider:disabled {
 }
 .activity-thumbs.posts img {
   object-position: left top;
+}
+/* The documents of a day of the chat, each a row that opens it. */
+.day-documents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.day-documents li + li {
+  border-top: 1px solid var(--color-rule);
+}
+.day-documents button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-cell);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.day-documents button:hover {
+  background: var(--color-hover);
+}
+.day-documents svg {
+  flex: none;
+  color: var(--color-muted);
+}
+.day-documents button > span:not(.new-badge) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.day-documents .new-badge {
+  position: static;
+}
+.day-documents time {
+  color: var(--color-subtle);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.day-messages-head {
+  justify-content: space-between;
+}
+.day-messages-head h3 {
+  margin: 0;
+  font-size: var(--text-card);
+  font-weight: 500;
+  line-height: 24px;
+}
+/* The text file as it is, which has the times and the names on lines of their own. */
+.day-messages {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
 }
 .stock-warning {
   margin-top: var(--space-2);

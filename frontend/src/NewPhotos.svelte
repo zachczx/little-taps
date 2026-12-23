@@ -1,21 +1,21 @@
 <script>
   import Icon from './Icon.svelte';
-  import { isVideo, photoURL } from './bridge.js';
+  import { isPicture, isVideo, photoURL } from './bridge.js';
   import { shortDate } from './dates.js';
-  import { byDay, countNew, nameOf } from './unseen.js';
+  import { byDay, countNew, isPage, nameOf } from './unseen.js';
 
   // The new photos in the save folder, in a strip above the calendar, by day. photos
   // are paths inside folder, and unseen holds the names of those not looked at yet,
   // which have a dot. live means a run is adding to them; the strip then holds still
   // while it is pointed at. onView gets the ones still there and the place of the one
-  // to open. onOpenVideo gets the path of a video, which the viewer cannot show.
+  // to open. onOpenFile gets the path of a video or document, which the viewer cannot show.
   let {
     folder,
     photos,
     unseen,
     live = false,
     onView = () => {},
-    onOpenVideo = () => {},
+    onOpenFile = () => {},
     onOpenFolder = () => {},
     onDay = () => {},
     onClose = () => {}
@@ -24,11 +24,11 @@
   // A photo that does not load is left out.
   let gone = $state({});
   let there = $derived(photos.filter((path) => !gone[path]));
-  let pictures = $derived(there.filter((path) => !isVideo(path)));
+  let pictures = $derived(there.filter(isPicture));
 
   function open(path) {
-    if (isVideo(path)) onOpenVideo(path);
-    else onView(pictures, pictures.indexOf(path));
+    if (isPicture(path)) onView(pictures, pictures.indexOf(path));
+    else onOpenFile(path);
   }
 
   // A long run saves hundreds, and the viewer steps through them all.
@@ -36,9 +36,15 @@
   let held = $state.raw(null);
   let shown = $derived((live && held ? held : there).slice(0, most));
 
-  // "Tue 22 Dec sign-in", or "Tue 22 Dec 13:31, photo 3" for an activity.
+  // "Tue 22 Dec sign-in", "Tue 22 Dec 13:31, photo 3" for an activity, or
+  // "Tue 22 Dec 13:31, Medicine Form.pdf" for a document from the chat.
   function named(path) {
     const file = nameOf(path);
+    const sent = /^(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})\d{2}_\d+_(.+)$/.exec(file);
+    if (sent) {
+      const what = isPage(path) ? 'page of an announcement' : sent[4];
+      return `${shortDate(sent[1])} ${sent[2]}:${sent[3]}, ${what}`;
+    }
     const [, date, hour, minute, side] =
       /^(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})\d*_(sign-in|sign-out|post|\d+)(?:-\d+)?\./.exec(file) ??
       [];
@@ -101,6 +107,9 @@
               >
                 {#if isVideo(path)}
                   <Icon name="play" size={24} />
+                {:else if !isPicture(path)}
+                  <Icon name="document" size={24} />
+                  <span class="file-type">{path.split('.').pop()}</span>
                 {:else}
                   <img
                     src={photoURL('thumb', folder, path, 160)}

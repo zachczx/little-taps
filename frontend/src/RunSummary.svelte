@@ -1,13 +1,15 @@
 <script>
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
-  import { isVideo, photoURL } from './bridge.js';
+  import { isPicture, photoURL } from './bridge.js';
   import { dayInMonth, dayMonth, duration, humaniseDates, monthName, timeSpan } from './dates.js';
+  import { modeName } from './log.js';
   import { added, countSaved, summarise } from './summary.js';
 
   // What the last run added, in a dialog. run is { mode, status, items, startedAt,
-  // endedAt, late, warnings, check }, where check is the result of a run that only
-  // compared the saved photos with the app. photos are paths inside folder. onDay
+  // endedAt, late, warnings, check, limit }, where check is the result of a run that only
+  // compared the saved photos with the app, and limit says where one stopped at its limit
+  // of files. photos are paths inside folder. onDay
   // shows a day in the window, or is null when the window is on another folder.
   let {
     run,
@@ -34,7 +36,8 @@
       const { missing } = run.check;
       return missing ? `${missing} photo${missing === 1 ? '' : 's'} missing` : 'No photos missing';
     }
-    if (added(sum)) return `${countSaved(sum)} saved`;
+    if (countSaved(sum)) return `${countSaved(sum)} saved`;
+    if (run.mode === 'messages') return sum.texts ? 'Messages saved' : 'Nothing new';
     return run.posts ? 'No new posts' : 'No new photos';
   });
   let tone = $derived(
@@ -45,6 +48,7 @@
   // What needs a look. A noted photo does not, so it has a plain line of its own.
   let notes = $derived(
     [
+      run.limit && `${humaniseDates(run.limit)}.`,
       run.late && `The app was open on ${dayMonth(run.late)}, so newer days were not read.`,
       sum.unsaved &&
         `${sum.unsaved} ${sum.unsaved === 1 ? 'item' : 'items'} could not be saved. The log says why.`,
@@ -55,7 +59,7 @@
 
   // A photo deleted or moved since the run does not load, and is left out.
   let gone = $state({});
-  let pictures = $derived(photos.filter((path) => !isVideo(path) && !gone[path]));
+  let pictures = $derived(photos.filter((path) => isPicture(path) && !gone[path]));
   const tiles = 8;
   let shown = $derived(pictures.slice(0, pictures.length > tiles ? tiles - 1 : tiles));
 </script>
@@ -84,7 +88,7 @@
       <div class="summary-heading">
         <h2 id="summary-title" tabindex="-1" bind:this={titleEl}>{title}</h2>
         <p id="summary-when">
-          {run.check ? 'Check' : run.mode === 'activity' ? 'Activity' : 'Attendance'}
+          {run.check ? 'Check' : modeName(run.mode)}
           {run.status}. {timeSpan(run.startedAt, run.endedAt)}
         </p>
       </div>
@@ -163,7 +167,7 @@
                   {/if}
                 </span>
                 <span class="summary-days">{month.days} {month.days === 1 ? 'day' : 'days'}</span>
-                <strong>{countSaved(month) || 'None saved'}</strong>
+                <strong>{countSaved(month) || (month.texts ? 'Only text' : 'None saved')}</strong>
               </summary>
               <ul>
                 {#each month.list as day (day.date)}

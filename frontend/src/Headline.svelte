@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import { dayMonth, shortDate } from './dates.js';
-  import { countActivity } from './stock.js';
+  import { countActivity, countChat } from './stock.js';
 
   // The top of the centre pane: what is left to save, and the one button that
   // saves it. action is 'gaps', 'today' or '' for what that button would save, and
@@ -21,10 +21,12 @@
   } = $props();
 
   let activity = $derived(stock.activity ?? []);
-  let counts = $derived(countActivity(activity, postCounts));
+  let counts = $derived(
+    mode === 'messages' ? countChat(activity) : countActivity(activity, postCounts)
+  );
 
   let title = $derived.by(() => {
-    if (mode === 'activity') {
+    if (mode !== 'attendance') {
       return activity.length
         ? `Saved up to ${dayMonth(activity[activity.length - 1].date)}`
         : 'Nothing saved yet';
@@ -75,9 +77,9 @@
           </button>
         {/each}
       </div>
-    {:else if mode === 'activity' && activity.length}
+    {:else if mode !== 'attendance' && activity.length}
       <p>
-        {counts.items} on {counts.days}
+        {#if counts.items}{counts.items} on {counts.days}{:else}Messages of {counts.days}{/if}
       </p>
     {:else if title === 'Nothing saved yet'}
       <p>Choose where to start in Run options.</p>

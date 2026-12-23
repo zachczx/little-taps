@@ -249,6 +249,12 @@ func TestRunDoctorWithFakeADB(t *testing.T) {
 		t.Fatalf("expected healthy doctor run, got %v (%+v)", err, events)
 	}
 
+	// The fake device shows the attendance grid, which a messages run cannot start from.
+	err = Doctor(context.Background(), DoctorOptions{Serial: "test-device", ADBPath: executable, Mode: MessagesMode}, nil)
+	if err == nil || !strings.HasSuffix(err.Error(), ": Chat") {
+		t.Fatalf("expected only the chat to be missing, got %v", err)
+	}
+
 	t.Setenv("SCRAPER_TEST_WM_SIZE", "Physical size: 1080x2400")
 	err = Doctor(context.Background(), DoctorOptions{
 		Serial:  "test-device",

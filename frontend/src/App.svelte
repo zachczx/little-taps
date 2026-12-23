@@ -1,7 +1,14 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
-  import { callGo, isVideo, onFolderDrop, onScrapeEvent, openWebPage } from './bridge.js';
+  import {
+    callGo,
+    isPicture,
+    isVideo,
+    onFolderDrop,
+    onScrapeEvent,
+    openWebPage
+  } from './bridge.js';
   import { opensPicker } from './dateField.js';
   import {
     asSentence,
@@ -16,7 +23,7 @@
     shortDate
   } from './dates.js';
   import Headline from './Headline.svelte';
-  import { isDiagnosticsNote, logText, parseRunLog } from './log.js';
+  import { isDiagnosticsNote, logText, modeName, parseRunLog } from './log.js';
   import NewPhotos from './NewPhotos.svelte';
   import RunReport from './RunReport.svelte';
   import Stocktake from './Stocktake.svelte';
@@ -27,10 +34,10 @@
   import PhotoViewer from './PhotoViewer.svelte';
   import RunSummary from './RunSummary.svelte';
   import { provideContextMenu } from './menu.js';
-  import { takeGaps, todayISO } from './stock.js';
+  import { nextMessages, takeGaps, todayISO } from './stock.js';
   import { checkResult, countPictured, countWarnings, runItem } from './summary.js';
   import { applyTheme, storedTheme } from './theme.js';
-  import { dateOf, folderKey, isPost, modeOf, nameOf, savedFiles } from './unseen.js';
+  import { dateOf, folderKey, isPost, namedBy, nameOf, savedFiles } from './unseen.js';
 
   const SETUP_GUIDE = 'https://github.com/zachczx/little-taps/blob/main/docs/emulator-setup.md';
 
@@ -61,6 +68,7 @@
   let devicesChecked = $state(false);
   let activityOutput = $state('');
   let attendanceOutput = $state('');
+  let messagesOutput = $state('');
   let output = $state('');
   let date = $state(todayISO());
   let startTime = $state('11:00:00');
@@ -105,10 +113,26 @@
   let stockRead = $state('');
   // The day the current run goes back to, which can differ from the form's.
   let runUntil = $state('');
+  // The first and last day of the chat a messages run saves; without a last one it goes
+  // on to the newest message. filledChatFrom is the first day the save folder suggests,
+  // which the next stocktake may change until the owner picks another.
+  let chatFrom = $state('');
+  let chatUntil = $state('');
+  let filledChatFrom = $state('');
+  // Those of the current or last run, and what the form had then.
+  let runChatFrom = $state('');
+  let runChatUntil = '';
+  let formChatFrom = $state('');
+  let formChatUntil = $state('');
+  // Where a messages run stopped at its limit of files, in the scraper's words.
+  let runLimit = $state('');
   let profile = $state('emulator');
   let activityMax = $state(500);
   let attendanceMax = $state(100);
-  let maxItems = $derived(mode === 'activity' ? Number(activityMax) : Number(attendanceMax));
+  let messagesMax = $state(500);
+  let maxItems = $derived(
+    Number({ activity: activityMax, attendance: attendanceMax, messages: messagesMax }[mode])
+  );
   let downloadAttempts = $state(3);
   // The backend takes 0 minutes as off; the UI keeps a switch and remembers the minutes.
   let stallEnabled = $state(true);
@@ -369,6 +393,11 @@
         : 'No day to go back to is set, so the end is not known';
     }
     if (runCheck) return 'Counting the photos of each post; nothing is saved';
+    if (runMode === 'messages') {
+      return runChatUntil
+        ? `Reads up to ${shortDate(runChatUntil)}`
+        : 'Reads up to the newest message';
+    }
     return `The number of ${runPosts ? 'posts' : 'photos'} in the app is not known in advance`;
   });
 
@@ -376,7 +405,8 @@
   // it and shown in the centre pane, so they are not repeated here.
   let outcome = $derived.by(() => {
     if (busy || runCheck || !['finished', 'stopped'].includes(status) || !runMode) return '';
-    const how = `${runMode === 'activity' ? 'Activity' : 'Attendance'} ${status}`;
+    const how = `${modeName(runMode)} ${status}`;
+    if (runLimit) return `${how}. ${humaniseDates(runLimit)}.`;
     return startedLate
       ? `${how}. The app was open on ${shortDate(startedLate)}, so newer days were not read.`
       : how;
@@ -390,7 +420,7 @@
       ? describeStep(
           events.find((event) => event.page && event.current === current)?.message ??
             events.find(
-              ({ kind }) => kind === 'progress' || (kind === 'saved' && runMode === 'activity')
+              ({ kind }) => kind === 'progress' || (kind === 'saved' && runMode !== 'attendance')
             )?.message ??
             ''
         )
@@ -511,9 +541,12 @@
     if (busy) return '';
     // A date or starting point set after the failure is for another run, so Start
     // leads for it.
-    const sameForm = until === formUntil && continueRun === formContinue;
+    const sameForm =
+      mode === 'messages'
+        ? (chatFrom === formChatFrom || chatFrom === filledChatFrom) && chatUntil === formChatUntil
+        : until === formUntil && continueRun === formContinue;
     if (blocker === 'failed' && resume && (mode === 'activity' || sameForm)) return 'again';
-    if (mode === 'activity' || ownerChose) return 'start';
+    if (mode !== 'attendance' || ownerChose) return 'start';
     if (stockLoading) return '';
     if (!shownStock?.attendance.length) return 'start';
     return headlineAction ? 'headline' : '';
@@ -562,7 +595,8 @@
 
   const modes = [
     { id: 'activity', label: 'Activity', title: 'Activity photos (Ctrl+1)' },
-    { id: 'attendance', label: 'Attendance', title: 'Attendance photos (Ctrl+2)' }
+    { id: 'attendance', label: 'Attendance', title: 'Attendance photos (Ctrl+2)' },
+    { id: 'messages', label: 'Messages', title: 'The chat with the school (Ctrl+4)' }
   ];
 
   const sideTabs = [
@@ -678,6 +712,16 @@
         note: 'Open the first unsaved photo in the app first.',
         continueRun: false
       };
+    if (mode === 'messages') {
+      // The run reads from old to new, so the days before the one it was on are done.
+      const from = current || runChatFrom;
+      return {
+        label: `Resume from ${shortDate(from)}`,
+        note: 'Open the chat with the school in the app first. Files already saved are skipped.',
+        continueRun: false,
+        chatFrom: from
+      };
+    }
     const earliest = stock?.attendance?.[0]?.date;
     if (earliest && current && earliest >= current) {
       return {
@@ -712,7 +756,9 @@
         ? ''
         : grid
           ? `The attendance grid is open on ${grid}.`
-          : 'Small Wonder is open on the device.',
+          : mode === 'messages'
+            ? 'The chat with the school is open on the device.'
+            : 'Small Wonder is open on the device.',
       problems,
       rest: items.filter((item) => !problems.includes(item)),
       passed: items.filter((item) => item.status === 'ok').length
@@ -720,12 +766,13 @@
   });
 
   // What in Run options has to be seen to before a run, if anything: it has no save
-  // folder, a device has to be picked from several, or it is an activity run, whose
-  // date and time are set for each one.
+  // folder, a device has to be picked from several, it is an activity run, whose date and
+  // time are set for each one, or it is the first messages run, which needs a first day.
   let optionsNeed = $derived.by(() => {
     if (!formLoaded) return '';
     if (!output.trim()) return 'folder';
     if (mode === 'activity') return 'activity';
+    if (mode === 'messages' && !stockLoading && !shownStock?.activity.length) return 'messages';
     return devicesChecked && !ready && devices.some(({ state }) => state === 'device')
       ? 'device'
       : '';
@@ -746,6 +793,10 @@
     if (mode === 'activity' && feed)
       return feedFrom ? `${feedMonths}, from ${shortDate(feedFrom)}` : feedMonths;
     if (mode === 'activity') return date ? `Photos of ${shortDate(date)}` : '';
+    if (mode === 'messages') {
+      const end = chatUntil ? shortDate(chatUntil) : 'the newest message';
+      return chatFrom ? `From ${shortDate(chatFrom)} to ${end}` : '';
+    }
     const back = until ? `back to ${shortDate(until)}` : '';
     if (continueRun) return `From the oldest saved day${back && `, ${back}`}`;
     return back && back[0].toUpperCase() + back.slice(1);
@@ -764,7 +815,7 @@
     const worked = elapsedSeconds - waitedSeconds;
     if (saved > 0 && worked >= 2 && !question) {
       const rate = worked / saved;
-      const each = runPosts ? 'post' : 'photo';
+      const each = runMode === 'messages' ? 'file' : runPosts ? 'post' : 'photo';
       parts.push(`${rate >= 10 ? Math.round(rate) : rate.toFixed(1)}s / ${each}`);
     }
     return parts.join(' · ');
@@ -860,6 +911,31 @@
     if (src) viewer = { sources: [{ src, label, overlay }], index: 0 };
   }
 
+  // Photos of the chat and of activities are named alike, so one folder must not have both.
+  let sharesFolder = $derived(
+    mode === 'messages' && output.trim() !== '' && folderKey(output) === folderKey(activityOutput)
+  );
+
+  let chatFromPartial = $derived(
+    mode === 'messages' &&
+      Boolean(shownStock?.activity.find((day) => day.date === chatFrom)?.partial)
+  );
+
+  // Puts in the first day the save folder suggests, unless the owner has picked one.
+  function fillChatFrom() {
+    if (mode !== 'messages' || busy) return;
+    if (chatFrom && chatFrom !== filledChatFrom) return;
+    filledChatFrom = nextMessages(shownStock, today);
+    chatFrom = filledChatFrom;
+  }
+
+  // A finished messages run is done with its dates, so the next one starts where it
+  // ended. One that stopped at its limit has the rest of them to go.
+  function releaseChatDates() {
+    filledChatFrom = chatFrom;
+    if (!runLimit) chatUntil = '';
+  }
+
   // A file's path inside a folder, with forward slashes, or '' when it is not in it.
   function insideFolder(file, folder) {
     const root = folder.trim().replaceAll('/', '\\').replace(/\\+$/, '');
@@ -919,11 +995,13 @@
         adbPath = settings.adbPath || '';
         activityOutput = settings.activityOutput || '';
         attendanceOutput = settings.attendanceOutput || '';
+        messagesOutput = settings.messagesOutput || '';
         startTime = settings.startTime || '11:00:00';
         feed = Boolean(settings.activityFeed);
         profile = settings.profile || 'emulator';
         activityMax = settings.activityMax || 500;
         attendanceMax = settings.attendanceMax || 100;
+        messagesMax = settings.messagesMax || 500;
         downloadAttempts = settings.downloadAttempts || 3;
         const loadedStall = settings.stallMinutes ?? 1;
         stallEnabled = loadedStall > 0;
@@ -949,7 +1027,7 @@
         if (settings.sideWidth >= 300 && settings.sideWidth <= 680) {
           sideWidth = settings.sideWidth;
         }
-        output = mode === 'activity' ? activityOutput : attendanceOutput;
+        output = outputOf(mode);
         setupOpen = Boolean(settings.setupOpen);
         setupCollapsed = !setupOpen;
         settingsLoaded = true;
@@ -974,20 +1052,30 @@
     };
   });
 
+  // The save folder of a mode. The one on show is in output, which the owner may change.
+  function outputOf(which) {
+    return {
+      activity: activityOutput,
+      attendance: attendanceOutput,
+      messages: messagesOutput
+    }[which];
+  }
+
   function snapshotSettings() {
-    const nextActivityOutput = mode === 'activity' ? output.trim() : activityOutput.trim();
-    const nextAttendanceOutput = mode === 'attendance' ? output.trim() : attendanceOutput.trim();
+    const folderOf = (which) => (mode === which ? output : outputOf(which)).trim();
     return {
       mode,
       serial: serial.trim(),
       adbPath: adbPath.trim(),
-      activityOutput: nextActivityOutput,
-      attendanceOutput: nextAttendanceOutput,
+      activityOutput: folderOf('activity'),
+      attendanceOutput: folderOf('attendance'),
+      messagesOutput: folderOf('messages'),
       startTime,
       activityFeed: feed,
       profile,
       activityMax: Number(activityMax),
       attendanceMax: Number(attendanceMax),
+      messagesMax: Number(messagesMax),
       downloadAttempts: Number(downloadAttempts),
       stallMinutes,
       pace: Number(pace),
@@ -1048,6 +1136,7 @@
       profile,
       activityMax,
       attendanceMax,
+      messagesMax,
       downloadAttempts,
       stallMinutes,
       pace,
@@ -1106,13 +1195,11 @@
 
   function chooseMode(next) {
     if (busy || next === mode) return;
-    if (mode === 'activity') {
-      activityOutput = output;
-    } else {
-      attendanceOutput = output;
-    }
+    if (mode === 'activity') activityOutput = output;
+    else if (mode === 'attendance') attendanceOutput = output;
+    else messagesOutput = output;
     mode = next;
-    output = next === 'activity' ? activityOutput : attendanceOutput;
+    output = outputOf(next);
     saveSettingsNow();
   }
 
@@ -1304,7 +1391,7 @@
     const key = folderKey(taken.folder);
     const there = new Set(files.map(nameOf));
     const names = unseen[key] ?? [];
-    const kept = names.filter((name) => there.has(name) || modeOf(name) !== taken.mode);
+    const kept = names.filter((name) => there.has(name) || !namedBy(taken.mode, name));
     if (kept.length === names.length) return;
     setUnseen(key, kept);
     saveUnseen(key);
@@ -1358,7 +1445,11 @@
         }
       }
     }
-    if (event.kind === 'progress') noteProgress();
+    if (event.kind === 'progress') {
+      noteProgress();
+      const limit = /^Stopped at the \d+-file limit on \S+; start again to go on/;
+      if (runMode === 'messages') runLimit = limit.exec(event.message)?.[0] ?? runLimit;
+    }
     // The folder comes with the warning just before the error.
     if (event.kind === 'error' && diagnosticsDir) {
       loadFailureShot(diagnosticsDir);
@@ -1402,6 +1493,7 @@
         startedAt: runStartedAt,
         endedAt: Date.now(),
         late: startedLate,
+        limit: runLimit,
         // A check's warnings are the days with photos missing, which its result lists.
         warnings: runCheck ? 0 : countWarnings(events),
         check: runCheck ? checkResult(events) : null,
@@ -1412,6 +1504,7 @@
       summaryDue = event.kind === 'finished';
     }
     if (event.kind === 'finished' && runMode === 'activity') clearFilledFrom();
+    if (event.kind === 'finished' && runMode === 'messages') releaseChatDates();
     // The run Save missing days started is over, so the next one is a daily run again.
     // One that failed or was stopped keeps the date, to carry on.
     if (event.kind === 'finished' && runFilledUntil && runFilledUntil === filledUntil) {
@@ -1443,21 +1536,21 @@
     const wait = Math.max(0, 1500 - (Date.now() - lastPhotoLoadedAt));
     if (wait === 0 && !lastPhotoLoading) {
       const target = lastPhoto?.file;
-      if (target && !isVideo(target)) fetchLastPhotoPreview(target);
+      if (target && isPicture(target)) fetchLastPhotoPreview(target);
       return;
     }
     lastPhotoTimer = setTimeout(
       () => {
         lastPhotoTimer = null;
         const target = lastPhoto?.file;
-        if (target && !isVideo(target)) fetchLastPhotoPreview(target);
+        if (target && isPicture(target)) fetchLastPhotoPreview(target);
       },
       Math.max(50, wait)
     );
   }
 
   function showLastPhoto(file, time) {
-    if (isVideo(file)) {
+    if (!isPicture(file)) {
       // It has no picture to show, and the last photo's would pass for its own.
       lastPhoto = { file, time, src: '' };
       return;
@@ -1573,6 +1666,11 @@
     daysTotal = 0;
     runMode = mode;
     runUntil = mode === 'attendance' ? request.until : '';
+    runChatFrom = mode === 'messages' ? request.date : '';
+    runChatUntil = mode === 'messages' ? request.until : '';
+    formChatFrom = chatFrom;
+    formChatUntil = chatUntil;
+    runLimit = '';
     runChanges = changes;
     runContinue = request.continue;
     formUntil = until;
@@ -1632,9 +1730,9 @@
       serial: serial.trim(),
       adbPath: adbPath.trim(),
       output: output.trim(),
-      date,
+      date: mode === 'messages' ? chatFrom : date,
       startTime,
-      until,
+      until: mode === 'messages' ? chatUntil : until,
       profile,
       maxItems: Number(maxItems),
       downloadAttempts: Number(downloadAttempts),
@@ -1789,7 +1887,7 @@
   function resumeRun() {
     if (!resume || busy) return;
     // Read before feedFrom changes: resume is derived.
-    const { continueRun: nextContinue, feedFrom: nextFrom } = resume;
+    const { continueRun: nextContinue, feedFrom: nextFrom, chatFrom: nextChatFrom } = resume;
     if (nextFrom !== undefined && nextFrom !== feedFrom) {
       feedFrom = nextFrom;
       filledFrom = nextFrom;
@@ -1798,7 +1896,8 @@
     start({
       ...runChanges,
       continue: nextContinue,
-      ...(mode === 'attendance' && { until: runUntil })
+      ...(mode === 'attendance' && { until: runUntil }),
+      ...(mode === 'messages' && { date: nextChatFrom, until: runChatUntil })
     });
   }
 
@@ -1840,6 +1939,10 @@
       feedFrom = chosenDate;
     } else if (mode === 'activity') {
       date = chosenDate;
+    } else if (mode === 'messages') {
+      chatFrom = chosenDate;
+      if (chatFrom === filledChatFrom) filledChatFrom = '';
+      if (chatUntil && chatUntil < chatFrom) chatUntil = '';
     } else {
       until = chosenDate;
       filledUntil = '';
@@ -1863,7 +1966,7 @@
   function pastResult(record) {
     const how = (runOutcomes[record.status] ?? record.status).toLowerCase();
     const why = record.status === 'error' && record.message ? describeFailure(record.message) : '';
-    return `${record.mode === 'attendance' ? 'Attendance' : 'Activity'} ${how}${why ? `: ${why}` : ''}`;
+    return `${modeName(record.mode)} ${how}${why ? `: ${why}` : ''}`;
   }
 
   async function openRun(record) {
@@ -1973,6 +2076,14 @@
         run: () => chooseMode('attendance')
       },
       {
+        id: 'mode-messages',
+        group: 'Mode',
+        label: 'Switch to Messages',
+        keys: 'Ctrl+4',
+        disabled: busy || mode === 'messages',
+        run: () => chooseMode('messages')
+      },
+      {
         id: 'next-gap',
         group: 'Calendar',
         label: 'Jump to the next day to save',
@@ -1985,7 +2096,7 @@
         id: 'activity-view',
         group: 'Calendar',
         label: activityDetails ? 'Switch to the calendar view' : 'Switch to the details view',
-        disabled: mode !== 'activity' || !folderSet,
+        disabled: mode === 'attendance' || !folderSet,
         run: () => showActivityDetails(!activityDetails)
       },
       {
@@ -2160,10 +2271,11 @@
       }
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && (event.key === '1' || event.key === '2')) {
+    const numbered = { 1: 'activity', 2: 'attendance', 4: 'messages' }[event.key];
+    if ((event.ctrlKey || event.metaKey) && numbered) {
       if (!settingsOpen && !busy) {
         event.preventDefault();
-        chooseMode(event.key === '1' ? 'activity' : 'attendance');
+        chooseMode(numbered);
       }
       return;
     }
@@ -2234,7 +2346,7 @@
           <button class="recent-row" type="button" onclick={() => openRun(record)}>
             <span class="recent-dot" aria-hidden="true"></span>
             <span class="recent-main">
-              <strong>{record.mode === 'attendance' ? 'Attendance' : 'Activity'}</strong>
+              <strong>{modeName(record.mode)}</strong>
               <span class="recent-figure">{record.saved} saved</span>
               <span class="recent-figure">{formatElapsed(record.seconds)}</span>
               <span class="recent-meta">
@@ -2628,6 +2740,50 @@
                     {/if}
                   </p>
                 {/if}
+              {:else if mode === 'messages'}
+                <div class="paired-fields">
+                  <label class="field-group" for="chat-from">
+                    <span class="field-label">First day</span>
+                    <input
+                      id="chat-from"
+                      type="date"
+                      {@attach opensPicker}
+                      max={today}
+                      bind:value={chatFrom}
+                      required
+                    />
+                  </label>
+                  <div class="field-group">
+                    <div class="label-row">
+                      <label class="field-label" for="chat-until">
+                        Last day {#if !chatUntil}<span class="optional">optional</span>{/if}
+                      </label>
+                      {#if chatUntil}
+                        <button class="link-button" type="button" onclick={() => (chatUntil = '')}>
+                          Clear
+                        </button>
+                      {/if}
+                    </div>
+                    <div class="date-field" data-empty={chatUntil ? undefined : 'The newest'}>
+                      <input
+                        id="chat-until"
+                        type="date"
+                        {@attach opensPicker}
+                        min={chatFrom}
+                        bind:value={chatUntil}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div class="field-group paired-help">
+                  <p class="help">
+                    {chatFromPartial
+                      ? 'A run stopped part-way through this day, so the next one starts there.'
+                      : chatFrom && chatFrom === filledChatFrom && shownStock?.activity.length
+                        ? 'Starts from the last day saved, which may have had more messages since.'
+                        : 'Saves the messages of these days, with the photos, videos and documents from the staff.'}
+                  </p>
+                </div>
               {:else}
                 <div class="field-group">
                   <div class="label-row">
@@ -2679,7 +2835,9 @@
 
               <div class="field-group">
                 <div class="label-row">
-                  <label class="field-label" for="output">Save photos to</label>
+                  <label class="field-label" for="output">
+                    Save {mode === 'messages' ? 'messages' : 'photos'} to
+                  </label>
                   <span class="optional">or drop a folder</span>
                 </div>
                 <div class="field-action">
@@ -2701,6 +2859,12 @@
                     <Icon name="folder" size={16} />
                   </button>
                 </div>
+                {#if sharesFolder}
+                  <p class="help shares-folder" role="status">
+                    Activity photos are saved here too, and are named like those of the chat. Choose
+                    another folder, so that a run does not take one for the other.
+                  </p>
+                {/if}
               </div>
 
               <div class="settings-summary-bar">
@@ -2755,7 +2919,7 @@
                       <span class="doctor-text">{doctor.title}</span>
                     </strong>
                     {#if doctor.text}<p>{doctor.text}</p>{/if}
-                    {#if preflightShot && doctor.ok}
+                    {#if preflightShot?.overlay.targets.length && doctor.ok}
                       <p class="help">
                         The red marks are the points a run taps. Select the picture to enlarge it.
                       </p>
@@ -2817,7 +2981,9 @@
                     ? `Open Activities in the Android app. The run finds the ${feedFrom ? 'date' : 'month'} in the feed.`
                     : mode === 'activity'
                       ? 'Open the first unsaved activity photo in the Android app.'
-                      : 'Open the attendance grid in the Android app.'}
+                      : mode === 'messages'
+                        ? 'Open the chat with the school in the Android app, under Message.'
+                        : 'Open the attendance grid in the Android app.'}
                 </p>{/if}
               {#if !tipDismissed}
                 <p class="help preflight-tip">
@@ -2952,7 +3118,7 @@
         {#if blocker === 'failed'}
           <div class="blocker failed" role="alert">
             <div class="blocker-text">
-              <h2>{runMode === 'activity' ? 'The activity run' : 'The attendance run'} failed</h2>
+              <h2>The {runMode} run failed</h2>
               <p id="blocker-text">{describeFailure(message)}</p>
               {#if resume}
                 <p class="blocker-hint">{ready ? resume.note : 'Connect a ready device first.'}</p>
@@ -3042,7 +3208,7 @@
             unseen={unseenHere}
             live={busy}
             onView={(photos, index) => (viewer = { photos, index })}
-            onOpenVideo={(path) => {
+            onOpenFile={(path) => {
               markSeen([nameOf(path)]);
               openPath(`${output.trim().replace(/[\\/]+$/, '')}\\${path.replaceAll('/', '\\')}`);
             }}
@@ -3081,6 +3247,7 @@
             placeRunPhotos(next);
             if (next) forgetDeleted(next);
             stockRead = `${mode}|${output.trim()}`;
+            fillChatFrom();
           }}
           onUseDate={pickDateFromStocktake}
           onCopy={(text) => copyText(text)}
@@ -3240,7 +3407,9 @@
                             ? 'Nothing saved yet'
                             : isVideo(lastPhoto.file)
                               ? 'Video'
-                              : 'Loading…'}
+                              : isPicture(lastPhoto.file)
+                                ? 'Loading…'
+                                : 'Document'}
                         </span>
                       {/if}
                     </button>
@@ -3252,7 +3421,8 @@
                         <span class="summary-label">{lastPhoto.time}</span>
                       {:else}
                         <span class="summary-label">
-                          The last {runPosts ? 'post' : 'photo'} saved shows here.
+                          The last {runMode === 'messages' ? 'file' : runPosts ? 'post' : 'photo'} saved
+                          shows here.
                         </span>
                       {/if}
                     </div>
@@ -3361,6 +3531,7 @@
   bind:stallValue
   bind:activityMax
   bind:attendanceMax
+  bind:messagesMax
   bind:downloadAttempts
   bind:photoSource
   bind:adbPath

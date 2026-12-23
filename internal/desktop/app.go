@@ -105,6 +105,7 @@ func (r scrapeRequest) options() (scraper.Options, error) {
 type uiDefaults struct {
 	ActivityOutput   string `json:"activityOutput"`
 	AttendanceOutput string `json:"attendanceOutput"`
+	MessagesOutput   string `json:"messagesOutput"`
 }
 
 const (
@@ -121,6 +122,7 @@ const (
 	minSideWidth        = 300
 	maxSideWidth        = 680
 	maxPreviewBytes     = 20 << 20
+	maxMessagesBytes    = 2 << 20
 )
 
 type appSettings struct {
@@ -129,11 +131,13 @@ type appSettings struct {
 	ADBPath          string  `json:"adbPath"`
 	ActivityOutput   string  `json:"activityOutput"`
 	AttendanceOutput string  `json:"attendanceOutput"`
+	MessagesOutput   string  `json:"messagesOutput"`
 	StartTime        string  `json:"startTime"`
 	ActivityFeed     bool    `json:"activityFeed"`
 	Profile          string  `json:"profile"`
 	ActivityMax      int     `json:"activityMax"`
 	AttendanceMax    int     `json:"attendanceMax"`
+	MessagesMax      int     `json:"messagesMax"`
 	DownloadAttempts int     `json:"downloadAttempts"`
 	StallMinutes     int     `json:"stallMinutes"`
 	Pace             float64 `json:"pace"`
@@ -414,6 +418,7 @@ func (a *App) GetDefaults() uiDefaults {
 	return uiDefaults{
 		ActivityOutput:   filepath.Join(base, "Activity"),
 		AttendanceOutput: filepath.Join(base, "Attendance"),
+		MessagesOutput:   filepath.Join(base, "Messages"),
 	}
 }
 
@@ -425,10 +430,12 @@ func (a *App) defaultSettings() appSettings {
 		ADBPath:          "",
 		ActivityOutput:   defaults.ActivityOutput,
 		AttendanceOutput: defaults.AttendanceOutput,
+		MessagesOutput:   defaults.MessagesOutput,
 		StartTime:        "11:00:00",
 		Profile:          "emulator",
 		ActivityMax:      500,
 		AttendanceMax:    100,
+		MessagesMax:      500,
 		DownloadAttempts: 3,
 		StallMinutes:     1,
 		Pace:             1,
@@ -498,7 +505,8 @@ func (a *App) SetTheme(theme string) error {
 
 func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	result := fallback
-	if loaded.Mode == string(scraper.ActivityMode) || loaded.Mode == string(scraper.AttendanceMode) {
+	switch scraper.Mode(loaded.Mode) {
+	case scraper.ActivityMode, scraper.AttendanceMode, scraper.MessagesMode:
 		result.Mode = loaded.Mode
 	}
 	if s := strings.TrimSpace(loaded.Serial); s != "" {
@@ -510,6 +518,9 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	}
 	if s := strings.TrimSpace(loaded.AttendanceOutput); s != "" {
 		result.AttendanceOutput = s
+	}
+	if s := strings.TrimSpace(loaded.MessagesOutput); s != "" {
+		result.MessagesOutput = s
 	}
 	if s := strings.TrimSpace(loaded.StartTime); s != "" {
 		if _, err := scraper.ParseActivityStart("2025-01-01", s); err == nil {
@@ -527,6 +538,9 @@ func sanitizeSettings(loaded, fallback appSettings) appSettings {
 	}
 	if loaded.AttendanceMax >= 1 && loaded.AttendanceMax <= scraper.MaxItems {
 		result.AttendanceMax = loaded.AttendanceMax
+	}
+	if loaded.MessagesMax >= 1 && loaded.MessagesMax <= scraper.MaxItems {
+		result.MessagesMax = loaded.MessagesMax
 	}
 	if loaded.DownloadAttempts >= 1 && loaded.DownloadAttempts <= scraper.MaxDownloadAttempts {
 		result.DownloadAttempts = loaded.DownloadAttempts
@@ -1096,6 +1110,27 @@ func (a *App) DeleteNoPhotoNote(folder, relPath string) error {
 		return errors.New("target is not a regular file")
 	}
 	return os.Remove(full)
+}
+
+// ReadMessages returns the text file of a day of the chat inside folder, whole or
+// as far as a run got, for the Day tab.
+func (a *App) ReadMessages(folder, relPath string) (string, error) {
+	full, err := resolveInFolder(folder, relPath)
+	if err != nil {
+		return "", err
+	}
+	if !scraper.IsMessagesText(filepath.Base(full)) {
+		return "", errors.New("only the text files of a messages run can be read here")
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxMessagesBytes {
+		return "", errors.New("the messages cannot be shown here; open the file instead")
+	}
+	data, err := os.ReadFile(full)
+	return string(data), err
 }
 
 // RevealInExplorer opens the folder and selects the given saved file in Explorer.

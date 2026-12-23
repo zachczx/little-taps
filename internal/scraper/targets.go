@@ -25,6 +25,10 @@ func TapTargets(mode Mode, profile string) (targets []TapTarget, width, height i
 			{Label: "Previous", X: coords.previous.x, Y: coords.previous.y},
 		}, coords.screen.width, coords.screen.height, nil
 	}
+	if mode == MessagesMode {
+		// It finds everything it taps on the screen as it goes.
+		return []TapTarget{}, activityScreenSize.width, activityScreenSize.height, nil
+	}
 	return []TapTarget{
 		{Label: "Download", X: activityCoordinates.download.x, Y: activityCoordinates.download.y},
 		{Label: "Close", X: activityCoordinates.close.x, Y: activityCoordinates.close.y},
