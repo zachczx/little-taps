@@ -9,6 +9,7 @@
     describeFailure,
     describeGrid,
     describeStep,
+    hasClock,
     countSkippedDays,
     describeEvent,
     humaniseDates,
@@ -16,6 +17,7 @@
     monthName,
     shortDate
   } from './dates.js';
+  import Headline from './Headline.svelte';
   import Stocktake from './Stocktake.svelte';
   import SettingsModal from './SettingsModal.svelte';
   import DayInspector from './DayInspector.svelte';
@@ -23,17 +25,10 @@
   import ContextMenu from './ContextMenu.svelte';
   import PhotoViewer from './PhotoViewer.svelte';
   import { provideContextMenu } from './menu.js';
+  import { takeGaps, todayISO } from './stock.js';
   import { applyTheme, storedTheme } from './theme.js';
 
   const SETUP_GUIDE = 'https://github.com/zachczx/little-taps/blob/main/docs/emulator-setup.md';
-
-  function todayLocalISO() {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
 
   function countRetries(count) {
     return `${count} ${count === 1 ? 'retry' : 'retries'}`;
@@ -49,6 +44,9 @@
     return `${pad2(remMins)}:${pad2(secs)}`;
   }
 
+  // Kept up to date, since the window can stay open past midnight.
+  let today = $state(todayISO());
+
   let mode = $state('activity');
   let serial = $state('emulator-5554');
   let adbPath = $state('');
@@ -60,11 +58,11 @@
   let activityOutput = $state('');
   let attendanceOutput = $state('');
   let output = $state('');
-  let date = $state(todayLocalISO());
+  let date = $state(todayISO());
   let startTime = $state('11:00:00');
   // A feed run (beta) walks the Activities feed and saves whole months.
   let feed = $state(false);
-  let feedMonth = $state(todayLocalISO().slice(0, 7));
+  let feedMonth = $state(todayISO().slice(0, 7));
   // The oldest month a feed run goes back to, or empty for only feedMonth.
   let feedUntil = $state('');
   let feedOldest = $derived(feedUntil || feedMonth);
@@ -80,10 +78,24 @@
   let feedCheck = $state(false);
   let checking = $derived(mode === 'activity' && feed && feedCheck);
   let until = $state('');
-  // The stop date Fill gaps set, until the owner changes it, and the one the
+  // The date Save missing days set, until the owner changes it, and the one the
   // current run started with. That run clears it when it finishes.
-  let filledUntil = '';
+  let filledUntil = $state('');
   let runFilledUntil = '';
+  // What a run was started with beside the form, so Run again asks for the same,
+  // and the form's own date then, to see when the owner changes it.
+  let runChanges = {};
+  let runContinue = $state(false);
+  let formUntil = $state('');
+  let formContinue = $state(false);
+  // The newest day the headline's run was to save, and the older day the app was
+  // open on instead, or ''.
+  let runNewest = '';
+  let startedLate = $state('');
+  // The mode and folder whose stocktake has been read, or could not be.
+  let stockRead = $state('');
+  // The day the current run goes back to, which can differ from the form's.
+  let runUntil = $state('');
   let profile = $state('emulator');
   let activityMax = $state(500);
   let attendanceMax = $state(100);
@@ -286,13 +298,13 @@
   );
   let progressText = $derived.by(() => {
     if (progressPercent !== null) {
-      const end = until ? shortDate(until) : `the start of the ${outputYear} folder`;
+      const end = runUntil ? shortDate(runUntil) : `the start of the ${outputYear} folder`;
       return `Day ${Math.min(daysDone + 1, daysTotal)} of ${daysTotal}, back to ${end}`;
     }
     if (runMode === 'attendance') {
-      return until
+      return runUntil
         ? 'Measuring once the first date is read'
-        : 'No stop date set, so the end is not known';
+        : 'No day to go back to is set, so the end is not known';
     }
     if (runCheck) return 'Counting the photos of each post; nothing is saved';
     return 'The number of photos in the app is not known in advance';
@@ -303,7 +315,10 @@
     if (busy || runCheck || !['finished', 'stopped'].includes(status) || !runMode) return null;
     const photos = `${saved} ${saved === 1 ? 'photo' : 'photos'} saved`;
     const reached = runMode === 'attendance' && current ? `, back to ${dayMonth(current)}` : '';
-    return { title: runOutcomes[status], text: `${photos}${reached}.` };
+    const late = startedLate
+      ? ` The app was open on ${shortDate(startedLate)}, so newer days were not read.`
+      : '';
+    return { title: runOutcomes[status], text: `${photos}${reached}.${late}` };
   });
 
   const runOutcomes = { finished: 'Finished', stopped: 'Stopped', error: 'Failed' };
@@ -315,12 +330,60 @@
       : ''
   );
 
+  // The sides the day being read has a time for, so has a photo to save.
+  let readingSides = $derived.by(() => {
+    const read = events
+      .find((event) => event.page)
+      ?.message.match(/sign-in "(.*?)", sign-out "(.*?)"/);
+    return { signIn: !read || hasClock(read[1]), signOut: !read || hasClock(read[2]) };
+  });
+
   let inspectedRecord = $derived.by(() => {
     if (!selectedDate || !stock) return null;
     if (mode === 'attendance')
       return (stock.attendance ?? []).find((day) => day.date === selectedDate) ?? null;
     return (stock.activity ?? []).find((day) => day.date === selectedDate) ?? null;
   });
+  // The stocktake, once it is of the folder and mode on show.
+  let shownStock = $derived(
+    stock && stock.mode === mode && stock.folder === output.trim() ? stock : null
+  );
+  let gaps = $derived(takeGaps(shownStock, today, { skipWeekends, skipHolidays }));
+
+  // What the headline's button would save: every gap, only today, or nothing.
+  // Activity days have no gaps, since the folder cannot say which days had photos.
+  let headlineAction = $derived(
+    !shownStock?.attendance.length || gaps.pastYear
+      ? ''
+      : gaps.count
+        ? 'gaps'
+        : gaps.todayOpen
+          ? 'today'
+          : ''
+  );
+  // A date or a starting point the owner chose for the next run.
+  let ownerChose = $derived(
+    mode === 'attendance' && (continueRun || (until !== '' && until !== filledUntil))
+  );
+  // Until the folder is read there is no telling which button should lead.
+  let stockLoading = $derived(stockRead !== `${mode}|${output.trim()}`);
+  // The one action that is strong green and that Ctrl+Enter runs: the headline's
+  // button, Start under the options, Run again after a failure, or none.
+  let lead = $derived.by(() => {
+    if (busy) return '';
+    // A date or starting point set after the failure is for another run, so Start
+    // leads for it.
+    const sameForm = until === formUntil && continueRun === formContinue;
+    if (blocker === 'failed' && resume && (mode === 'activity' || sameForm)) return 'again';
+    if (mode === 'activity' || ownerChose) return 'start';
+    if (stockLoading) return '';
+    if (!shownStock?.attendance.length) return 'start';
+    return headlineAction ? 'headline' : '';
+  });
+  let startLabel = $derived(
+    checking ? 'Check photos' : lead === 'start' ? 'Start run' : 'Run with options'
+  );
+
   let inspectedHoliday = $derived(
     (stock?.holidays ?? []).find((day) => day.date === selectedDate)?.name ?? ''
   );
@@ -329,6 +392,11 @@
     selectedDate = next;
     sideTab = next ? 'day' : 'monitor';
   }
+
+  const modes = [
+    { id: 'activity', label: 'Activity', title: 'Activity photos (Ctrl+1)' },
+    { id: 'attendance', label: 'Attendance', title: 'Attendance photos (Ctrl+2)' }
+  ];
 
   const sideTabs = [
     { id: 'monitor', label: 'Run monitor' },
@@ -457,8 +525,11 @@
       parts.push(checking ? `check ${range}` : range);
     } else if (mode === 'activity') parts.push(`${shortDate(date)} from ${startTime}`);
     else {
-      parts.push(continueRun ? 'from the earliest saved date' : "from the app's date");
-      parts.push(until ? `back to ${shortDate(until)}` : 'no stop date');
+      const end = busy ? runUntil : until;
+      parts.push(
+        (busy ? runContinue : continueRun) ? 'from the oldest saved day' : "from the app's date"
+      );
+      parts.push(end ? `back to ${shortDate(end)}` : 'no set end');
     }
     return parts.join(' · ');
   });
@@ -722,7 +793,8 @@
 
   let statusText = $derived(
     {
-      idle: ready ? 'Ready to start' : refreshing ? 'Looking for a device' : 'No device ready',
+      // The centre pane says when there is no device.
+      idle: ready ? 'Ready to start' : devicesChecked ? '' : 'Looking for a device',
       starting: 'Starting',
       running: 'Running',
       stopping: 'Stopping',
@@ -735,6 +807,7 @@
 
   onMount(() => {
     const unsubscribe = onScrapeEvent(handleEvent);
+    const midnight = setInterval(() => (today = todayISO()), 60000);
     const unsubscribeDrop = onFolderDrop((droppedFolder) => {
       if (busy || !droppedFolder) return;
       output = droppedFolder;
@@ -789,6 +862,7 @@
         refreshDevices();
       });
     return () => {
+      clearInterval(midnight);
       if (saveTimer) clearTimeout(saveTimer);
       if (toastNoteTimer) clearTimeout(toastNoteTimer);
       if (lastPhotoTimer) clearTimeout(lastPhotoTimer);
@@ -954,6 +1028,7 @@
 
   // Picks up a device connected while the window was in the background, and clears error highlight.
   function handleWindowFocus() {
+    today = todayISO();
     callGo('ClearTaskbarAlert').catch(() => {});
     if (settingsLoaded && !busy && !refreshing) refreshDevices();
   }
@@ -1048,6 +1123,7 @@
       lastProgressAt = Date.now();
       sinceProgressSeconds = 0;
     }
+    if (event.page === 1 && runNewest && event.current < runNewest) startedLate = event.current;
     if (event.logFile) logFile = event.logFile;
     if (event.diagnosticsDir) diagnosticsDir = event.diagnosticsDir;
     if (event.kind === 'saved') {
@@ -1116,7 +1192,7 @@
       status = event.kind;
       message = event.message;
     }
-    // The run Fill gaps was for is over, so the next one is a daily run again.
+    // The run Save missing days started is over, so the next one is a daily run again.
     // One that failed or was stopped keeps the date, to carry on.
     if (event.kind === 'finished' && runFilledUntil && runFilledUntil === filledUntil) {
       until = '';
@@ -1244,13 +1320,11 @@
 
   // Starts the run straight away: the run checks the screen once itself. When
   // that check fails, the itemised preflight check runs to say what to fix.
-  async function start() {
+  // changes are for this run only and leave the form as it is.
+  async function start(changes = {}) {
     if (busy || !ready) return;
-    await startRun();
-  }
-
-  async function startRun() {
-    if (busy || !ready) return;
+    today = todayISO();
+    const request = { ...runRequest(), ...changes };
     saveSettingsNow();
     if (!setupCollapsed) {
       setupCollapsed = true;
@@ -1272,7 +1346,14 @@
     daysDone = 0;
     daysTotal = 0;
     runMode = mode;
-    runFilledUntil = mode === 'attendance' ? filledUntil : '';
+    runUntil = mode === 'attendance' ? request.until : '';
+    runChanges = changes;
+    runContinue = request.continue;
+    formUntil = until;
+    formContinue = continueRun;
+    runNewest = '';
+    startedLate = '';
+    runFilledUntil = runUntil && runUntil === filledUntil ? filledUntil : '';
     runFeedMonths = mode === 'activity' && feed ? feedMonths : '';
     runCheck = checking;
     if (lastPhotoTimer) {
@@ -1298,7 +1379,7 @@
     diagnosticsDir = '';
     status = 'starting';
     try {
-      await callGo('Start', runRequest());
+      await callGo('Start', request);
       if (status === 'starting') status = 'running';
     } catch (error) {
       status = 'error';
@@ -1379,7 +1460,7 @@
     }
     if (event.current) {
       items.push({
-        label: `Show ${shortDate(event.current)} in the stocktake`,
+        label: `Show ${shortDate(event.current)} in the calendar`,
         action: () => selectDate(event.current)
       });
     }
@@ -1445,19 +1526,42 @@
 
   function resumeRun() {
     if (!resume || busy) return;
-    // Read before continueRun changes: resume is derived.
+    // Read before feedFrom changes: resume is derived.
     const { continueRun: nextContinue, feedFrom: nextFrom } = resume;
-    continueRun = nextContinue;
     if (nextFrom !== undefined) feedFrom = nextFrom;
-    start();
+    // It goes back as far as the run it carries on from.
+    start({
+      ...runChanges,
+      continue: nextContinue,
+      ...(mode === 'attendance' && { until: runUntil })
+    });
   }
 
-  function fillGaps(earliestGap) {
-    if (busy) return;
-    // The same date typed by the owner stays the owner's.
-    if (until !== earliestGap) filledUntil = earliestGap;
-    until = earliestGap;
-    continueRun = false;
+  // Saves what the headline says is left, from today back to the earliest gap. The
+  // date goes into the options too, unless the owner has one of their own there.
+  function saveMissing() {
+    if (busy || !ready || !headlineAction) return;
+    const reach = headlineAction === 'gaps' ? gaps.target : todayISO();
+    if (!until || until === filledUntil) {
+      until = reach;
+      filledUntil = reach;
+    }
+    // The date ends the run, so the limit for runs without one must not cut it short.
+    const newest = gaps.newest;
+    start({ until: reach, continue: false, maxItems: 10000 });
+    // Set after start, which clears it, so Run again does not look for it.
+    runNewest = newest;
+  }
+
+  // What Ctrl+Enter does: whatever is the one strong button.
+  function runLead() {
+    if (busy || !ready) return;
+    if (lead === 'again') resumeRun();
+    else if (lead === 'headline') saveMissing();
+    else if (lead === 'start') start();
+    else if (stockLoading) flashToast('Still reading the save folder');
+    else if (gaps.pastYear && gaps.count) flashToast('Set the day to go back to first');
+    else flashToast('Nothing left to save. Run with options still starts a run.');
   }
 
   function pickDateFromStocktake(chosenDate) {
@@ -1521,18 +1625,48 @@
         : {
             id: 'start',
             group: 'Run',
-            label: checking ? 'Check saved photos' : `Start ${mode} run`,
-            keys: 'Ctrl+Enter',
+            label: checking
+              ? 'Check saved photos'
+              : lead === 'start'
+                ? `Start ${mode} run`
+                : 'Run with options',
+            keys: lead === 'start' ? 'Ctrl+Enter' : '',
             disabled: !ready,
             detail: ready ? '' : 'Connect a ready device first',
-            run: start
+            run: () => start()
           },
+      ...(busy || !headlineAction
+        ? []
+        : [
+            {
+              id: 'save-missing',
+              group: 'Run',
+              label: headlineAction === 'gaps' ? 'Save missing days' : 'Save today',
+              detail: headlineAction === 'gaps' ? `Goes back to ${shortDate(gaps.target)}` : '',
+              keys: lead === 'headline' ? 'Ctrl+Enter' : '',
+              disabled: !ready,
+              run: saveMissing
+            }
+          ]),
+      ...(blocker === 'failed' && resume
+        ? [
+            {
+              id: 'again',
+              group: 'Run',
+              label: resume.label,
+              detail: resume.note,
+              keys: 'Ctrl+Enter',
+              disabled: !ready,
+              run: resumeRun
+            }
+          ]
+        : []),
       {
         id: 'check',
         group: 'Run',
         label: 'Check the device screen',
         detail: 'Preflight check with the points the run will tap',
-        disabled: busy || !serial.trim(),
+        disabled: busy || !ready,
         run: () => {
           setupCollapsed = false;
           runDoctor();
@@ -1571,33 +1705,23 @@
       },
       {
         id: 'next-gap',
-        group: 'Stocktake',
-        label: 'Jump to the next gap',
+        group: 'Calendar',
+        label: 'Jump to the next day to save',
         disabled: mode !== 'attendance' || !folderSet,
         run: () => {
-          if (!stocktakeRef?.nextGap()) flashToast('No gaps in this folder');
-        }
-      },
-      {
-        id: 'fill-gaps',
-        group: 'Stocktake',
-        label: 'Fill gaps',
-        detail: 'Set the stop date to the earliest gap',
-        disabled: busy || mode !== 'attendance' || !folderSet,
-        run: () => {
-          if (!stocktakeRef?.fillAllGaps()) flashToast('No gaps to fill');
+          if (!stocktakeRef?.nextGap()) flashToast('No days left to save in this folder');
         }
       },
       {
         id: 'stocktake-photos',
-        group: 'Stocktake',
-        label: stocktakePhotos ? 'Hide photos in the stocktake' : 'Show photos in the stocktake',
+        group: 'Calendar',
+        label: stocktakePhotos ? 'Hide photos in the calendar' : 'Show photos in the calendar',
         detail: stocktakePhotos ? 'Deletes the small copies kept on this PC' : '',
         run: () => showStocktakePhotos(!stocktakePhotos)
       },
       {
         id: 'months',
-        group: 'Stocktake',
+        group: 'Calendar',
         label: 'Move photos into month folders',
         disabled: busy || !monthFolders || !folderSet,
         detail: monthFolders ? '' : 'Turn on month folders in Settings first',
@@ -1646,14 +1770,14 @@
         id: 'cli',
         group: 'Copy',
         label: 'Copy the CLI command',
-        detail: 'Runs this setup with the command-line scraper',
+        detail: 'Runs these options with the command-line scraper',
         disabled: busy,
         run: copyCLICommand
       },
       {
         id: 'setup',
         group: 'View',
-        label: setupCollapsed ? 'Show setup' : 'Hide setup',
+        label: setupCollapsed ? 'Show run options' : 'Hide run options',
         keys: 'Ctrl+B',
         run: toggleSetup
       },
@@ -1748,7 +1872,7 @@
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       if (!settingsOpen && !busy && ready) {
         event.preventDefault();
-        start();
+        runLead();
       }
       return;
     }
@@ -1848,11 +1972,28 @@
         aria-expanded={!setupCollapsed}
         aria-controls="setup-pane"
         onclick={toggleSetup}
-        title="Toggle setup pane (Ctrl+B)"
+        title="Run options (Ctrl+B)"
       >
         <Icon name="panel" size={18} />
-        <span>Setup</span>
+        <span>Run options</span>
       </button>
+      <div class="mode-switch" role="group" aria-label="What to save">
+        {#each modes as choice (choice.id)}
+          <button
+            type="button"
+            class={{ selected: mode === choice.id }}
+            aria-pressed={mode === choice.id}
+            disabled={busy}
+            onclick={() => chooseMode(choice.id)}
+            title={choice.title}
+          >
+            {#if mode === choice.id}
+              <Icon name="check" size={16} />
+            {/if}
+            {choice.label}
+          </button>
+        {/each}
+      </div>
       <div
         class={[
           'run-state',
@@ -1865,13 +2006,12 @@
         ]}
         role="status"
       >
-        <span class="state-dot"></span>{headerText}
+        {#if headerText}<span class="state-dot"></span>{headerText}{/if}
       </div>
     </div>
 
     {#if busy || setupCollapsed}
-      <div class="topbar-center" aria-label={busy ? 'Active run summary' : 'Current setup summary'}>
-        <strong>{(busy ? runMode : mode) === 'activity' ? 'Activity' : 'Attendance'}</strong>
+      <div class="topbar-center" aria-label={busy ? 'Active run summary' : 'Current run options'}>
         <span class="topbar-meta">{runSummary}</span>
         {#if output.trim()}
           <span class="path-text topbar-path keep-end" title={output}><bdi>{output}</bdi></span>
@@ -1891,16 +2031,16 @@
           <Icon name="stop" size={20} />
           <span>{status === 'stopping' ? 'Stopping…' : 'Stop run'}</span>
         </button>
-      {:else if setupCollapsed}
+      {:else if setupCollapsed && lead === 'start'}
         <button
           class="button primary compact topbar-cta"
           type="button"
-          onclick={start}
+          onclick={() => start()}
           disabled={!ready}
           title="Start run (Ctrl+Enter)"
         >
           <Icon name="play" size={20} />
-          <span>{checking ? 'Check photos' : 'Start run'}</span>
+          <span>{startLabel}</span>
         </button>
       {/if}
       <button
@@ -1945,7 +2085,7 @@
     {#if !setupCollapsed}
       <section id="setup-pane" class="setup" aria-labelledby="setup-heading">
         <div class="setup-heading-row">
-          <h2 id="setup-heading">{busy ? 'Active run setup' : 'Set up a run'}</h2>
+          <h2 id="setup-heading">Run options</h2>
           {#if busy}
             <span class="setup-readonly-pill">Read-only</span>
           {/if}
@@ -1960,36 +2100,6 @@
         >
           <div class="setup-scroll">
             <fieldset disabled={busy}>
-              <div class="field-group">
-                <span class="field-label">Save from</span>
-                <div class="mode-switch" aria-label="Scrape mode">
-                  <button
-                    type="button"
-                    class={{ selected: mode === 'activity' }}
-                    aria-pressed={mode === 'activity'}
-                    onclick={() => chooseMode('activity')}
-                    title="Activity photos (Ctrl+1)"
-                  >
-                    {#if mode === 'activity'}
-                      <Icon name="check" size={16} />
-                    {/if}
-                    Activity photos
-                  </button>
-                  <button
-                    type="button"
-                    class={{ selected: mode === 'attendance' }}
-                    aria-pressed={mode === 'attendance'}
-                    onclick={() => chooseMode('attendance')}
-                    title="Attendance (Ctrl+2)"
-                  >
-                    {#if mode === 'attendance'}
-                      <Icon name="check" size={16} />
-                    {/if}
-                    Attendance
-                  </button>
-                </div>
-              </div>
-
               <div class="field-group">
                 <div class="label-row">
                   <label class="field-label" for="device">Android device</label>
@@ -2035,14 +2145,13 @@
                   </button>
                 </div>
               </div>
-              <div class={['device-note', { problem: devicesChecked && !ready }]} role="status">
-                <span class="tiny-dot"></span>
-                {ready
-                  ? 'Device connected and ready'
-                  : devicesChecked
-                    ? 'No device ready'
-                    : 'Looking for a device'}
-              </div>
+              <!-- A missing device is said once, at the top of the centre pane. -->
+              {#if refreshing && !ready}
+                <div class="device-note" role="status">
+                  <span class="tiny-dot"></span>
+                  Looking for a device
+                </div>
+              {/if}
 
               {#if mode === 'activity'}
                 <div class="field-group">
@@ -2190,7 +2299,7 @@
                 <div class="field-group">
                   <div class="label-row">
                     <label class="field-label" for="until">
-                      Stop at date <span class="optional">optional</span>
+                      Go back to <span class="optional">optional</span>
                     </label>
                     {#if until}
                       <button
@@ -2205,7 +2314,7 @@
                       </button>
                     {/if}
                   </div>
-                  <div class="date-field" data-empty={until ? undefined : 'No stop date'}>
+                  <div class="date-field" data-empty={until ? undefined : 'No set day'}>
                     <input
                       id="until"
                       type="date"
@@ -2225,11 +2334,11 @@
                       bind:checked={continueRun}
                     />
                     <span class="switch-track" aria-hidden="true"></span>
-                    <span class="field-label">Continue from earliest saved date</span>
+                    <span class="field-label">Start from the oldest saved day</span>
                   </label>
                   <p class="help">
                     {continueRun
-                      ? 'Jumps straight back to the oldest saved date in this folder and carries on from there.'
+                      ? 'Jumps straight back to the oldest saved day in this folder and carries on from there.'
                       : 'Off: starts from the date the app shows, usually today.'}
                   </p>
                 </div>
@@ -2391,23 +2500,20 @@
                 </button>
               {:else}
                 <button
-                  class={[
-                    'button primary-cta',
-                    blocker === 'failed' && resume ? 'secondary' : 'primary'
-                  ]}
+                  class={['button primary-cta', lead === 'start' ? 'primary' : 'secondary']}
                   type="submit"
                   disabled={!ready}
                   aria-describedby={blocker === 'device' ? 'blocker-text' : undefined}
                 >
                   <Icon name="play" size={20} />
-                  <span>{checking ? 'Check photos' : 'Start run'}</span>
-                  {#if ready}<kbd>Ctrl+Enter</kbd>{/if}
+                  <span>{startLabel}</span>
+                  {#if ready && lead === 'start'}<kbd>Ctrl+Enter</kbd>{/if}
                 </button>
                 <button
                   class="button secondary"
                   type="button"
                   onclick={runDoctor}
-                  disabled={checkingDoctor || !serial.trim()}
+                  disabled={checkingDoctor || !ready}
                   title="Check the device and the screen a run starts from"
                 >
                   {checkingDoctor ? 'Checking…' : 'Check screen'}
@@ -2421,7 +2527,7 @@
       <button
         class={['pane-splitter', 'split-left', { dragging: draggingSplitter === 'setup' }]}
         type="button"
-        aria-label="Resize setup pane (Left and Right arrows resize, double-click resets)"
+        aria-label="Resize run options (Left and Right arrows resize, double-click resets)"
         title="Drag to resize · Double-click to reset"
         onpointerdown={(event) => startSplitterDrag('setup', event)}
         ondblclick={() => resetSplitter('setup')}
@@ -2523,7 +2629,7 @@
               <div class="blocker-actions">
                 {#if resume}
                   <button
-                    class="button primary"
+                    class={['button', lead === 'again' ? 'primary' : 'secondary']}
                     type="button"
                     disabled={!ready}
                     onclick={resumeRun}
@@ -2582,14 +2688,28 @@
             </div>
           </div>
         {/if}
-        <div class="pane-heading">
-          <h2 id="stock-heading">Stocktake</h2>
-        </div>
+        {#if shownStock}
+          <Headline
+            {mode}
+            stock={shownStock}
+            {gaps}
+            {busy}
+            {ready}
+            action={headlineAction}
+            leads={lead === 'headline'}
+            onSave={saveMissing}
+            onJump={(kind) => stocktakeRef?.jumpToGap(kind)}
+          />
+        {:else}
+          <h2 id="stock-heading" class="visually-hidden">Saved days</h2>
+        {/if}
       {/if}
       <div class="stock-body" hidden={question && busy}>
         <Stocktake
           {mode}
           folder={output}
+          {today}
+          {gaps}
           {current}
           refresh={stockRefresh}
           {monthFolders}
@@ -2600,9 +2720,11 @@
           {selectedDate}
           bind:this={stocktakeRef}
           onSelect={selectDate}
-          onLoaded={(next) => (stock = next)}
-          stopDate={continueRun ? '' : until}
-          onFillGaps={fillGaps}
+          {readingSides}
+          onLoaded={(next) => {
+            stock = next;
+            stockRead = `${mode}|${output.trim()}`;
+          }}
           onUseDate={pickDateFromStocktake}
           onCopy={(text) => copyText(text)}
         />
@@ -2674,7 +2796,7 @@
         {:else}
           <div class="empty-events">
             <strong>No date selected</strong>
-            <p>Click any date in Stocktake to inspect its saved photos and no-photo notes.</p>
+            <p>Select a day in the calendar to see its photos and notes.</p>
           </div>
         {/if}
       </div>
@@ -2784,14 +2906,13 @@
               </p>
               {#if resume}
                 <button
-                  class="button primary compact"
+                  class="button secondary compact"
                   type="button"
                   disabled={!ready}
                   onclick={resumeRun}
                 >
                   {resume.label}
                 </button>
-                {#if !ready}<span class="notice-hint">Connect a ready device to resume.</span>{/if}
               {/if}
               {#if status === 'finished' && output.trim()}
                 <button class="link-button" type="button" onclick={() => openPath(output)}>

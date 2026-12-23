@@ -317,7 +317,6 @@ kbd {
 }
 /* The three panes open on one line, with one inset. */
 .setup-heading-row,
-.pane-heading,
 .side-tabs {
   display: flex;
   align-items: center;
@@ -498,10 +497,6 @@ kbd {
   overflow-y: auto;
   scrollbar-color: var(--color-rule) transparent;
 }
-.pane-heading {
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-}
 @media (max-width: 1100px) {
   .topbar-meta {
     display: none;
@@ -611,8 +606,9 @@ input[type='number'] {
 /* A choice of two: the chosen half is filled and has a tick. */
 .mode-switch {
   display: grid;
+  flex: none;
   gap: 2px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(104px, 1fr));
   padding: 2px;
   border-radius: var(--radius-control);
   background: var(--color-hover);
@@ -623,7 +619,7 @@ input[type='number'] {
   justify-content: center;
   gap: 6px;
   min-height: 28px;
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-3);
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -633,6 +629,9 @@ input[type='number'] {
 }
 .mode-switch button:hover:not(:disabled) {
   color: var(--color-ink);
+}
+.mode-switch button:disabled:not(.selected) {
+  opacity: 0.5;
 }
 .mode-switch button.selected,
 .mode-switch button.selected:hover {
@@ -857,6 +856,15 @@ input.slider:disabled {
     display: none;
   }
 }
+@container (max-width: 280px) {
+  .actions-row .button {
+    padding: 0 var(--space-2);
+    font-size: var(--text-body);
+  }
+  .primary-cta svg {
+    display: none;
+  }
+}
 .icon-button {
   display: inline-flex;
   align-items: center;
@@ -882,15 +890,6 @@ input.slider:disabled {
   font-size: var(--text-caption);
   line-height: 16px;
   overflow-wrap: anywhere;
-}
-.device-note .tiny-dot {
-  background: var(--color-success);
-}
-.device-note.problem .tiny-dot {
-  background: currentColor;
-}
-.device-note.problem {
-  color: var(--color-alert);
 }
 .tiny-dot {
   width: 6px;
@@ -1434,11 +1433,6 @@ input.slider:disabled {
   flex: none;
   margin-top: 3px;
 }
-.notice-hint {
-  font-size: var(--text-caption);
-  line-height: 16px;
-  font-weight: 500;
-}
 .notice.success-message {
   background: var(--color-hover);
   color: var(--color-ink);
@@ -1606,12 +1600,112 @@ input.slider:disabled {
   flex-direction: column;
   gap: var(--space-3);
 }
-/* Attendance keeps to one centred column so the calendar's day cells stay in
-   proportion however wide the pane is dragged. The pane heading moves with it. */
-.stocktake.attendance,
-.stock-pane:has(.stocktake.attendance) > :is(.pane-heading, .blocker) {
+/* One centred column, so the calendar's cells stay in proportion however wide
+   the pane is dragged. */
+.stock-body,
+.stock-pane > :is(.headline, .blocker) {
   max-width: 860px;
   margin-inline: auto;
+}
+/* What is left to save, with the button that saves it. */
+.headline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: 84px;
+  padding: var(--space-3) 0;
+}
+.headline-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-warn-surface);
+  color: var(--color-warn-ink);
+  font-size: var(--text-title);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.headline-badge.settled {
+  background: var(--color-saved);
+  color: var(--color-success);
+}
+.headline-text {
+  flex: 1;
+  min-width: 0;
+}
+.headline h2 {
+  font-size: var(--text-title);
+  line-height: 32px;
+}
+.headline p {
+  margin: 0;
+  color: var(--color-muted);
+}
+.headline-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+.headline-links .link-button {
+  min-height: 24px;
+}
+.headline-links .aside {
+  color: var(--color-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--color-rule);
+  text-underline-offset: 3px;
+}
+.headline-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 var(--space-2);
+}
+.headline-note kbd {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--color-inset);
+  font: inherit;
+}
+.headline .headline-past {
+  flex: 0 1 240px;
+}
+.headline-action {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-muted);
+  font-size: var(--text-caption);
+  line-height: 16px;
+}
+.headline-action .button {
+  min-height: 40px;
+  padding: 0 var(--space-5) 0 var(--space-4);
+  font-size: var(--text-body);
+}
+@container stock (max-width: 460px) {
+  .headline .headline-past {
+    flex-basis: 100%;
+  }
+  .headline {
+    flex-wrap: wrap;
+  }
+  .headline-text {
+    flex-basis: calc(100% - 80px);
+  }
+  .headline-action {
+    flex: 1 0 100%;
+    align-items: stretch;
+    text-align: center;
+  }
 }
 .stock-empty,
 .stock-note {
@@ -1620,21 +1714,37 @@ input.slider:disabled {
   color: var(--color-subtle);
   font-size: var(--text-body);
 }
-.stock-summary {
-  margin: 0;
-  color: var(--color-muted);
-}
-/* The month with a step to each side, then the way back to the latest. */
+/* The month's name is its picker, with its own totals beside it and a step to
+   each side at the end. */
 .calendar-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
+  gap: 0 var(--space-2);
 }
 .calendar-head select {
-  flex: 0 1 168px;
+  flex: none;
+  width: auto;
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--text-card);
+  font-weight: 500;
 }
-.calendar-head .link-button {
+.calendar-head select:hover {
+  background: var(--color-hover);
+}
+.calendar-summary {
+  color: var(--color-muted);
+}
+.calendar-steps {
+  display: flex;
+  align-items: center;
   margin-left: auto;
+}
+.calendar-steps .link-button {
+  margin-right: var(--space-2);
 }
 /* The negative margin cancels the outer border-spacing, so the day cells line
    up with the edges of the blocks above. */
@@ -1645,6 +1755,15 @@ input.slider:disabled {
   border-collapse: separate;
   border-spacing: var(--calendar-gap);
   margin: calc(-1 * var(--calendar-gap));
+}
+/* Weekends a run skips are blank, so they give their width to the other days. */
+.calendar col.blank {
+  width: 36px;
+}
+@container stock (max-width: 460px) {
+  .calendar col.blank {
+    width: 24px;
+  }
 }
 .calendar th {
   padding: 0;
@@ -1673,11 +1792,10 @@ input.slider:disabled {
 .day-button {
   container-type: inline-size;
   position: relative;
-  display: flex;
-  flex-direction: column;
+  display: block;
   width: 100%;
-  height: clamp(52px, calc((100vh - 372px) / var(--weeks, 5)), max(72px, 20cqi));
-  padding: 6px var(--space-2);
+  height: clamp(52px, calc((100vh - 244px) / var(--weeks, 5)), max(72px, 20cqi));
+  padding: 0;
   border: 0;
   border-radius: inherit;
   background: transparent;
@@ -1690,315 +1808,280 @@ input.slider:disabled {
 .day-button:focus-visible {
   z-index: 1;
 }
-/* The whole cell is the mark: the left half is sign-in, the right half is
-   sign-out. A day a run skips, or has not come yet, has no fill. */
-.sides {
+/* The whole cell is the mark: sign-in over sign-out, each with its time. A day a
+   run skips, or has not come yet, has no fill. */
+.halves {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
   gap: 2px;
-  border-radius: inherit;
-  overflow: hidden;
 }
-.calendar td.current .sides,
-.calendar td.selected .sides {
-  inset: 5px;
-  border-radius: 4px;
+.half {
+  --corner: var(--radius-cell);
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 7px var(--space-2);
+  border-radius: 3px;
+  color: var(--color-ink);
 }
-.side {
-  background: var(--color-inset);
+/* Its time is on the number's line. */
+.half:first-child {
+  align-items: flex-start;
+  border-top-left-radius: var(--corner);
+  border-top-right-radius: var(--corner);
+}
+.half:last-child {
+  border-bottom-right-radius: var(--corner);
+  border-bottom-left-radius: var(--corner);
+}
+.half.saved {
+  background: var(--color-saved);
+}
+.half.save {
+  background: var(--color-warn-surface);
+  color: var(--color-warn-ink);
+}
+.half.saving {
+  background: var(--color-inset-hover);
 }
 /* Noted as having no photo: nothing is left to do, so it is not amber. */
-.side.missing {
+.half.noted {
   background: repeating-linear-gradient(
     -45deg,
     var(--color-inset) 0 4px,
     var(--color-hatch) 4px 6px
   );
 }
-.side.empty,
-.sides.gap .side {
-  background: var(--color-warn-surface);
+/* A half with nothing yet is an outline, since a fill means something. */
+.half.open {
+  box-shadow: inset 0 0 0 1px var(--color-rule);
 }
-/* With the setting that shows them, the photos stay toned down, so a month reads as a calendar and a gap is the
-   strongest thing in it. The day under the pointer shows its own in full. */
-.side {
+/* Both halves saved, or both to save, are one block. */
+.half.saved:has(+ .half.saved)::before,
+.half.save:has(+ .half.save)::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -2px;
+  left: 0;
+  height: 2px;
+  background: inherit;
+}
+.half.saved:has(+ .half.saved),
+.half.save:has(+ .half.save) {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.half.saved + .half.saved,
+.half.save + .half.save {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+/* Neighbouring saved days run together, so a gap breaks the line. */
+.half.left {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.half.right {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.half.right::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--calendar-gap));
+  bottom: 0;
+  width: var(--calendar-gap);
+  background: inherit;
+}
+.half.right:has(+ .half.right)::after {
+  bottom: -2px;
+}
+.half-text {
+  position: relative;
+  overflow: hidden;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.half:is(.save, .saving, .noted) .half-text {
+  font-weight: 500;
+}
+/* The word or time says it where it fits, and the icon where it does not. */
+.half svg {
+  display: none;
+  position: relative;
+  flex: none;
+}
+/* An activity day is stronger the closer it comes to the busiest one. */
+.heat {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--color-heat) calc(var(--heat) * 100%), var(--color-saved));
   overflow: hidden;
 }
-.side img {
-  display: block;
+.day-count {
+  position: absolute;
+  right: var(--space-2);
+  bottom: 6px;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--color-ink);
+  font-size: var(--text-caption);
+  line-height: 20px;
+}
+.day-count strong {
+  font-size: var(--text-card);
+  font-variant-numeric: tabular-nums;
+}
+/* The run's day and the selected day keep their ring clear of the fill. */
+.calendar :is(td.current, td.selected) :is(.halves, .heat) {
+  inset: 5px;
+  border-radius: 4px;
+}
+.calendar :is(td.current, td.selected) .half {
+  --corner: 4px;
+}
+/* With the setting that shows them, the photos stay toned down, so a month reads
+   as a calendar and a gap is the strongest thing in it. The day under the pointer
+   shows its own in full. */
+.half img {
+  position: absolute;
+  inset: 0;
+}
+.half img,
+.heat img {
   width: 100%;
   height: 100%;
+  min-width: 0;
+  border-radius: inherit;
   object-fit: cover;
-}
-.side img,
-.strip img {
   opacity: var(--photo-mute);
   filter: saturate(0.6);
 }
-.day-button:is(:hover, :focus-visible, [aria-pressed='true']) .side img,
-.activity-row-button:is(:hover, :focus-visible, [aria-pressed='true']) .strip img {
+.heat img {
+  flex: 1;
+  border-radius: 0;
+}
+:is(.half, .heat) img[hidden] {
+  display: none;
+}
+.day-button:is(:hover, :focus-visible, [aria-pressed='true']) :is(.half, .heat) img {
   opacity: 1;
   filter: none;
 }
-/* The number and the tick keep a ground of their own over a photo. */
-.sides:has(img:not([hidden])) ~ .day-number,
-.sides:has(img:not([hidden])) ~ .day-mark.tick {
-  width: fit-content;
-  margin-left: -5px;
+/* The number, the time and the count keep a ground of their own over a photo. */
+.half:has(img:not([hidden])) :is(.half-text, svg),
+.heat:has(img:not([hidden])) ~ .day-count {
   padding: 0 5px;
   border-radius: var(--radius-full);
   background: var(--color-paper);
 }
-.sides:has(img:not([hidden])) ~ .day-mark.tick {
-  right: 5px;
-  margin: 0;
-  padding: 2px;
+:is(.halves, .heat):has(img:not([hidden])) ~ .day-number {
+  background: var(--color-paper);
 }
-/* A word about one half sits under both, so the split does not cross it. */
-.sides.worded {
-  bottom: 24px;
-}
-.calendar :is(td.current, td.selected) .sides.worded {
-  bottom: 26px;
-}
-.sides.gap,
-.sides.saved:not(:has(img:not([hidden]))) {
-  gap: 0;
-}
-.day-button:hover .sides {
+.day-button:hover :is(.halves, .heat) {
   filter: brightness(0.96);
 }
-:root[data-theme='dark'] .day-button:hover .sides {
+:root[data-theme='dark'] .day-button:hover :is(.halves, .heat) {
   filter: brightness(1.15);
 }
-.day-number,
-.holiday-name,
-.day-mark {
-  position: relative;
-  display: block;
-  line-height: 20px;
-}
 .day-number {
+  position: absolute;
+  top: 4px;
+  left: 3px;
+  min-width: 22px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
   font-size: var(--text-body);
   font-variant-numeric: tabular-nums;
+  line-height: 22px;
+  text-align: center;
 }
-.sides ~ .day-number {
+:is(.halves, .heat) ~ .day-number {
   color: var(--color-ink);
   font-weight: 500;
 }
-/* Muted text would be too faint over the hatch. */
-.sides ~ .holiday-name {
-  color: var(--color-ink);
-}
-/* A saved day is the ordinary case, so its tick is quiet. */
-.day-mark.tick {
-  color: var(--color-muted);
-}
-.sides.gap ~ :is(.day-number, .day-mark) {
-  color: var(--color-warn-ink);
-}
-/* Today is an outlined pill around the number, which fits a cell of any width. */
+/* Today is a filled circle, in ink so that it is not taken for a state. */
 .calendar td.today .day-number {
-  width: fit-content;
-  margin-left: -5px;
-  padding: 0 5px;
-  border-radius: var(--radius-full);
-  box-shadow: inset 0 0 0 1px var(--color-outline);
+  background: var(--color-ink);
+  color: var(--color-paper);
   font-weight: 500;
 }
 .holiday-name {
-  font-size: var(--text-caption);
-  line-height: 16px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.day-mark {
   position: absolute;
-  bottom: 6px;
-  left: var(--space-2);
-  color: var(--color-ink);
+  top: 28px;
+  right: 4px;
+  left: 8px;
   font-size: var(--text-caption);
-  font-weight: 500;
   line-height: 16px;
-  white-space: nowrap;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-.day-mark.end {
-  right: var(--space-2);
-  left: auto;
-}
-.day-mark svg {
-  display: block;
-}
-/* The word says it where it fits, and this mark where it does not. */
-.mark-word ~ svg {
+/* Its place is the times' on a day that has them. The tooltip still names it. */
+:is(.halves, .heat) ~ .holiday-name {
   display: none;
 }
-/* A day with nothing yet is an outline, since a fill means saved. */
-.sides.open {
-  box-shadow: inset 0 0 0 1px var(--color-rule);
-}
-.sides.open .side {
-  background: transparent;
-}
-/* A name cut to a letter says less than none; the day's tooltip has it. */
-@container (max-width: 68px) {
-  .holiday-name {
-    display: none;
-  }
-  .calendar :is(td.current, td.selected) .day-mark:not(.tick) {
-    left: 6px;
-    letter-spacing: -0.02em;
-  }
-}
-/* A noted half says so in words under it, where they fit. */
-.side > svg {
-  display: none;
-}
-/* A narrow cell has no room for a word, but keeps its tick, and a dash for a half
-   noted as having no photo, so the days differ by more than their fill. */
-@container (max-width: 44px) {
-  .side.missing {
-    display: flex;
-    align-items: flex-end;
+/* The number and a time share the top half, and need 72px between them. */
+@container (max-width: 71px) {
+  .half {
+    align-items: center;
     justify-content: center;
-    padding-bottom: 6px;
-    color: var(--color-ink);
+    padding: 0;
   }
-  .side > svg {
-    display: block;
+  .half:first-child {
+    align-items: flex-start;
+    justify-content: flex-end;
+    padding: 7px 4px 0 0;
   }
-  .mark-word,
-  .side img {
+  .half-text,
+  .holiday-name,
+  .day-count span {
     display: none;
   }
-  .mark-word ~ svg {
+  .half svg {
     display: block;
   }
-  /* A missing day has its mark in the middle, and a half-saved one in the half
-     that is missing. */
-  .calendar .day-mark:not(.tick) {
+  .day-count {
+    right: 6px;
+  }
+}
+/* Not enough for a number and an icon side by side. */
+@container (max-width: 44px) {
+  .half:first-child:is(.saved, .saving) svg,
+  .half img {
+    display: none;
+  }
+  .half:first-child {
+    padding: 9px 1px 0 0;
+  }
+  .half:first-child svg {
+    width: 12px;
+    height: 12px;
+  }
+  .day-number {
+    left: 1px;
+  }
+  .day-count {
     right: 0;
     left: 0;
-    display: flex;
     justify-content: center;
-    color: var(--color-warn-ink);
   }
-  .calendar .sides.worded ~ .day-mark:not(.tick) {
-    left: 50%;
+  .day-count strong {
+    font-size: var(--text-body);
   }
-  .calendar .sides.worded ~ .day-mark.first:not(.tick) {
-    right: 50%;
-    left: 0;
-  }
-  .sides:has(img:not([hidden])) ~ .day-number,
-  .sides:has(img:not([hidden])) ~ .day-mark.tick {
-    background: none;
-  }
-  /* The split starts under the number, so it does not cross it. */
-  .sides.worded {
-    bottom: 0;
-    padding-top: 28px;
-    background: var(--color-inset);
-  }
-  .calendar :is(td.current, td.selected) .sides.worded {
-    bottom: 5px;
-    padding-top: 23px;
-  }
-}
-/* Gaps summary: amber while something is missing, quiet when nothing is. */
-.gaps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3) var(--space-3) var(--space-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius-card);
-  background: var(--color-inset);
-}
-.gaps.open {
-  background: var(--color-warn-soft);
-  color: var(--color-warn-ink);
-}
-.gaps-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.gaps-head h3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-2);
-  margin: 0;
-  font-size: var(--text-title);
-  line-height: 32px;
-}
-.gaps-head h3 span {
-  color: var(--color-muted);
-  font-size: var(--text-caption);
-  line-height: 16px;
-  font-weight: 400;
-}
-.gaps.open :is(.gaps-head h3 span, .stock-note) {
-  color: var(--color-warn-muted);
-}
-.gaps .button {
-  background: var(--color-warn-surface);
-  color: var(--color-warn-ink);
-}
-.gaps .button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-warn-ink) 8%, var(--color-warn-surface));
-}
-.gaps .button:disabled {
-  background: color-mix(in srgb, var(--color-warn-ink) 10%, transparent);
-  color: color-mix(in srgb, var(--color-warn-ink) 50%, transparent);
-}
-.gap-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.gap-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 var(--space-3);
-  border: 1px solid color-mix(in srgb, currentColor 65%, transparent);
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: inherit;
-}
-.gap-chip:hover {
-  background: color-mix(in srgb, currentColor 8%, transparent);
-}
-/* Days a run noted as having no photo are not gaps, so they sit beside the
-   chips as words. */
-.gap-aside {
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
-  text-underline-offset: 3px;
-}
-.gap-aside:hover {
-  text-decoration-color: currentColor;
-}
-.gap-hint {
-  margin: 0;
-  font-size: var(--text-caption);
-  line-height: 16px;
-}
-.gap-chip strong {
-  font-variant-numeric: tabular-nums;
 }
 /* Attendance day inspector */
 .day-inspector {
@@ -2135,107 +2218,6 @@ input.slider:disabled {
   font-size: var(--text-caption);
   line-height: 16px;
   font-weight: 500;
-}
-/* Activity days list */
-.activity-days ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.activity-month + .activity-month {
-  margin-top: var(--space-4);
-}
-.activity-month h4 {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-2) var(--space-1);
-  background: var(--color-paper);
-  font-size: var(--text-body);
-  font-weight: 500;
-}
-.activity-month h4 small {
-  color: var(--color-muted);
-  font-size: var(--text-caption);
-  line-height: 16px;
-  font-weight: 500;
-}
-.activity-span {
-  color: var(--color-subtle);
-  font-size: var(--text-caption);
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.activity-days li {
-  border-bottom: 1px solid var(--color-rule);
-}
-.activity-row-button {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) auto minmax(24px, 44px);
-  align-items: center;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-2) var(--space-1);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: inherit;
-  text-align: left;
-}
-.activity-row-button:hover {
-  background: var(--color-hover);
-}
-.activity-days li.selected .activity-row-button {
-  background: var(--color-tonal);
-}
-.activity-days li.current time {
-  color: var(--color-action);
-  font-weight: 500;
-}
-.activity-days li.selected time {
-  font-weight: 500;
-}
-.activity-days time {
-  font-size: var(--text-body);
-}
-.activity-days .bar {
-  height: 8px;
-  border-radius: var(--radius-full);
-  overflow: hidden;
-}
-.activity-days .bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: color-mix(in srgb, var(--color-outline) 55%, transparent);
-}
-.photos .activity-row-button {
-  padding-block: 4px;
-}
-/* As many whole photos as the row has room for: the rest wrap out of sight. */
-.activity-days .strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  height: 54px;
-  overflow: hidden;
-}
-.strip img {
-  width: 72px;
-  height: 54px;
-  border-radius: 4px;
-  background: var(--color-inset);
-  object-fit: cover;
-}
-.activity-days strong {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 .activity-thumbs {
   display: grid;
@@ -2439,6 +2421,12 @@ input.slider:disabled {
   .topbar {
     flex-wrap: wrap;
   }
+  .topbar-actions {
+    margin-left: auto;
+  }
+  .palette-trigger {
+    min-width: 0;
+  }
   .topbar-center {
     order: 3;
     flex-basis: 100%;
@@ -2453,7 +2441,7 @@ input.slider:disabled {
     gap: var(--space-2);
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
-    grid-template-areas: 'setup' 'stock' 'side';
+    grid-template-areas: 'stock' 'setup' 'side';
     /* The panes scroll together under the command bar, which stays. */
     grid-auto-rows: max-content;
     align-content: start;
@@ -2462,9 +2450,6 @@ input.slider:disabled {
   }
   .workspace.setup-collapsed {
     grid-template-areas: 'stock' 'side';
-  }
-  .workspace:has(.blocker.failed) {
-    grid-template-areas: 'stock' 'setup' 'side';
   }
   /* The pane is as wide as the window here, so a crop would lose the face. */
   .last-photo-thumb img {
@@ -2529,7 +2514,9 @@ input.slider:disabled {
    that carry data, such as calendar bars and run state, visible. */
 @media (forced-colors: active) {
   .calendar td.today .day-number {
-    outline: 1px solid CanvasText;
+    forced-color-adjust: none;
+    background: CanvasText;
+    color: Canvas;
   }
   .stock-pane,
   .progress {
@@ -2542,13 +2529,24 @@ input.slider:disabled {
   .palette-trigger,
   .settings-trigger,
   .telemetry-chip,
-  .gap-chip,
-  .activity-row-button,
   .context-menu,
   .modal {
     border: 1px solid ButtonText;
   }
-  .side,
+  .button.primary {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .button.primary:disabled {
+    background: ButtonFace;
+    color: GrayText;
+  }
+  .button.primary:focus-visible {
+    outline-color: CanvasText;
+  }
+  .half,
+  .heat,
   .progress-fill,
   .state-dot,
   .tiny-dot,
@@ -2566,38 +2564,45 @@ input.slider:disabled {
     forced-color-adjust: none;
     background: CanvasText;
   }
-  .activity-days .bar span {
-    forced-color-adjust: none;
-    background: Highlight;
-  }
   .progress-fill {
     background: Highlight;
   }
-  /* A solid fill would fight the text over it, so a bar along the foot of each
+  /* A solid fill would fight the text over it, so a bar down the side of each
      half carries the mark. */
-  .sides {
+  .half,
+  .half:is(.saved, .save, .saving, .noted),
+  .heat {
+    border: 1px solid CanvasText;
+    border-left: 6px solid Canvas;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .half::before,
+  .half::after {
+    content: none !important;
+  }
+  .half.open {
+    border-left-width: 1px;
+    border-left-color: CanvasText;
+  }
+  .headline-badge {
     border: 1px solid CanvasText;
   }
-  .side,
-  .side.photo,
-  .side.missing,
-  .side.empty,
-  .sides.gap .side {
-    border-bottom: 6px solid Canvas;
-    background: Canvas;
+  .half.saved,
+  .heat {
+    border-left-color: Highlight;
   }
-  .side.photo {
-    border-bottom-color: Highlight;
+  .half.save {
+    border-left-color: Mark;
   }
-  .side.missing {
-    border-bottom-color: GrayText;
+  .half.noted {
+    border-left-color: GrayText;
   }
-  .side.empty,
-  .sides.gap .side {
-    border-bottom-color: Mark;
+  .half.saving {
+    border-left-color: CanvasText;
   }
-  .day-mark {
-    bottom: 10px;
+  :is(.halves, .heat) ~ .day-number {
+    left: 8px;
   }
   .calendar td.selected,
   .calendar td.current {

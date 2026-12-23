@@ -104,12 +104,12 @@
                 onchange={(event) => onStocktakePhotos(event.currentTarget.checked)}
               />
               <span class="switch-track" aria-hidden="true"></span>
-              <span class="field-label">Show photos in the stocktake</span>
+              <span class="field-label">Show photos in the calendar</span>
             </label>
             <p class="help">
               {stocktakePhotos
                 ? 'Keeps small copies of the photos on this PC so they load quickly. Turning this off deletes the copies.'
-                : 'Off: shows plain marks and bars. Day details still shows the photos.'}
+                : 'Off: shows plain marks. A day’s details still show its photos.'}
             </p>
           </div>
         </section>

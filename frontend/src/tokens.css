@@ -18,6 +18,9 @@
   --color-inset-hover: #dfe2e0; /* surface container highest */
   /* The lines over a day noted as having no photo. */
   --color-hatch: color-mix(in srgb, var(--color-outline) 25%, var(--color-inset));
+  /* A saved day, and the strongest tone of the busiest activity day. */
+  --color-saved: #e1f0e8;
+  --color-heat: #8ccdb2;
   --color-hover: color-mix(in srgb, var(--color-ink) 7%, transparent);
   --color-ink: #1a1c1b; /* on surface */
   --color-muted: #434846; /* on surface variant */
@@ -108,6 +111,8 @@
   --color-outline: #8d9290;
   --color-rule: #434846;
   --color-rule-subtle: #323534;
+  --color-saved: #20332c;
+  --color-heat: #285a49;
   --color-action: #89d6b9;
   --color-action-hover: #7ec9ae;
   --color-action-ink: #00382a;
@@ -146,6 +151,8 @@
   --color-sheet: #2f3231;
   --color-inset: #373b39;
   --color-inset-hover: #424644;
+  --color-saved: #2f463d;
+  --color-heat: #2c5f4e;
   --color-subtle: #a9afac;
 }
 /* Windows' "Transparency effects" setting turned off. */

@@ -302,6 +302,17 @@ func runAttendance(ctx context.Context, adb *adbClient, undated *undatedPhotos, 
 		if dateKey == previousDate {
 			return fmt.Errorf("attendance date stayed at %s after Previous; stopped to avoid repeating it", dateKey)
 		}
+		// A run that starts outside what it was asked for would save nothing and
+		// still end as finished. The app is left on an old date after every run
+		// that walks back, so say so instead.
+		if page == 0 && hooks.continueFrom.IsZero() {
+			if !until.IsZero() && date.Before(until) {
+				return fmt.Errorf("the app is open on %s, before the requested end date %s; go to the newest day in the app, then run again", dateKey, until.Format("2006-01-02"))
+			}
+			if yearErr := layout.outsideYear(date); yearErr != nil {
+				return yearErr
+			}
+		}
 		if !until.IsZero() && date.Before(until) {
 			adb.emit(Event{Kind: "progress", Message: fmt.Sprintf("Reached %s, before requested end date %s", dateKey, until.Format("2006-01-02")), Current: dateKey})
 			monitor.StopAlert("Attendance reached the requested end date.")

@@ -35,6 +35,16 @@
       .map((entry) => entry.file);
   });
 
+  // The first to last photo time of an activity day, such as "11:00 to 16:45".
+  let span = $derived.by(() => {
+    const clocks = photos
+      .map((file) => photoTime(file)?.slice(0, 5))
+      .filter(Boolean)
+      .sort();
+    const [first, last] = [clocks[0], clocks[clocks.length - 1]];
+    return first === last ? (first ?? '') : `${first} to ${last}`;
+  });
+
   $effect(() => {
     void date;
     note = '';
@@ -71,7 +81,10 @@
 
   function useForRun() {
     onPickDate(date);
-    note = `${mode === 'attendance' ? 'Stop' : 'Run'} date set to ${shortDate(date)}.`;
+    note =
+      mode === 'attendance'
+        ? `The next run goes back to ${shortDate(date)}.`
+        : `Run date set to ${shortDate(date)}.`;
   }
 
   function view(relPath) {
@@ -95,12 +108,17 @@
     ]);
   }
 
-  // "11:00:05 · 3" for an activity photo named 2026-03-14_110005_003.jpg:
-  // its time and its number on the day.
+  // "11:00:05" for an activity photo named 2026-03-14_110005_003.jpg, or ''.
+  function photoTime(file) {
+    const match = /_(\d{2})(\d{2})(\d{2})_\d+\.[a-z]+$/i.exec(file);
+    return match ? match.slice(1).join(':') : '';
+  }
+
+  // "11:00:05 · 3": a photo's time and its number on the day.
   function photoBadge(file, index) {
-    const match = /_(\d{2})(\d{2})(\d{2})_(\d+)\.[a-z]+$/i.exec(file);
-    if (!match) return String(index + 1);
-    return `${match[1]}:${match[2]}:${match[3]} · ${Number(match[4])}`;
+    const time = photoTime(file);
+    if (!time) return String(index + 1);
+    return `${time} · ${Number(/_(\d+)\.[a-z]+$/i.exec(file)[1])}`;
   }
 </script>
 
@@ -140,7 +158,7 @@
 
   <div class="inspector-actions">
     <button class="button secondary compact" type="button" disabled={busy} onclick={useForRun}>
-      {mode === 'attendance' ? 'Use as stop date' : 'Use as photo date'}
+      {mode === 'attendance' ? 'Run back to this day' : 'Use as photo date'}
     </button>
     {#if busy}<span class="help">Available when the run ends.</span>{/if}
   </div>
@@ -207,7 +225,9 @@
     </div>
   {:else if photos.length}
     <div class="inspector-actions">
-      <p class="help">{photos.length} photo{photos.length === 1 ? '' : 's'} saved for this date.</p>
+      <p class="help">
+        {photos.length} photo{photos.length === 1 ? '' : 's'}{span ? `, ${span}` : ''}
+      </p>
       <button class="link-button" type="button" onclick={() => view(photos[0])}>View all</button>
       <button class="link-button" type="button" onclick={() => reveal(photos[0])}>
         Reveal in Explorer
