@@ -99,7 +99,7 @@ kbd {
   justify-content: space-between;
   gap: var(--space-3);
   min-height: 44px;
-  padding: 4px var(--space-4) 4px var(--space-3);
+  padding: 6px var(--space-4) 6px var(--space-5);
 }
 .topbar-left {
   display: flex;
@@ -124,6 +124,7 @@ kbd {
 .topbar-path {
   flex: 1 1 auto;
   min-width: 0;
+  color: var(--color-subtle);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -161,8 +162,8 @@ kbd {
   color: var(--color-ink);
 }
 .rail-toggle.active {
-  background: var(--color-tonal);
-  color: var(--color-tonal-ink);
+  background: var(--color-hover);
+  color: var(--color-ink);
 }
 .palette-trigger,
 .settings-trigger {
@@ -399,14 +400,16 @@ kbd {
   mask-image: linear-gradient(to top, transparent, #000 var(--space-4));
 }
 .stock-pane.asking {
-  padding-top: var(--space-4);
+  padding: var(--space-4);
 }
 .stock-pane {
   container: stock / inline-size;
   grid-area: stock;
-  padding: var(--space-1) var(--space-4) var(--space-4);
+  padding: var(--space-2) var(--space-6) var(--space-5);
+  border: 1px solid var(--color-edge);
   border-radius: var(--radius-pane);
   background: var(--color-paper);
+  box-shadow: var(--shadow-sheet);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -427,7 +430,12 @@ kbd {
 }
 .side-tabs {
   gap: var(--space-1);
-  padding: 0 var(--space-2);
+  margin: 0 var(--space-4);
+  border-bottom: 1px solid var(--color-rule);
+}
+/* Its word starts where the pane's content does. */
+.side-tab:first-child {
+  margin-left: calc(-1 * var(--space-2));
 }
 .side-tab {
   position: relative;
@@ -456,11 +464,11 @@ kbd {
   content: '';
   position: absolute;
   right: var(--space-2);
-  bottom: 0;
+  bottom: -5px;
   left: var(--space-2);
-  height: 3px;
-  border-radius: 3px;
-  background: var(--color-secondary);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-ink);
 }
 /* One bar for all the tabs, anchored to the open one, so it slides between them
    and follows a badge that changes a tab's width. */
@@ -478,11 +486,11 @@ kbd {
     content: '';
     position: absolute;
     right: calc(anchor(--open-tab right) + var(--space-2));
-    bottom: anchor(--open-tab bottom);
+    bottom: -1px;
     left: calc(anchor(--open-tab left) + var(--space-2));
-    height: 3px;
-    border-radius: 3px;
-    background: var(--color-secondary);
+    height: 2px;
+    border-radius: 2px;
+    background: var(--color-ink);
     pointer-events: none;
   }
 }
@@ -533,7 +541,7 @@ kbd {
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding: var(--space-2) var(--space-4) var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-3);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -591,6 +599,11 @@ input:focus,
 select:focus {
   border-color: var(--color-focus);
 }
+/* The focus is on a part of these, so the field does not get the ring by itself. */
+input:is([type='date'], [type='month'], [type='time']):focus-within {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
 input:disabled,
 select:disabled {
   border-color: var(--color-rule);
@@ -640,24 +653,24 @@ input[type='number'] {
   font-size: var(--text-body);
   text-overflow: ellipsis;
 }
-/* One of a few modes: the chosen one is filled and has a tick. The tick sits in
-   side padding every button has, so no label moves when the choice changes. */
+/* One of a few modes: the chosen one is raised out of the group and has a tick. The
+   tick sits in side padding every button has, so no label moves when the choice
+   changes. The clear border keeps the whole height to press and shows less of it. */
 .mode-switch {
   display: grid;
   flex: none;
-  gap: 2px;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
-  padding: 2px;
   border-radius: var(--radius-button);
   background: var(--color-hover);
 }
 .mode-switch button {
-  min-height: 28px;
-  padding: 0 28px;
-  border: 0;
+  min-height: var(--control);
+  padding: 0 25px;
+  border: 3px solid transparent;
   border-radius: var(--radius-button);
   background: transparent;
+  background-clip: padding-box;
   color: var(--color-muted);
   font-weight: 500;
   white-space: nowrap;
@@ -678,8 +691,11 @@ input[type='number'] {
 }
 .mode-switch button.selected,
 .mode-switch button.selected:hover {
-  background: var(--color-tonal);
-  color: var(--color-tonal-ink);
+  background-color: var(--color-chosen);
+  color: var(--color-ink);
+}
+.mode-switch button.selected svg {
+  color: var(--color-action);
 }
 /* A field with its button inside, at the end. */
 .field-action {
@@ -690,11 +706,11 @@ input[type='number'] {
 }
 .field-action .icon-button {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-button);
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
 }
 .icon-button.working svg {
   animation: toast-spin 800ms linear infinite;
@@ -732,7 +748,8 @@ input[type='number'] {
   font-variant-numeric: tabular-nums;
 }
 input.slider {
-  height: 24px;
+  height: var(--control);
+  margin-block: -4px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1020,7 +1037,7 @@ input.slider:disabled {
   color: var(--color-action);
   font-size: var(--text-body);
   font-weight: 500;
-  line-height: 24px;
+  line-height: var(--control);
   cursor: pointer;
 }
 .doctor-rest ul {
@@ -1056,22 +1073,25 @@ input.slider:disabled {
   margin-bottom: var(--space-2);
 }
 /* Run Monitor */
-/* A run's step and progress are the one filled block. The figures sit under it
-   on the canvas, and show alone between runs. */
-.run-card:not(:has(*)) {
-  display: none;
-}
-.run-card {
+/* One sheet holds a run: its last photo, how far it has got or how it ended, and its
+   figures. The step and progress are the one filled block in it. */
+.run-sheet {
   flex: none;
   margin-bottom: var(--space-3);
+  overflow: hidden;
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  box-shadow: var(--shadow-sheet);
+}
+.run-card:not(:has(*)) {
+  display: none;
 }
 .progress {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-bottom: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-card);
   background: var(--color-run);
   color: var(--color-run-ink);
 }
@@ -1127,11 +1147,13 @@ input.slider:disabled {
   }
 }
 .run-summary {
-  display: flex;
-  flex: none;
-  margin-bottom: var(--space-3);
+  display: grid;
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+  align-items: end;
   justify-content: space-between;
   gap: var(--space-3);
+  padding: 10px var(--space-4);
 }
 .summary-label {
   display: block;
@@ -1152,6 +1174,7 @@ input.slider:disabled {
 @container (max-width: 379px) {
   .run-summary {
     gap: var(--space-2);
+    padding-inline: var(--space-3);
   }
   .run-summary strong {
     font-size: var(--text-card);
@@ -1164,7 +1187,7 @@ input.slider:disabled {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
-  margin: 0 0 var(--space-3);
+  margin: calc(-1 * var(--space-1)) var(--space-4) 10px;
   color: var(--color-subtle);
   font-size: var(--text-caption);
   line-height: 16px;
@@ -1178,11 +1201,11 @@ input.slider:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-2);
 }
 .telemetry-chip {
-  min-height: 28px;
-  padding: 0 10px;
+  min-height: var(--control);
+  padding: 0 var(--space-3);
   border: 1px solid var(--color-outline);
   border-radius: var(--radius-button);
   background: transparent;
@@ -1200,8 +1223,6 @@ input.slider:disabled {
   color: var(--color-tonal-ink);
 }
 .last-photo {
-  flex: none;
-  margin-bottom: var(--space-3);
   min-width: 0;
 }
 .last-photo > div {
@@ -1209,7 +1230,7 @@ input.slider:disabled {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-3);
-  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-4);
 }
 .last-photo .path-text {
   min-width: 0;
@@ -1229,10 +1250,13 @@ input.slider:disabled {
   height: clamp(96px, 22vh, 200px);
   padding: 0;
   border: 0;
-  border-radius: var(--radius-card);
   background: var(--color-inset);
   overflow: hidden;
   cursor: zoom-in;
+}
+/* The sheet cuts off a ring outside it. */
+.last-photo-thumb:focus-visible {
+  outline-offset: -3px;
 }
 .last-photo-thumb:disabled {
   cursor: default;
@@ -1471,12 +1495,9 @@ input.slider:disabled {
 .answer span {
   color: var(--color-muted);
 }
-/* The new photos, above the calendar, which gives up the height they take. */
-.stock-pane:has(.new-photos) {
-  --above: 408px;
-}
+/* The new photos, above the calendar. */
 .new-photos {
-  max-width: 860px;
+  max-width: 960px;
   margin: 0 auto var(--space-3);
 }
 .new-photos-head {
@@ -1523,10 +1544,12 @@ input.slider:disabled {
 .new-photos-day > .link-button {
   position: sticky;
   left: 0;
-  min-height: 24px;
-  padding: 0;
+  margin-block: -4px;
   font-size: var(--text-caption);
   line-height: 16px;
+}
+.new-photos-day > .link-button:focus-visible {
+  outline-offset: -3px;
 }
 .new-photo {
   position: relative;
@@ -1574,6 +1597,12 @@ input.slider:disabled {
   flex: 1 1 100%;
   margin: 0;
 }
+/* On a run's sheet it is a row across the top. */
+.run-sheet .notice {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
 /* How a run ended is what the owner comes back for. */
 .notice.outcome p {
   display: flex;
@@ -1587,8 +1616,14 @@ input.slider:disabled {
   margin-top: 3px;
 }
 .notice.success-message {
-  background: var(--color-hover);
+  background: transparent;
   color: var(--color-ink);
+}
+.run-sheet .notice:is(.success-message, .past-result:not(.failed)) {
+  border-bottom: 1px solid var(--color-rule-subtle);
+}
+.run-sheet .notice:is(.success-message, .past-result) svg {
+  color: var(--color-success);
 }
 .event-heading {
   display: flex;
@@ -1612,6 +1647,9 @@ input.slider:disabled {
   border: 0;
   background: transparent;
   padding: 0;
+  /* As tall to press as a button, in the space of a line. */
+  min-height: var(--control);
+  margin-block: -6px;
   color: var(--color-action);
   font-size: var(--text-body);
   font-weight: 500;
@@ -1657,7 +1695,7 @@ input.slider:disabled {
 }
 .event-list li {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto 16px;
   align-items: start;
   gap: var(--space-2);
   padding: 6px 0;
@@ -1686,7 +1724,12 @@ input.slider:disabled {
   background: var(--color-inset);
 }
 .log-day-title {
+  color: var(--color-muted);
   overflow-wrap: anywhere;
+}
+.log-day-title strong,
+.log-day.attention .log-day-title {
+  color: var(--color-ink);
 }
 .log-day.attention > .log-day-head .event-icon {
   background: var(--color-warn-surface);
@@ -1703,8 +1746,8 @@ input.slider:disabled {
   transform: rotate(90deg);
 }
 .log-day > ol {
-  margin: 0 0 var(--space-2) 9px;
-  padding: 0 24px 0 var(--space-3);
+  margin: 0 0 var(--space-1) 9px;
+  padding: 0 0 0 var(--space-3);
   border-left: 1px solid var(--color-rule);
   list-style: none;
 }
@@ -1805,7 +1848,7 @@ input.slider:disabled {
    the pane is dragged. */
 .stock-body,
 .stock-pane > :is(.headline, .blocker) {
-  max-width: 860px;
+  max-width: 960px;
   margin-inline: auto;
 }
 /* What is left to save, with the button that saves it. */
@@ -1821,24 +1864,25 @@ input.slider:disabled {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 64px;
-  height: 64px;
-  background: var(--color-warn-surface);
-  color: var(--color-warn-ink);
-  clip-path: var(--badge-gaps);
-  font-size: var(--text-title);
+  min-width: 68px;
+  height: 68px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--color-tally);
+  color: var(--color-tally-ink);
+  font-size: var(--text-tally);
   font-variation-settings: var(--font-round);
   font-weight: 500;
-}
-.headline-badge.today {
-  clip-path: var(--badge-today);
 }
 .headline-badge.settled {
   background: var(--color-tonal);
   color: var(--color-tonal-ink);
 }
-.headline-badge.settled:not(.today) {
-  clip-path: var(--badge-done);
+/* Every day before today is saved, but today is still open. */
+.headline-badge.today {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--color-tonal);
+  color: var(--color-action);
 }
 .headline-text {
   flex: 1;
@@ -1859,7 +1903,7 @@ input.slider:disabled {
   gap: 0 var(--space-3);
 }
 .headline-links .link-button {
-  min-height: 24px;
+  margin-block: -3px;
 }
 .headline-links .aside {
   color: var(--color-muted);
@@ -1898,6 +1942,18 @@ input.slider:disabled {
   padding: 0 var(--space-5) 0 var(--space-4);
   font-size: var(--text-body);
 }
+/* Room for the three links in one line beside the button. */
+@container stock (max-width: 560px) {
+  .headline {
+    gap: var(--space-2) var(--space-3);
+  }
+  .headline-badge {
+    min-width: 60px;
+    height: 60px;
+    padding: 0 var(--space-2);
+    font-size: var(--text-hero);
+  }
+}
 @container stock (max-width: 460px) {
   .headline .headline-past {
     flex-basis: 100%;
@@ -1910,7 +1966,8 @@ input.slider:disabled {
     line-height: 32px;
   }
   .headline-text {
-    flex-basis: calc(100% - 80px);
+    /* Beside a tile with up to three digits. */
+    flex-basis: calc(100% - 100px);
   }
   .headline-action {
     flex: 1 0 100%;
@@ -1960,7 +2017,7 @@ input.slider:disabled {
   align-items: center;
 }
 /* The totals go under the month, so that the view switch keeps its line. */
-@container stock (max-width: 520px) {
+@container stock (max-width: 480px) {
   .activity .calendar-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -1986,18 +2043,18 @@ input.slider:disabled {
 .view-switch {
   display: flex;
   flex: none;
-  gap: 2px;
-  padding: 2px;
   border-radius: var(--radius-button);
   background: var(--color-hover);
 }
 .view-switch .icon-button {
-  height: 28px;
+  width: 36px;
+  border-width: 3px;
+  background-clip: padding-box;
 }
 .view-switch .selected,
 .view-switch .selected:hover {
-  background: var(--color-tonal);
-  color: var(--color-tonal-ink);
+  background-color: var(--color-chosen);
+  color: var(--color-ink);
 }
 /* The activity days as a list: the date, how many photos as a bar or the photos
    themselves, the first and last time, and the number. */
@@ -2099,7 +2156,7 @@ input.slider:disabled {
 /* The negative margin cancels the outer border-spacing, so the day cells line
    up with the edges of the blocks above. */
 .calendar {
-  --calendar-gap: 4px;
+  --calendar-gap: 5px;
   width: calc(100% + 2 * var(--calendar-gap));
   table-layout: fixed;
   border-collapse: separate;
@@ -2114,6 +2171,9 @@ input.slider:disabled {
   .calendar col.blank {
     width: 24px;
   }
+  .calendar th:nth-child(n + 6) {
+    text-indent: 0;
+  }
 }
 .calendar th {
   padding: 0;
@@ -2121,20 +2181,35 @@ input.slider:disabled {
   font-size: var(--text-caption);
   line-height: 16px;
   font-weight: 500;
+  text-align: left;
+  text-indent: var(--space-2);
 }
 .calendar td {
   padding: 0;
   border-radius: var(--radius-cell);
 }
-/* The date being run and the selected date get a ring, with the fill set in
-   from it. The strong green is the run's. */
+/* The date being run and the selected date get a ring around them, in the gap to the
+   next day. The strong green is the run's. */
 .calendar td.current {
   outline: 3px solid var(--color-action);
-  outline-offset: -3px;
+  outline-offset: 1px;
 }
 .calendar td.selected {
   outline: 3px solid var(--color-ink);
-  outline-offset: -3px;
+  outline-offset: 1px;
+}
+/* The working days with nothing in them keep a faint place, so a month has its
+   shape and a day still to come does not look like a hole in it. */
+.calendar td:nth-child(-n + 5) .day-button:not(:has(.halves, .heat)) {
+  background: color-mix(in srgb, var(--color-ink) 2.5%, transparent);
+}
+.calendar td .day-button:not(:has(.halves, .heat)):hover {
+  background: var(--color-hover);
+}
+/* The new photos take their place above the month, with a scrollbar when there are
+   many. */
+.stock-pane:has(.new-photos) {
+  --above: 403px;
 }
 /* The weeks share the height the window has left, so a month fits without
    scrolling and does not leave a gap under it. A narrow pane keeps them short,
@@ -2144,7 +2219,11 @@ input.slider:disabled {
   position: relative;
   display: block;
   width: 100%;
-  height: clamp(52px, calc((100vh - var(--above, 256px)) / var(--weeks, 5)), max(72px, 20cqi));
+  height: clamp(
+    52px,
+    calc((100vh - var(--above, 239px)) / var(--weeks, 5) - var(--calendar-gap)),
+    max(72px, 28cqi)
+  );
   padding: 0;
   border: 0;
   border-radius: inherit;
@@ -2152,11 +2231,17 @@ input.slider:disabled {
   color: var(--color-muted);
   text-align: left;
 }
-.day-button:hover {
-  background: var(--color-hover);
-}
+/* Inside the cell, clear of the rings around it, and drawn over its fill. */
 .day-button:focus-visible {
-  z-index: 1;
+  outline-offset: -3px;
+}
+.day-button:focus-visible::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+  content: '';
 }
 /* The whole cell is the mark: sign-in over sign-out, each with its time. A day a
    run skips, or has not come yet, has no fill. */
@@ -2168,7 +2253,6 @@ input.slider:disabled {
   gap: 2px;
 }
 .half {
-  --corner: var(--radius-cell);
   position: relative;
   display: flex;
   align-items: flex-end;
@@ -2181,19 +2265,20 @@ input.slider:disabled {
 /* Its time is on the number's line. */
 .half:first-child {
   align-items: flex-start;
-  border-top-left-radius: var(--corner);
-  border-top-right-radius: var(--corner);
+  border-top-left-radius: var(--radius-cell);
+  border-top-right-radius: var(--radius-cell);
 }
 .half:last-child {
-  border-bottom-right-radius: var(--corner);
-  border-bottom-left-radius: var(--corner);
+  border-bottom-right-radius: var(--radius-cell);
+  border-bottom-left-radius: var(--radius-cell);
 }
 .half.saved {
   background: var(--color-saved);
 }
 .half.save {
-  background: var(--color-warn-surface);
-  color: var(--color-warn-ink);
+  border: 1.5px solid var(--color-slot-edge);
+  background: var(--color-slot);
+  color: var(--color-slot-ink);
 }
 .half.saving {
   background: var(--color-inset-hover);
@@ -2210,47 +2295,19 @@ input.slider:disabled {
 .half.open {
   box-shadow: inset 0 0 0 1px var(--color-rule);
 }
-/* Both halves saved, or both to save, are one block. */
-.half.saved:has(+ .half.saved)::before,
-.half.save:has(+ .half.save)::before {
-  content: '';
-  position: absolute;
-  right: 0;
-  bottom: -2px;
-  left: 0;
-  height: 2px;
-  background: inherit;
+/* A day with nothing saved is one open slot. */
+.halves:has(.half.save + .half.save) {
+  gap: 0;
 }
-.half.saved:has(+ .half.saved),
 .half.save:has(+ .half.save) {
+  border-bottom: 0;
   border-bottom-right-radius: 0;
   border-bottom-left-radius: 0;
 }
-.half.saved + .half.saved,
 .half.save + .half.save {
+  border-top: 0;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
-}
-/* Neighbouring saved days run together, so a gap breaks the line. */
-.half.left {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.half.right {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.half.right::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: calc(-1 * var(--calendar-gap));
-  bottom: 0;
-  width: var(--calendar-gap);
-  background: inherit;
-}
-.half.right:has(+ .half.right)::after {
-  bottom: -2px;
 }
 .half-text {
   position: relative;
@@ -2293,14 +2350,6 @@ input.slider:disabled {
 .day-count strong {
   font-size: var(--text-card);
   font-variant-numeric: tabular-nums;
-}
-/* The run's day and the selected day keep their ring clear of the fill. */
-.calendar :is(td.current, td.selected) :is(.halves, .heat) {
-  inset: 5px;
-  border-radius: 4px;
-}
-.calendar :is(td.current, td.selected) .half {
-  --corner: 4px;
 }
 /* With the setting that shows them, the photos stay toned down, so a month reads
    as a calendar and a gap is the strongest thing in it. The day under the pointer
@@ -2356,7 +2405,6 @@ input.slider:disabled {
   font-size: var(--text-body);
   font-variant-numeric: tabular-nums;
   line-height: 22px;
-  text-align: center;
 }
 :is(.halves, .heat) ~ .day-number {
   color: var(--color-ink);
@@ -2373,7 +2421,7 @@ input.slider:disabled {
 .new-mark {
   position: absolute;
   top: 26px;
-  left: 10px;
+  left: 7px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -2387,7 +2435,7 @@ input.slider:disabled {
 }
 /* Over a photo, the mark has a ground of its own. */
 :is(.halves, .heat):has(img:not([hidden])) ~ .new-mark {
-  left: 6px;
+  left: 3px;
   padding: 0 4px;
   border-radius: var(--radius-full);
   background: var(--color-paper);
@@ -2430,6 +2478,7 @@ input.slider:disabled {
   background: var(--color-ink);
   color: var(--color-paper);
   font-weight: 500;
+  text-align: center;
 }
 .holiday-name {
   position: absolute;
@@ -2489,7 +2538,7 @@ input.slider:disabled {
     left: 1px;
   }
   .new-mark {
-    left: 7px;
+    left: 5px;
   }
   .day-count {
     right: 0;
@@ -2771,8 +2820,9 @@ input.slider:disabled {
   background: var(--color-hover);
 }
 .settings-tabs button[aria-selected='true'] {
-  background: var(--color-tonal);
-  color: var(--color-tonal-ink);
+  background: var(--color-chosen);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-chosen);
 }
 .modal-body {
   padding: 0 var(--space-4) var(--space-6);
@@ -2802,9 +2852,18 @@ input.slider:disabled {
 .settings-section > fieldset:last-child > :last-child {
   margin-bottom: 0;
 }
-/* What a finished run added. */
+/* What a finished run added. It is taller than Settings, so that a note under a
+   month's days is in sight. */
+.summary-dialog,
+.summary-dialog .modal {
+  max-height: min(92vh, 780px);
+}
 .summary-dialog {
   width: min(600px, calc(100vw - 48px));
+}
+.summary-dialog .headline-badge {
+  min-width: 52px;
+  height: 52px;
 }
 .summary-dialog .modal-header {
   align-items: center;
@@ -2826,7 +2885,7 @@ input.slider:disabled {
 .summary-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
   padding-inline: var(--space-6);
 }
 .summary-body > * {
@@ -2941,7 +3000,7 @@ input.slider:disabled {
   grid-template-columns: 56px minmax(0, 1fr);
   gap: var(--space-3);
   width: 100%;
-  padding: 4px var(--space-2);
+  padding: 6px var(--space-2);
   border: 0;
   border-radius: var(--radius-cell);
   background: transparent;
@@ -3027,6 +3086,11 @@ input.slider:disabled {
       minmax(290px, 1fr)
       8px
       minmax(290px, min(var(--side-w, 400px), 33.5vw));
+  }
+}
+@media (max-width: 1100px) {
+  .stock-pane {
+    padding-inline: var(--space-4);
   }
 }
 /* Leaves room beside it for a check's button. */
@@ -3142,9 +3206,11 @@ input.slider:disabled {
     background: CanvasText;
     color: Canvas;
   }
-  .stock-pane,
-  .progress {
+  .stock-pane {
     border: 1px solid CanvasText;
+  }
+  .progress {
+    border-bottom: 1px solid CanvasText;
   }
   .button,
   .mode-switch button,
@@ -3217,21 +3283,13 @@ input.slider:disabled {
     background: Canvas;
     color: CanvasText;
   }
-  .half::before,
-  .half::after {
-    content: none !important;
-  }
   .half.open {
     border-left-width: 1px;
     border-left-color: CanvasText;
   }
-  /* Its shape would cut the border off. */
   .headline-badge,
-  .headline-badge.today,
-  .headline-badge.settled:not(.today) {
+  .run-sheet {
     border: 1px solid CanvasText;
-    border-radius: var(--radius-full);
-    clip-path: none;
   }
   .half.saved,
   .heat {
@@ -3278,6 +3336,16 @@ input.slider:disabled {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
+  }
+  .mode-switch button.selected:hover {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .mode-switch button.selected svg {
+    color: HighlightText;
+  }
+  .view-switch .icon-button {
+    border-width: 1px;
   }
 }
 
@@ -3383,7 +3451,7 @@ input.slider:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
+  height: var(--control);
   border: 0;
   background: transparent;
   color: #ecf2ed;
@@ -3391,7 +3459,7 @@ input.slider:disabled {
   font-variant-numeric: tabular-nums;
 }
 .viewer-zoom-button {
-  width: 30px;
+  width: var(--control);
   font-size: var(--text-card);
   line-height: 1;
 }
@@ -3529,14 +3597,14 @@ input.slider:disabled {
 }
 .run-when {
   margin-bottom: var(--space-2);
-  line-height: 24px;
+  line-height: 20px;
 }
 .history-head {
   margin-bottom: var(--space-2);
 }
 /* Nothing is left to do about a past run, so only a failure is coloured. */
 .notice.past-result {
-  background: var(--color-hover);
+  background: transparent;
   color: var(--color-ink);
 }
 .notice.past-result.failed {
@@ -3666,9 +3734,7 @@ input.slider:disabled {
     transition-duration: 80ms;
   }
   .headline-badge {
-    transition:
-      clip-path var(--spring),
-      background-color 200ms ease;
+    transition: background-color 200ms ease;
   }
   .headline-badge.settled svg {
     animation: badge-tick var(--spring);

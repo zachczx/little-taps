@@ -165,7 +165,10 @@
                 />
               </span>
               <span class="log-day-title">
-                {dayTitle(row, live && row.date === current)}
+                <strong>{shortDate(row.date)}</strong>{dayTitle(
+                  row,
+                  live && row.date === current
+                ).slice(shortDate(row.date).length)}
                 {#if row.attention}<span class="visually-hidden">(needs a look)</span>{/if}
               </span>
               <time>{row.time}</time>
