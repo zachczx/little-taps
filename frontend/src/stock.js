@@ -80,8 +80,38 @@ export function takeGaps(stock, today, settings) {
   return gaps;
 }
 
+// The files of an activity day or a day of the chat: its photos and videos, and the
+// documents of the chat.
+export function filesOn(day) {
+  return (day?.photos ?? 0) + (day?.documents?.length ?? 0);
+}
+
+// The day a messages run should start from, going by the save folder: the first one a
+// run stopped in, else the last one saved, which may have had more messages since. An
+// empty folder has none, and gets the start of this month or of the folder's own year.
+export function nextMessages(stock, today) {
+  const year = stock?.year ? String(stock.year) : '';
+  const days = (stock?.activity ?? []).filter((day) => day.date.startsWith(year));
+  const next = days.find((day) => day.partial) ?? days.at(-1);
+  if (next) return next.date;
+  return year && year !== today.slice(0, 4) ? `${year}-01-01` : `${today.slice(0, 7)}-01`;
+}
+
 function plural(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+// What days of the chat hold: the days, and "34 photos, 12 documents", or nothing where
+// they have only text.
+export function countChat(days) {
+  const photos = days.reduce((sum, day) => sum + day.photos, 0);
+  const documents = days.reduce((sum, day) => sum + (day.documents?.length ?? 0), 0);
+  return {
+    days: plural(days.length, 'day'),
+    items: [photos && plural(photos, 'photo'), documents && plural(documents, 'document')]
+      .filter(Boolean)
+      .join(', ')
+  };
 }
 
 // What activity days hold: "166 photos" and the 14 days they are on, or the posts

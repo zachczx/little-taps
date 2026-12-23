@@ -161,6 +161,15 @@ func TestCLIAndAppPrepareSameScrape(t *testing.T) {
 				MonthFolders: true, Continue: true, AlertPhoto: true,
 			},
 		},
+		{
+			name: "messages",
+			args: []string{"messages", "--output", "chat", "--until", "2026-12-20", "--max-files", "50", "2026-12-01"},
+			request: scrapeRequest{
+				Mode: "messages", Serial: "emulator-5554", Output: "chat", StartTime: "11:00:00",
+				Date: "2026-12-01", Until: "2026-12-20", Profile: "emulator", MaxItems: 50,
+				DownloadAttempts: 3, StallMinutes: 1, Alert: "toast",
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			options, _, err := cli.ParseScrapeArgs(test.args)
@@ -299,6 +308,8 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	custom.ADBPath = "C:\\tools\\adb.exe"
 	custom.ActivityOutput = "C:\\photos\\activity"
 	custom.AttendanceOutput = "C:\\photos\\attendance"
+	custom.MessagesOutput = "C:\\photos\\messages"
+	custom.MessagesMax = 800
 	custom.Profile = "pixel8" // legacy alias should normalize to pixel8pro
 	custom.Alert = "sound"
 	custom.StallMinutes = 5
@@ -320,9 +331,53 @@ func TestAppLoadAndSaveSettings(t *testing.T) {
 	loaded := app.LoadSettings()
 	if loaded.Mode != "attendance" || loaded.Serial != "device-42" || loaded.ADBPath != "C:\\tools\\adb.exe" ||
 		loaded.ActivityOutput != "C:\\photos\\activity" || loaded.AttendanceOutput != "C:\\photos\\attendance" ||
+		loaded.MessagesOutput != "C:\\photos\\messages" || loaded.MessagesMax != 800 ||
 		loaded.Profile != "pixel8pro" || loaded.Alert != "sound" || loaded.StallMinutes != 5 || loaded.Pace != 1.5 ||
 		loaded.PhotoSource != "recompressed" || !loaded.IncludeWeekends || !loaded.MonthFolders || !loaded.IncludeHolidays || !loaded.Continue || !loaded.ActivityFeed || !loaded.StocktakePhotos || !loaded.PostCounts || !loaded.ActivityDetails || !loaded.AlertPhoto || !loaded.SetupOpen {
 		t.Fatalf("saved settings did not round-trip cleanly: %+v", loaded)
+	}
+}
+
+func TestMessagesSettingsHaveDefaultsForAnOlderFile(t *testing.T) {
+	defaults := (&App{}).defaultSettings()
+	if filepath.Base(defaults.MessagesOutput) != "Messages" || defaults.MessagesOutput == defaults.ActivityOutput {
+		t.Fatalf("messages need a folder of their own, got %q", defaults.MessagesOutput)
+	}
+	older := sanitizeSettings(appSettings{Mode: "attendance"}, defaults)
+	if older.MessagesOutput != defaults.MessagesOutput || older.MessagesMax != 500 {
+		t.Fatalf("settings without messages fields = %q, %d", older.MessagesOutput, older.MessagesMax)
+	}
+	if got := sanitizeSettings(appSettings{Mode: "messages"}, defaults).Mode; got != "messages" {
+		t.Fatalf("mode = %q, want messages", got)
+	}
+}
+
+func TestAppReadMessagesReadsOnlyTheTextOfAChat(t *testing.T) {
+	folder := t.TempDir()
+	for name, text := range map[string]string{
+		"2026-12-16_messages.txt":            "whole",
+		"12/2026-12-17_messages-partial.txt": "partial",
+		"notes.txt":                          "private",
+	} {
+		file := filepath.Join(folder, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := &App{}
+	if text, err := app.ReadMessages(folder, "2026-12-16_messages.txt"); err != nil || text != "whole" {
+		t.Fatalf("whole day = %q, %v", text, err)
+	}
+	if text, err := app.ReadMessages(folder, "12/2026-12-17_messages-partial.txt"); err != nil || text != "partial" {
+		t.Fatalf("partial day = %q, %v", text, err)
+	}
+	for _, path := range []string{"notes.txt", "../2026-12-16_messages.txt", "2026-12-18_messages.txt"} {
+		if text, err := app.ReadMessages(folder, path); err == nil {
+			t.Fatalf("%s was read: %q", path, text)
+		}
 	}
 }
 

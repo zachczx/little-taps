@@ -18,6 +18,9 @@ func TestTapTargetsFollowProfiles(t *testing.T) {
 	if err != nil || activity[0].Label != "Download" {
 		t.Fatalf("activity targets = %v %v", activity, err)
 	}
+	if messages, _, _, err := TapTargets(MessagesMode, ""); err != nil || messages == nil || len(messages) != 0 {
+		t.Fatalf("a messages run has no set points, got %v %v", messages, err)
+	}
 	for _, target := range append(emulator, activity...) {
 		if target.X <= 0 || target.X >= w || target.Y <= 0 || target.Y >= h {
 			t.Fatalf("target %v is off the %dx%d screen", target, w, h)

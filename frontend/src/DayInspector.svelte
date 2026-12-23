@@ -1,12 +1,14 @@
 <script>
   import Icon from './Icon.svelte';
-  import { callGo, isVideo, photoURL } from './bridge.js';
+  import { callGo, isPicture, isVideo, photoURL } from './bridge.js';
   import { longDate, shortDate } from './dates.js';
   import { useContextMenu } from './menu.js';
+  import { isPage, nameOf } from './unseen.js';
 
   // The details of one stocktake date, shown in the side pane: its photos,
-  // its no-photo notes, and actions on them. record is the attendance day or
-  // activity day from the stocktake, or null when nothing is saved for date. isNew
+  // its no-photo notes, and actions on them, and for a day of the chat its documents and
+  // text. record is the attendance day or activity day from the stocktake, or null when
+  // nothing is saved for date. isNew
   // says whether a photo had not been looked at before this day was opened.
   let {
     mode,
@@ -31,14 +33,53 @@
 
   let photos = $derived.by(() => {
     if (!record) return [];
-    if (mode === 'activity') return record.files ?? [];
+    if (mode !== 'attendance') return record.files ?? [];
     return [record.signIn, record.signOut]
       .filter((entry) => entry?.status === 'photo' && entry.file)
       .map((entry) => entry.file);
   });
 
-  // Pictures of the day's posts as the app showed them, for the teacher's text.
-  let posts = $derived(mode === 'activity' ? (record?.posts ?? []) : []);
+  // Pictures of the day's posts, or of the announcements in the chat, as the app showed
+  // them, for the teacher's text.
+  let posts = $derived(
+    mode === 'activity'
+      ? (record?.posts ?? [])
+      : mode === 'messages'
+        ? (record?.documents ?? []).filter(isPage)
+        : []
+  );
+  let documents = $derived(
+    mode === 'messages' ? (record?.documents ?? []).filter((path) => !isPage(path)) : []
+  );
+
+  // The day's messages: the whole day, or as far as a run got.
+  let textFile = $derived(mode === 'messages' ? record?.text || record?.partial || '' : '');
+  let text = $state('');
+  let textProblem = $state('');
+  $effect(() => {
+    // Every stocktake, since a run writes the file again.
+    void record;
+    if (!textFile) {
+      text = '';
+      textProblem = '';
+      return;
+    }
+    let stale = false;
+    callGo('ReadMessages', folder.trim(), textFile).then(
+      (read) => {
+        if (stale) return;
+        // Its first line says the day and the time zone, which the pane has no need of.
+        text = read.replace(/^Messages of .*\r?\n\s*/, '').trimEnd();
+        textProblem = '';
+      },
+      (failure) => {
+        if (stale) return;
+        text = '';
+        textProblem = String(failure);
+      }
+    );
+    return () => (stale = true);
+  });
 
   let videoCount = $derived(photos.filter(isVideo).length);
 
@@ -67,6 +108,7 @@
     void date;
     note = '';
     failed = {};
+    text = '';
   });
 
   function fullFilePath(relPath) {
@@ -99,15 +141,16 @@
 
   function useForRun() {
     onPickDate(date);
-    note =
-      mode === 'attendance'
-        ? `The next run goes back to ${shortDate(date)}.`
-        : `Run date set to ${shortDate(date)}.`;
+    note = {
+      attendance: `The next run goes back to ${shortDate(date)}.`,
+      activity: `Run date set to ${shortDate(date)}.`,
+      messages: `The next run starts from ${shortDate(date)}.`
+    }[mode];
   }
 
   // The photo viewer steps through the photos; a video opens in the default app.
   function view(relPath) {
-    if (isVideo(relPath)) {
+    if (!isPicture(relPath)) {
       onOpenPath(fullFilePath(relPath));
       return;
     }
@@ -117,7 +160,7 @@
 
   function photoMenu(event, relPath) {
     openMenu(event, [
-      ...(isVideo(relPath) ? [] : [{ label: 'View', action: () => view(relPath) }]),
+      ...(!isPicture(relPath) ? [] : [{ label: 'View', action: () => view(relPath) }]),
       { label: 'Open in the default app', action: () => onOpenPath(fullFilePath(relPath)) },
       { label: 'Reveal in Explorer', action: () => reveal(relPath) },
       { label: 'Copy path', action: () => onCopy(fullFilePath(relPath)) }
@@ -134,13 +177,22 @@
 
   // "11:00:05" for an activity photo named 2026-03-14_110005_003.jpg, or ''.
   function photoTime(file) {
-    const match = /_(\d{2})(\d{2})(\d{2})_(?:\d+|post(?:-\d+)?)\.[a-z0-9]+$/i.exec(file);
+    const match = /^\d{4}-\d{2}-\d{2}_(\d{2})(\d{2})(\d{2})_(?:\d+[._]|post(?:-\d+)?\.)/i.exec(
+      nameOf(file)
+    );
     return match ? match.slice(1).join(':') : '';
   }
 
-  // "11:00:05 · 3": a photo's time and its number on the day.
+  // "Medicine Form.pdf" from 2026-12-21_165901_001_Medicine Form.pdf.
+  function documentName(file) {
+    return nameOf(file).replace(/^\S+?_\d{6}_\d+_/, '');
+  }
+
+  // "11:00:05 · 3": a photo's time and its number on the day. The app gives messages one
+  // time to the minute.
   function photoBadge(file, index) {
     const time = photoTime(file);
+    if (mode === 'messages') return time.slice(0, 5);
     if (!time) return String(index + 1);
     return `${time} · ${Number(/_(\d+)\.[a-z0-9]+$/i.exec(file)[1])}`;
   }
@@ -175,13 +227,19 @@
 {#snippet postPictures()}
   {#if posts.length}
     <div class="inspector-actions">
-      <p class="help">{posts.length} post{posts.length === 1 ? '' : 's'}, with the text</p>
+      <p class="help">
+        {#if mode === 'messages'}
+          {posts.length} announcement page{posts.length === 1 ? '' : 's'}
+        {:else}
+          {posts.length} post{posts.length === 1 ? '' : 's'}, with the text
+        {/if}
+      </p>
     </div>
     <div class="activity-thumbs posts">
       {#each posts as file (file)}
         {@render thumb(
           file,
-          `Post at ${photoTime(file).slice(0, 5)}`,
+          `${mode === 'messages' ? 'Announcement' : 'Post'} at ${photoTime(file).slice(0, 5)}`,
           360,
           'activity-thumb',
           photoTime(file).slice(0, 5)
@@ -194,12 +252,57 @@
 {#snippet notSaved()}
   {#each record?.notSaved ?? [] as file (file)}
     <div class="inspector-actions">
-      <p class="help" title={file}>A video could not be saved. The note says which and why.</p>
+      <p class="help" title={file}>
+        A {mode === 'messages' ? 'file' : 'video'} could not be saved. The note says which and why.
+      </p>
       <button class="link-button" type="button" onclick={() => onOpenPath(fullFilePath(file))}>
         Open note
       </button>
     </div>
   {/each}
+{/snippet}
+
+<!-- What the chat has beside its photos and videos. -->
+{#snippet chatRest()}
+  {#if documents.length}
+    <ul class="day-documents" aria-label="Documents">
+      {#each documents as file (file)}
+        <li>
+          <button
+            type="button"
+            title={file}
+            onclick={() => onOpenPath(fullFilePath(file))}
+            oncontextmenu={(event) => photoMenu(event, file)}
+          >
+            <Icon name="document" size={20} />
+            <span>{documentName(file)}</span>
+            {#if isNew(file)}<span class="new-badge">New</span>{/if}
+            <time>{photoTime(file).slice(0, 5)}</time>
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+  {#if textFile}
+    <div class="inspector-actions day-messages-head">
+      <h3>Messages</h3>
+      <button class="link-button" type="button" onclick={() => onOpenPath(fullFilePath(textFile))}>
+        Open file
+      </button>
+    </div>
+    {#if record?.partial}
+      <p class="help">
+        {record.text
+          ? 'A later run stopped part-way through this day. This is what an earlier one read.'
+          : 'A run stopped part-way through this day.'} Start a run from this day for the rest.
+      </p>
+    {/if}
+    {#if textProblem}
+      <p class="help">{textProblem}</p>
+    {:else}
+      <p class="day-messages">{text}</p>
+    {/if}
+  {/if}
 {/snippet}
 
 <div class="day-inspector" role="region" aria-labelledby="inspector-title">
@@ -215,7 +318,11 @@
 
   <div class="inspector-actions">
     <button class="button secondary compact" type="button" disabled={busy} onclick={useForRun}>
-      {mode === 'attendance' ? 'Run back to this day' : 'Use as photo date'}
+      {{
+        attendance: 'Run back to this day',
+        activity: 'Use as photo date',
+        messages: 'Start from this day'
+      }[mode]}
     </button>
     {#if busy}<span class="help">Available when the run ends.</span>{/if}
   </div>
@@ -305,10 +412,16 @@
         {@render thumb(file, file, 240, 'activity-thumb', photoBadge(file, index))}
       {/each}
     </div>
+    {@render chatRest()}
   {:else}
     {@render postPictures()}
-    <p class="slot-empty">No activity photos saved for this date.</p>
+    {#if mode === 'activity'}
+      <p class="slot-empty">No activity photos saved for this date.</p>
+    {:else if !record}
+      <p class="slot-empty">No messages saved for this date.</p>
+    {/if}
     {@render notSaved()}
+    {@render chatRest()}
   {/if}
 
   {#if note}<p class="stock-note" role="status">{note}</p>{/if}

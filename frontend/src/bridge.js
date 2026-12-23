@@ -39,3 +39,8 @@ export function photoURL(kind, folder, path, width, keep = false) {
 export function isVideo(path) {
   return /\.(mp4|mov|3gp)$/i.test(path);
 }
+
+// Whether the window can show a saved file itself. Others open in the default app.
+export function isPicture(path) {
+  return /\.(jpe?g|png|gif)$/i.test(path);
+}

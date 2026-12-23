@@ -1329,6 +1329,18 @@ func TestMessagesNeedsTheChatOpen(t *testing.T) {
 	}
 }
 
+func TestCheckChatOpen(t *testing.T) {
+	if err := checkChatOpen([]byte(newFakeChat(t, sampleChat()).dump())); err != nil {
+		t.Fatalf("an open chat: %v", err)
+	}
+	if err := checkChatOpen([]byte(`<hierarchy><node resource-id="` + chatSpinnerID + `"/></hierarchy>`)); err == nil || !strings.Contains(err.Error(), "loading") {
+		t.Fatalf("a chat behind the spinner: %v", err)
+	}
+	if err := checkChatOpen([]byte(`<hierarchy/>`)); err == nil || !strings.Contains(err.Error(), "not on screen") {
+		t.Fatalf("another screen: %v", err)
+	}
+}
+
 func TestTimeZoneOfTheDevice(t *testing.T) {
 	for output, want := range map[string]string{"GMT\n+0000\n": "2026-12-23 13:00", "Asia/Singapore\n+0800\n": "2026-12-23 05:00", "\n+0800\n": "2026-12-23 05:00", "Odd/Zone\n+0530\n": "2026-12-23 07:30"} {
 		adb := &adbClient{runFn: func(context.Context, ...string) ([]byte, error) { return []byte(output), nil }}

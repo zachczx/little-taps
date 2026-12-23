@@ -47,7 +47,7 @@
   <div class="run-summary">
     <div>
       <span class="summary-label">
-        {posts || savedPosts(events) ? 'Posts' : 'Photos'} saved
+        {mode === 'messages' ? 'Files' : posts || savedPosts(events) ? 'Posts' : 'Photos'} saved
       </span>
       <strong>{saved}</strong>
     </div>

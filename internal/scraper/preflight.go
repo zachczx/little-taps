@@ -1,6 +1,7 @@
 package scraper
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -235,6 +236,21 @@ func dismissANRIfPresent(ctx context.Context, adb *adbClient) error {
 	return nil
 }
 
+// checkChatOpen reports a screen that a messages run cannot start from.
+func checkChatOpen(data []byte) error {
+	if bytes.Contains(data, []byte(`resource-id="`+chatSpinnerID+`"`)) {
+		return errors.New("the app is still loading; check again in a moment")
+	}
+	screen, err := parseChatScreen(data)
+	if err != nil {
+		return err
+	}
+	if !screen.chat {
+		return errors.New("the chat is not on screen; in Small Wonder open Message, then the chat with the school")
+	}
+	return nil
+}
+
 // DoctorOptions selects the device and mode that Doctor checks.
 type DoctorOptions struct {
 	Serial  string
@@ -324,6 +340,17 @@ func Doctor(ctx context.Context, options DoctorOptions, report func(Event)) erro
 				recordFail("Foreground app", wrongAppError(pkg, options.Mode))
 			} else {
 				recordOK("Foreground app", pkg)
+				if options.Mode == MessagesMode {
+					data, err := adb.dumpUI(ctx)
+					if err == nil {
+						err = checkChatOpen(data)
+					}
+					if err != nil {
+						recordFail("Chat", err)
+					} else {
+						recordOK("Chat", "open")
+					}
+				}
 			}
 
 			if options.Mode == AttendanceMode {

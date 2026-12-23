@@ -3,15 +3,23 @@
   import Icon from './Icon.svelte';
   import { callGo, photoURL } from './bridge.js';
   import { dayInMonth, longDate, monthName, shortDate } from './dates.js';
-  import { countActivity, expects, isoDate, isWeekend, shiftDate } from './stock.js';
+  import {
+    countActivity,
+    countChat,
+    expects,
+    filesOn,
+    isoDate,
+    isWeekend,
+    shiftDate
+  } from './stock.js';
   import { useContextMenu } from './menu.js';
 
-  // The calendar of what the save folder holds, for both modes. refresh changes
+  // The calendar of what the save folder holds, for every mode. refresh changes
   // whenever the folder may have changed, such as after a save. gaps is what
   // takeGaps found in the same stocktake. monthFolders offers to move files into
   // month folders; busy disables mutations. photos shows the saved photos behind
   // the marks, and postCounts the number of posts beside that of the photos.
-  // details lists the activity days in place of the calendar, and
+  // details lists the days of an activity or the chat in place of the calendar, and
   // onDetails asks for one or the other. skipWeekends and skipHolidays say which
   // attendance days a run expects. newDays are the ones the last run added to.
   let {
@@ -131,7 +139,7 @@
 
   // Opens on the month of the run's current date, else the latest saved date.
   function defaultMonth(result) {
-    const days = (mode === 'activity' ? result?.activity : result?.attendance) ?? [];
+    const days = (mode === 'attendance' ? result?.attendance : result?.activity) ?? [];
     return monthOf((busy && current) || days[days.length - 1]?.date);
   }
 
@@ -166,7 +174,7 @@
   let holidays = $derived(new Map((stock?.holidays ?? []).map((day) => [day.date, day.name])));
   let byDate = $derived(
     new Map(
-      ((mode === 'activity' ? stock?.activity : stock?.attendance) ?? []).map((day) => [
+      ((mode === 'attendance' ? stock?.attendance : stock?.activity) ?? []).map((day) => [
         day.date,
         day
       ])
@@ -295,14 +303,20 @@
     return `${count} ${word}${count === 1 ? '' : 's'}`;
   }
 
+  function countDays(days) {
+    return mode === 'messages' ? countChat(days) : countActivity(days, postCounts);
+  }
+
   // Beside the month's name, so the headline's total is not taken for the month's.
   let monthSummary = $derived.by(() => {
     const inMonth = (key) => key.startsWith(`${shownMonth}-`);
     const shown = [...byDate.values()].filter((day) => inMonth(day.date));
-    if (mode === 'activity') {
-      const { days, items } = countActivity(shown, postCounts);
+    if (mode !== 'attendance') {
+      const { days, items } = countDays(shown);
       // A number stays with its word when these take two lines.
-      return shown.length ? `${days}, ${items}`.replace(/(\d) /g, '$1\u00a0') : 'Nothing saved';
+      return shown.length
+        ? [days, items].filter(Boolean).join(', ').replace(/(\d) /g, '$1\u00a0')
+        : 'Nothing saved';
     }
     const saved = shown.filter(
       ({ signIn, signOut }) =>
@@ -312,11 +326,11 @@
     return `${plural(saved, 'day')} saved${left ? `, ${left} to save` : ''}`;
   });
 
-  // How close an activity day comes to the busiest one in the folder, from 0 to 1.
-  let activityMost = $derived(Math.max(1, ...(stock?.activity ?? []).map((day) => day.photos)));
+  // The files of the busiest day in the folder, which the strength of the others is of.
+  let activityMost = $derived(Math.max(1, ...(stock?.activity ?? []).map(filesOn)));
 
   // Attendance has only the calendar, because a list would not show its gaps.
-  let listed = $derived(details && mode === 'activity');
+  let listed = $derived(details && mode !== 'attendance');
   const views = [
     { details: false, icon: 'calendar', label: 'Calendar' },
     { details: true, icon: 'list', label: 'Details' }
@@ -338,16 +352,19 @@
 
   let listDays = $derived(listed ? [...(stock?.activity ?? [])].reverse() : []);
 
-  // The HH:MM of an activity photo, from a name such as
-  // 2026-03-14_110005_003.jpg, or ''.
+  // The HH:MM of a photo or document, from a name such as 2026-03-14_110005_003.jpg or
+  // 2026-12-21_165901_001_Medicine Form.pdf, or ''.
   function photoClock(file) {
-    const match = /_(\d{2})(\d{2})\d{2}_\d+\.[a-z0-9]+$/i.exec(file);
+    const match = /^(?:\d{2}\/)?\d{4}-\d{2}-\d{2}_(\d{2})(\d{2})\d{2}_\d+[._]/.exec(file);
     return match ? `${match[1]}:${match[2]}` : '';
   }
 
-  // The first to last photo time of a day, such as 11:00–16:45.
+  // The first to last time of a day's files, such as 11:00–16:45.
   function daySpan(day) {
-    const clocks = (day.files ?? []).map(photoClock).filter(Boolean).sort();
+    const clocks = [...(day.files ?? []), ...(day.documents ?? [])]
+      .map(photoClock)
+      .filter(Boolean)
+      .sort();
     if (!clocks.length) return '';
     const first = clocks[0];
     const last = clocks[clocks.length - 1];
@@ -410,7 +427,11 @@
     openMenu(event, [
       { label: 'Show photos', action: () => onSelect(dateKey) },
       {
-        label: mode === 'attendance' ? 'Run back to this day' : 'Use as photo date',
+        label: {
+          attendance: 'Run back to this day',
+          activity: 'Use as photo date',
+          messages: 'Start from this day'
+        }[mode],
         action: () => onUseDate(dateKey),
         disabled: busy
       },
@@ -466,11 +487,11 @@
     return `${name}: ${says[half.state]}`;
   }
 
-  // Whether only some of a day's photos are new, so that their number says more than
+  // Whether only some of a day's files are new, so that their number says more than
   // the day's own.
   function someNew(day) {
     const count = newDays.get(day?.date);
-    return count > 0 && count < day?.photos;
+    return count > 0 && count < filesOn(day);
   }
 
   // ", 2 new" for a day's label, or that only its posts are.
@@ -485,7 +506,20 @@
   }
 
   // "12 photos", "12 photos, 3 posts", or "2 posts without photos".
+  // A day of the chat has "2 photos, 1 document, messages".
   function dayHolds(day) {
+    if (mode === 'messages') {
+      const documents = day.documents?.length ?? 0;
+      return [
+        day.photos && plural(day.photos, 'photo'),
+        documents && plural(documents, 'document'),
+        day.text && 'messages',
+        day.partial && 'read only in part',
+        day.notSaved?.length && `${day.notSaved.length} not saved`
+      ]
+        .filter(Boolean)
+        .join(', ');
+    }
     if (!day.photos && day.posts?.length) {
       return `${plural(day.posts.length, 'post')} without photos`;
     }
@@ -498,6 +532,9 @@
     let named = cell.holiday ? `${date} (${cell.holiday})` : date;
     if (cell.key === today) named += ', today';
     named += newLabel(cell.key);
+    if (mode === 'messages') {
+      return `${named}: ${cell.record ? dayHolds(cell.record) : 'nothing saved'}`;
+    }
     if (mode === 'activity') {
       const { record } = cell;
       const saved = record?.photos || record?.posts?.length;
@@ -532,7 +569,10 @@
   {/if}
 {/snippet}
 
-<div class={['stocktake', mode, { photos }]} aria-busy={loading}>
+<div
+  class={['stocktake', mode === 'attendance' ? mode : 'activity', { photos }]}
+  aria-busy={loading}
+>
   {#if error}
     <p class="stock-empty">{error}</p>
   {:else if stock}
@@ -574,7 +614,7 @@
           </button>
         </div>
       {/if}
-      {#if mode === 'activity'}
+      {#if mode !== 'attendance'}
         <div class="view-switch" role="group" aria-label="View">
           {#each views as view (view.label)}
             <button
@@ -596,10 +636,10 @@
       <div class="day-list" bind:this={listEl} bind:clientWidth={listWidth}>
         {#each listMonths as group (group.key)}
           <section aria-label={monthName(group.key)}>
-            {const counts = $derived(countActivity(group.days, postCounts))}
+            {const counts = $derived(countDays(group.days))}
             <h4>
               {monthName(group.key)}
-              <small>{counts.days}, {counts.items}</small>
+              <small>{[counts.days, counts.items].filter(Boolean).join(', ')}</small>
             </h4>
             <ol>
               {#each group.days as day (day.date)}
@@ -624,7 +664,7 @@
                       </span>
                     {:else}
                       <span class="bar" aria-hidden="true">
-                        <span style:width={`${(day.photos / activityMost) * 100}%`}></span>
+                        <span style:width={`${(filesOn(day) / activityMost) * 100}%`}></span>
                       </span>
                     {/if}
                     <span class="day-span">
@@ -632,25 +672,38 @@
                           {newDays.get(day.date)} new
                         </span>{/if}
                       {#if postsBeside(day)}<span class="day-posts">{postsBeside(day)}</span>{/if}
-                      {day.photos || !day.posts?.length
-                        ? day.span
-                        : plural(day.posts.length, 'post')}
+                      {#if mode === 'messages'}
+                        {#if day.partial}<span class="day-posts">Partial</span>{/if}
+                        {day.span || (day.text ? 'Only text' : '')}
+                      {:else}
+                        {day.photos || !day.posts?.length
+                          ? day.span
+                          : plural(day.posts.length, 'post')}
+                      {/if}
                     </span>
-                    <strong>{day.photos || !day.posts?.length ? day.photos : ''}</strong>
+                    <strong>
+                      {mode === 'messages'
+                        ? filesOn(day) || ''
+                        : day.photos || !day.posts?.length
+                          ? day.photos
+                          : ''}
+                    </strong>
                   </button>
                 </li>
               {/each}
             </ol>
           </section>
         {:else}
-          <p class="stock-empty">No activity photos in this folder yet.</p>
+          <p class="stock-empty">
+            {mode === 'messages' ? 'No messages' : 'No activity photos'} in this folder yet.
+          </p>
         {/each}
       </div>
     {:else}
       <table class="calendar" style:--weeks={weeks.length} bind:this={calendarEl}>
         <colgroup>
           {#each weekdays as weekday, column (weekday)}
-            <col class={{ blank: column > 4 && (mode === 'activity' || skipWeekends) }} />
+            <col class={{ blank: column > 4 && (mode !== 'attendance' || skipWeekends) }} />
           {/each}
         </colgroup>
         <thead>
@@ -695,6 +748,35 @@
                             </span>
                           {/each}
                         </span>
+                      {:else if mode === 'messages' && cell.record}
+                        <span
+                          class="heat"
+                          style:--heat={filesOn(cell.record) / activityMost}
+                          aria-hidden="true"
+                        >
+                          {#each (cell.record.files ?? []).slice(0, isWeekend(cell.key) ? 1 : 2) as file (file)}
+                            {@render photo(file)}
+                          {/each}
+                        </span>
+                        <span class="day-count">
+                          {#if filesOn(cell.record)}
+                            <strong>{filesOn(cell.record)}</strong>
+                            <span>file{filesOn(cell.record) === 1 ? '' : 's'}</span>
+                          {:else}
+                            <span>
+                              {cell.record.text || cell.record.partial ? 'Text' : 'Not saved'}
+                            </span>
+                            <Icon
+                              name={cell.record.text || cell.record.partial
+                                ? 'document'
+                                : 'priority'}
+                              size={16}
+                            />
+                          {/if}
+                        </span>
+                        {#if cell.record.partial}
+                          <span class="post-count">Partial</span>
+                        {/if}
                       {:else if cell.record?.photos}
                         <span
                           class="heat"
@@ -722,7 +804,7 @@
                       {#if newDays.has(cell.key)}
                         <span class="new-mark">
                           <span class="new-dot"></span>
-                          {#if mode === 'activity' && someNew(cell.record)}
+                          {#if mode !== 'attendance' && someNew(cell.record)}
                             <span class="new-count">{newDays.get(cell.key)} new</span>
                           {/if}
                         </span>

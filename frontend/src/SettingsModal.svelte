@@ -20,6 +20,7 @@
     stallValue = $bindable(1),
     activityMax = $bindable(500),
     attendanceMax = $bindable(100),
+    messagesMax = $bindable(500),
     downloadAttempts = $bindable(3),
     photoSource = $bindable('original'),
     adbPath = $bindable(''),
@@ -84,6 +85,7 @@
     stallValue = settle(stallValue, 1, 1440, 1);
     activityMax = settle(activityMax, 1, 10000, 500);
     attendanceMax = settle(attendanceMax, 1, 10000, 100);
+    messagesMax = settle(messagesMax, 1, 10000, 500);
     downloadAttempts = settle(downloadAttempts, 1, 10, 3);
   }
 
@@ -445,6 +447,18 @@
                 </div>
 
                 <div class="paired-fields">
+                  <label class="field-group" for="settings-messages-max">
+                    <span class="field-label">Max files from messages</span>
+                    <input
+                      id="settings-messages-max"
+                      type="number"
+                      min="1"
+                      max="10000"
+                      bind:value={messagesMax}
+                      onchange={settleNumbers}
+                      required
+                    />
+                  </label>
                   <label class="field-group" for="settings-attempts">
                     <span class="field-label">Download attempts</span>
                     <input
@@ -457,19 +471,20 @@
                       required
                     />
                   </label>
-                  <label class="field-group" for="settings-adb">
-                    <span class="field-label">
-                      ADB executable <span class="optional">auto if empty</span>
-                    </span>
-                    <input
-                      id="settings-adb"
-                      class="path-input"
-                      bind:value={adbPath}
-                      spellcheck="false"
-                      placeholder="auto-detected"
-                    />
-                  </label>
                 </div>
+
+                <label class="field-group" for="settings-adb">
+                  <span class="field-label">
+                    ADB executable <span class="optional">auto if empty</span>
+                  </span>
+                  <input
+                    id="settings-adb"
+                    class="path-input"
+                    bind:value={adbPath}
+                    spellcheck="false"
+                    placeholder="auto-detected"
+                  />
+                </label>
               </section>
             </fieldset>
           {/if}

@@ -3,6 +3,12 @@ import { countSkippedDays, hasClock, readPost, shortDate } from './dates.js';
 // What the lines of a run's log mean, for the live log and one read from a file.
 // Events are { id, kind, message, time, current?, file? }, newest first.
 
+const modeNames = { activity: 'Activity', attendance: 'Attendance', messages: 'Messages' };
+
+export function modeName(mode) {
+  return modeNames[mode] ?? mode;
+}
+
 export function isSkippedDays(event) {
   return event.kind === 'progress' && countSkippedDays(event.message) > 0;
 }
@@ -97,7 +103,7 @@ export function logText(events) {
 
 // How a run says that it is over, which the result above the log says too. The
 // other alerts are about something on the way.
-const closing = /^(Attendance|Activity|Checked) /;
+const closing = /^(Attendance|Activity|Messages|Checked) /;
 
 // The alert a run ends with. A failure also has an error line of its own.
 export function isClosing(event) {
@@ -107,7 +113,10 @@ export function isClosing(event) {
 // Steps between days, or about where the run starts and ends. Some name a day that
 // the run did not read.
 const betweenDays =
-  /^(Continuing from|Starting from|Reached|Stopped|Already have|Finding|The app lists|Nothing saved yet)\b/;
+  /^(Continuing from|Starting from|Reached|Stopped|Already have|Finding|The app lists|Nothing saved yet|Going back to|Read \d+ messages)\b/;
+
+// How a messages run went. The alert it ends with says it again, unless alerts are off.
+const messagesTotal = /^(Read \d+ messages and saved|Stopped at the \d+-file limit on) /;
 
 // Lines about the whole run, not the day it was on when they came.
 function isAboutRun(event) {
@@ -135,6 +144,7 @@ function isReadable(event) {
 // no date of its own belongs to the day before it. The result of the run is left
 // out, since it is shown above the log.
 export function groupByDay(events) {
+  const told = events.some((event) => event.message.startsWith('Messages finished: '));
   const rows = [];
   let day = null;
   let last = null; // the newest day, also once the run has said it is over
@@ -142,7 +152,8 @@ export function groupByDay(events) {
     const event = events[i];
     if (event.kind === 'timing') continue;
     if (isAboutRun(event) || (!event.current && !day)) {
-      if (isReadable(event)) rows.push({ id: event.id, event });
+      const repeated = event.kind === 'progress' && messagesTotal.test(event.message) && told;
+      if (isReadable(event) && !repeated) rows.push({ id: event.id, event });
       // The day it failed on is where to look.
       if (event.kind === 'error' && last) last.failed = true;
       // What comes after the end is not about the last day.
@@ -210,9 +221,14 @@ const sides = { signIn: 'sign-in', signOut: 'sign-out' };
 // How a day went, such as "both saved", and whether it has a line to look at.
 function describeDay({ steps, failed = false }) {
   const retries = steps.filter(logFilters.retry).length;
-  const outcome = checkOutcome(steps) || attendanceOutcome(steps) || photoOutcome(steps);
+  const chat = steps.some((step) => /^(Reading|Saved) the messages of /.test(step.message));
+  const outcome = chat
+    ? chatOutcome(steps)
+    : checkOutcome(steps) || attendanceOutcome(steps) || photoOutcome(steps);
   return {
     outcome,
+    // A day of the chat that has not changed says nothing more once it is read.
+    quiet: chat ? 'nothing new' : '',
     retries,
     attention: failed || retries > 0 || steps.some(isIssue) || steps.some(isNotedMissing),
     time: steps[0].time
@@ -247,6 +263,14 @@ function attendanceOutcome(steps) {
   return read && !hasClock(read[1]) && !hasClock(read[2]) ? 'no times in the app' : '';
 }
 
+// A day of the chat: its files, and its text if that changed.
+function chatOutcome(steps) {
+  const saved = steps.filter(logFilters.saved).length;
+  if (saved) return `${saved} file${saved === 1 ? '' : 's'} saved`;
+  if (steps.some((step) => step.message.startsWith('Saved the messages of '))) return 'text saved';
+  return steps.some(isAlreadySaved) ? 'already saved' : '';
+}
+
 function photoOutcome(steps) {
   const saved = steps.filter(logFilters.saved).length;
   if (savedPosts(steps)) {
@@ -260,8 +284,8 @@ function photoOutcome(steps) {
 }
 
 // A day's row as one line of text.
-export function dayTitle({ date, outcome, retries }, reading) {
-  const parts = [shortDate(date), outcome || (reading ? 'reading' : 'nothing saved')];
+export function dayTitle({ date, outcome, quiet, retries }, reading) {
+  const parts = [shortDate(date), outcome || (reading ? 'reading' : quiet || 'nothing saved')];
   if (retries) parts.push(`${retries} ${retries === 1 ? 'retry' : 'retries'}`);
   return parts.join(', ');
 }

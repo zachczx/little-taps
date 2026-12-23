@@ -754,6 +754,12 @@ func parseChatTextName(name string) (date string, whole, ok bool) {
 	return date, false, ok && validDate(date)
 }
 
+// IsMessagesText reports whether a messages run gave a text file this name.
+func IsMessagesText(name string) bool {
+	_, _, ok := parseChatTextName(name)
+	return ok
+}
+
 // firstChatTime is the first time in a day's text file, such as 09:16.
 func firstChatTime(text string) string {
 	for line := range strings.Lines(text) {
