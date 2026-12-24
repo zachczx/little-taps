@@ -771,7 +771,7 @@ func (a *App) trackProgress(run *activeRun, event scraper.Event) {
 }
 
 // confirmExifTool asks in a native dialog whether ExifTool may write capture
-// dates into saved photos that are not JPEGs.
+// dates into saved photos the scraper could not date.
 func (a *App) confirmExifTool(ctx context.Context, count int) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -779,7 +779,7 @@ func (a *App) confirmExifTool(ctx context.Context, count int) (bool, error) {
 	answer, err := wailsruntime.MessageDialog(a.ctx, wailsruntime.MessageDialogOptions{
 		Type:  wailsruntime.QuestionDialog,
 		Title: "Write photo dates with ExifTool?",
-		Message: fmt.Sprintf("%d saved photo(s) are PNG or GIF, not JPEG, so only their file times were set.\n\n"+
+		Message: fmt.Sprintf("Little Taps could not write capture dates into %d saved photo(s), such as GIFs, so only their file times were set.\n\n"+
 			"ExifTool is installed. Use it to write their capture dates?", count),
 		Buttons:       []string{"Yes", "No"},
 		DefaultButton: "Yes",

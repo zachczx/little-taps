@@ -86,7 +86,7 @@ type RetimeResult struct {
 }
 
 // Retime sets the capture dates and file times of a photo, or of each photo
-// in a directory and its month folders, 01 to 12, from its filename. JPEGs are written directly; other
+// in a directory and its month folders, 01 to 12, from its filename. JPEGs and PNGs are written directly; other
 // formats need ExifTool on PATH. A video gets only file times. Activity photos posted after 17:00 are dated
 // from 17:00 on, as in a feed run. Each step is printed.
 func Retime(ctx context.Context, target string) error {
@@ -136,16 +136,10 @@ func RetimeWithReport(ctx context.Context, target string, report func(string)) (
 		if err := ctx.Err(); err != nil {
 			return result, errors.Join(append(failures, err)...)
 		}
-		jpeg, other := imageKind(file)
 		video := isVideoExt(filepath.Ext(file))
-		if !jpeg && !other && !video {
+		if !video && !isDatableExt(filepath.Ext(file)) {
 			result.Skipped++
 			report(fmt.Sprintf("Skipping %s: not a supported image extension", file))
-			continue
-		}
-		if other && !exifTool {
-			result.Skipped++
-			report(fmt.Sprintf("Skipping %s: install ExifTool to write dates into formats other than JPEG", file))
 			continue
 		}
 		stamp, applicable, err := retimeTarget(file)
@@ -162,10 +156,15 @@ func RetimeWithReport(ctx context.Context, target string, report func(string)) (
 		if capped, ok := late[filepath.Base(file)]; ok {
 			stamp = capped
 		}
-		switch {
-		case jpeg:
-			err = writeJPEGDates(file, stamp)
-		case other:
+		if !video {
+			err = writePhotoDates(file, stamp)
+		}
+		if errors.Is(err, errNeedsExifTool) {
+			if !exifTool {
+				result.Skipped++
+				report(fmt.Sprintf("Skipping %s: install ExifTool to write dates into it", file))
+				continue
+			}
 			err = exifToolWrite(ctx, file, stamp)
 		}
 		if err == nil {
@@ -182,15 +181,13 @@ func RetimeWithReport(ctx context.Context, target string, report func(string)) (
 	return result, errors.Join(failures...)
 }
 
-// imageKind reports whether a file is a JPEG, or another image format
-// ExifTool can date.
-func imageKind(file string) (jpeg, other bool) {
-	switch strings.ToLower(filepath.Ext(file)) {
-	case ".jpg", ".jpeg":
-		return true, false
-	case ".png", ".gif", ".tif", ".tiff", ".heic", ".heif":
-		return false, true
+// isDatableExt reports whether an extension is of a format that can be dated,
+// by the scraper or by ExifTool.
+func isDatableExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".tif", ".tiff", ".heic", ".heif":
+		return true
 	default:
-		return false, false
+		return false
 	}
 }

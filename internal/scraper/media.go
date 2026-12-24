@@ -210,8 +210,8 @@ func (a *adbClient) removeDownload(ctx context.Context, photo devicePhoto) error
 	return errors.Join(errs...)
 }
 
-// undatedPhoto is a saved photo that is not a JPEG, so only its file times
-// carry its timestamp.
+// undatedPhoto is a saved photo the scraper could not write capture dates
+// into, such as a GIF, so only its file times carry its timestamp.
 type undatedPhoto struct {
 	file  string
 	stamp time.Time
@@ -244,7 +244,7 @@ func (u *undatedPhotos) set(file string, stamp time.Time) {
 }
 
 // finalizePhoto writes the timestamp into a staged photo and moves it to its
-// final name. A photo that is not a JPEG gets only file times; it is added to
+// final name. A photo that needs ExifTool gets only file times; it is added to
 // undated and a warning is reported.
 func finalizePhoto(adb *adbClient, undated *undatedPhotos, staged, final string, timestamp time.Time) error {
 	if _, err := os.Stat(final); err == nil {
@@ -261,7 +261,7 @@ func finalizePhoto(adb *adbClient, undated *undatedPhotos, staged, final string,
 	}
 	if !exif {
 		undated.add(final, timestamp)
-		adb.emit(Event{Kind: "warning", Message: "Saved a photo that is not a JPEG; only its file times were set", File: final})
+		adb.emit(Event{Kind: "warning", Message: "Saved a photo that Little Taps cannot write a capture date into; only its file times were set", File: final})
 	}
 	return nil
 }

@@ -128,7 +128,11 @@ function isAboutRun(event) {
       (!event.current && closing.test(event.message))
     );
   }
-  return isDiagnosticsNote(event) || isClosing(event) || /PNG or GIF|ExifTool/.test(event.message);
+  return (
+    isDiagnosticsNote(event) ||
+    isClosing(event) ||
+    /^Could not write capture dates into|ExifTool/.test(event.message)
+  );
 }
 
 // Whether a line outside any day is worth a row in the readable log.

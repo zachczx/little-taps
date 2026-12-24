@@ -302,9 +302,9 @@ func Doctor(ctx context.Context, options DoctorOptions, report func(Event)) erro
 	}
 
 	if exifToolAvailable() {
-		recordOK("ExifTool", "found on PATH (optional, for PNG and GIF photos)")
+		recordOK("ExifTool", "found on PATH (optional, for GIFs and other photos that are not JPEG or PNG)")
 	} else {
-		recordOK("ExifTool", "not found; optional, needed only for PNG and GIF photos")
+		recordOK("ExifTool", "not found; optional, needed only for GIFs and other photos that are not JPEG or PNG")
 	}
 
 	if found, ok := resolveJpegtran(); ok {

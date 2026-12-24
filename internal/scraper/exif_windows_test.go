@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestWriteJPEGDatesWhileThePhotoIsOpen(t *testing.T) {
+func TestWritePhotoDatesWhileThePhotoIsOpen(t *testing.T) {
 	t.Parallel()
 	stamp := time.Date(2026, 4, 8, 17, 0, 8, 0, time.UTC)
 	for name, test := range map[string]struct {
@@ -44,9 +44,9 @@ func TestWriteJPEGDatesWhileThePhotoIsOpen(t *testing.T) {
 				}
 			}
 			start := time.Now()
-			err := writeJPEGDates(file, stamp)
+			err := writePhotoDates(file, stamp)
 			if (err != nil) != test.wantErr {
-				t.Fatalf("writeJPEGDates = %v, want an error: %v", err, test.wantErr)
+				t.Fatalf("writePhotoDates = %v, want an error: %v", err, test.wantErr)
 			}
 			if took := time.Since(start); test.atMost > 0 && took >= test.atMost {
 				t.Errorf("took %s, want it to give up at once", took)

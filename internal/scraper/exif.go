@@ -38,11 +38,19 @@ var (
 	pngHeader  = []byte("\x89PNG\r\n\x1a\n")
 )
 
-// errNotJPEG marks a file the scraper cannot write EXIF dates into.
-var errNotJPEG = errors.New("not a JPEG file")
+// emptyTIFF is EXIF data with an empty IFD0.
+var emptyTIFF = []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
-// stampPhoto sets a photo's EXIF capture dates and its file times to stamp.
-// A file that is not a JPEG gets only file times; exif reports which happened.
+var (
+	errNotJPEG = errors.New("not a JPEG file")
+	// errNeedsExifTool marks a photo the scraper cannot write dates into
+	// itself: one that is neither a JPEG nor a PNG, or a PNG with unusual
+	// metadata.
+	errNeedsExifTool = errors.New("only ExifTool can write dates into this photo")
+)
+
+// stampPhoto sets a photo's capture dates and its file times to stamp. A
+// photo that needs ExifTool gets only file times; exif reports which happened.
 // A video carries the time it was recorded, which is kept: it gets only file
 // times too, and exif is true since there is nothing left to write.
 func stampPhoto(file string, stamp time.Time) (exif bool, err error) {
@@ -52,9 +60,9 @@ func stampPhoto(file string, stamp time.Time) (exif bool, err error) {
 		}
 		return true, nil
 	}
-	err = writeJPEGDates(file, stamp)
+	err = writePhotoDates(file, stamp)
 	switch {
-	case errors.Is(err, errNotJPEG):
+	case errors.Is(err, errNeedsExifTool):
 	case err != nil:
 		return false, err
 	default:
@@ -66,14 +74,23 @@ func stampPhoto(file string, stamp time.Time) (exif bool, err error) {
 	return exif, nil
 }
 
-// writeJPEGDates rewrites file with DateTimeOriginal and CreateDate set to
-// stamp, replacing it through a temporary file in the same folder.
-func writeJPEGDates(file string, stamp time.Time) error {
+// writePhotoDates rewrites a JPEG or PNG with DateTimeOriginal and CreateDate
+// set to stamp, replacing it through a temporary file in the same folder. The
+// format is read from the contents, not the name.
+func writePhotoDates(file string, stamp time.Time) error {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
-	updated, err := setJPEGDates(data, stamp)
+	var updated []byte
+	switch {
+	case bytes.HasPrefix(data, []byte{0xFF, 0xD8}):
+		updated, err = setJPEGDates(data, stamp)
+	case bytes.HasPrefix(data, pngHeader):
+		updated, err = setPNGDates(data, stamp)
+	default:
+		err = errNeedsExifTool
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", file, err)
 	}
@@ -151,8 +168,7 @@ func setJPEGDates(data []byte, stamp time.Time) ([]byte, error) {
 		}
 		pos = end
 	}
-	empty := []byte{'I', 'I', 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0}
-	tiff, err := setTIFFDates(empty, stamp)
+	tiff, err := setTIFFDates(emptyTIFF, stamp)
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +429,7 @@ func jpegCaptureDate(data []byte) (string, bool) {
 }
 
 // pngCaptureDate finds DateTimeOriginal in the eXIf chunk of the start of a
-// PNG. ExifTool writes that chunk before the image data.
+// PNG. The scraper and ExifTool write that chunk before the image data.
 func pngCaptureDate(data []byte) (string, bool) {
 	if !bytes.HasPrefix(data, pngHeader) {
 		return "", false
