@@ -20,7 +20,7 @@ Start a bounded scrape, see whether it is making progress, retry a missing downl
 
 ## Operating Context
 
-The app operates a signed-in Android emulator through ADB and writes photo timestamps itself, offering ExifTool only for photos that are not JPEGs. The owner opens the correct screen in Small Wonder before starting each workflow. Recorded tap coordinates target an emulated Pixel 8 Pro; a separate attendance profile, `pixel8pro`, targets a physical Pixel 8 Pro.
+The app operates a signed-in Android emulator through ADB and writes photo timestamps itself, offering ExifTool only for photos that are not JPEGs or PNGs. The owner opens the correct screen in Small Wonder before starting each workflow. Recorded tap coordinates target an emulated Pixel 8 Pro; a separate attendance profile, `pixel8pro`, targets a physical Pixel 8 Pro.
 
 ## Capabilities and Constraints
 

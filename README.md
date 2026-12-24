@@ -1,6 +1,6 @@
 # Little Taps
 
-Little Taps is a Windows desktop app and CLI for saving attendance and activity photos, and the chat with the school, from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and writes JPEG capture dates and file timestamps itself. It does not need Python or ExifTool.
+Little Taps is a Windows desktop app and CLI for saving attendance and activity photos, and the chat with the school, from the Small Wonder / Taidii Android app. The desktop window uses Wails and plain Svelte; the scraper remains Go. It uses ADB to operate the Android app and writes JPEG and PNG capture dates and file timestamps itself. It does not need Python or ExifTool.
 
 The `main` branch contains the Go CLI and desktop app. The original Python implementation is archived on `legacy-python-v1`.
 
@@ -35,7 +35,7 @@ Check before pushing with `just check` (CLI: gofmt, vet, tests and a build) or `
 - Node.js 20.19 or newer, pnpm, and Wails CLI v2.17 to build the desktop app
 - Microsoft WebView2 Runtime to open the desktop window
 - Android platform-tools (`adb`)
-- Optional: ExifTool on `PATH`, only to write capture dates into PNG or GIF photos
+- Optional: ExifTool on `PATH`, only to write capture dates into GIFs and other photos that are not JPEG or PNG
 - Optional: `jpegtran` from [libjpeg-turbo](https://libjpeg-turbo.org/) (`winget install libjpeg-turbo.libjpeg-turbo.VC`), to save original photos upright without re-encoding them. It is found on `PATH` or in the installer's `C:\libjpeg-turbo64\bin`
 - An emulator or device logged into the app
 
@@ -202,7 +202,7 @@ To set capture dates and file times again from the filenames of a file or a dire
 .\build\bin\little-taps-cli.exe retime .\downloaded_photos
 ```
 
-`retime` reads the Singapore time from activity names (`YYYY-MM-DD_HHMMSS_NNN`, or `_post` for the picture of a post), pictures of announcements from the chat (`YYYY-MM-DD_HHMMSS_NNN_page-01`), and attendance names (`YYYY-MM-DD_HHMM_sign-in`, `_sign-out`, or the earlier `_left` and `_right`). Older names with only a date and `left` or `right` get 08:30 or 17:00. Activity photos named after 17:00 are dated from 17:00:00 on, as a feed run does; this includes classic activity photos saved with a `--start` after 17:00. JPEGs are written directly, and videos get only file times; PNG, GIF and other formats need ExifTool on `PATH` and are skipped without it. PDFs and other documents are skipped. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Only Windows can set the file creation time.
+`retime` reads the Singapore time from activity names (`YYYY-MM-DD_HHMMSS_NNN`, or `_post` for the picture of a post), pictures of announcements from the chat (`YYYY-MM-DD_HHMMSS_NNN_page-01`), and attendance names (`YYYY-MM-DD_HHMM_sign-in`, `_sign-out`, or the earlier `_left` and `_right`). Older names with only a date and `left` or `right` get 08:30 or 17:00. Activity photos named after 17:00 are dated from 17:00:00 on, as a feed run does; this includes classic activity photos saved with a `--start` after 17:00. JPEGs and PNGs are written directly, and videos get only file times; GIF and other formats need ExifTool on `PATH` and are skipped without it. PDFs and other documents are skipped. This command overwrites image metadata and filesystem timestamps in place, so use copies when checking it. Only Windows can set the file creation time.
 
 ## Operational notes
 
@@ -213,7 +213,8 @@ To set capture dates and file times again from the filenames of a file or a dire
 - The app downloads an announcement's attachment to `files/busybees/file` under its own name, a file sent in the chat to a folder inside that one, and a newsletter's PDF to `files/busybees/pdf` under a number. The scraper takes only a new file in the place for its kind, waits until it stops growing and, for a PDF, has its last line, checks PDFs and Office files again after the pull, and removes the device copy only if this run downloaded it. An attachment that is there already is copied and left. After a download that did not arrive in time, the run waits until nothing has arrived for two minutes before it tries another of the same kind, since the late file could be taken for it.
 - Activity validates the first image before saving it. Attendance discards its previous UI dump before each new capture, so an old grid cannot be mistaken for the current screen.
 - Files are first pulled into a temporary file in the output directory. Their capture dates (EXIF `DateTimeOriginal` and `CreateDate`) and file times must be written before the file is moved to its final name. Existing EXIF data is kept. A sideways original is rotated with `jpegtran -perfect`, which fails rather than trim edge pixels; then the photo keeps its rotation tag. Existing final names are not overwritten.
-- A photo that is not a JPEG is still saved, with only its file times set. At the end of the run the app alerts. If ExifTool is on `PATH`, the desktop app asks in a dialog, and the CLI asks when run from a terminal, whether ExifTool may write their capture dates. It writes them to XMP as well as EXIF, because Windows shows no Date taken for a PNG that has only EXIF. Otherwise it suggests running `retime` on the folder.
+- A PNG gets its capture dates in XMP as well as EXIF, because Windows shows no Date taken for a PNG that has only EXIF. Its other metadata and its image data are kept.
+- A photo in another format, or a PNG whose metadata cannot be changed safely, is still saved, with only its file times set. At the end of the run the app alerts. If ExifTool is on `PATH`, the desktop app asks in a dialog, and the CLI asks when run from a terminal, whether ExifTool may write their capture dates. Otherwise it suggests running `retime` on the folder.
 - The output folders and local UI dumps are ignored by Git. Do not add personal photos or UI captures to Git.
 - Run `just check` for CLI/core validation or `just check-all` for both interfaces. Tests cover fake ADB execution, CLI/app plan parity, restart from a completion observer, confirmation-process exit, and Windows build-lock ownership/cleanup. The tests do not drive a real device, so check changes to navigation or download timing with a live emulator run.
 

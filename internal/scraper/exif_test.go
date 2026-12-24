@@ -180,11 +180,15 @@ func TestStampPhotoSetsFileTimes(t *testing.T) {
 	if err := os.WriteFile(photo, encodeJPEG(t, color.RGBA{G: 10, A: 255}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	other := filepath.Join(dir, "photo.png")
-	if err := os.WriteFile(other, encodePNG(t, color.RGBA{G: 10, A: 255}), 0o600); err != nil {
+	pngPhoto := filepath.Join(dir, "photo.png")
+	if err := os.WriteFile(pngPhoto, encodePNG(t, color.RGBA{G: 10, A: 255}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for file, wantExif := range map[string]bool{photo: true, other: false} {
+	other := filepath.Join(dir, "photo.gif")
+	if err := os.WriteFile(other, []byte("GIF89a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for file, wantExif := range map[string]bool{photo: true, pngPhoto: true, other: false} {
 		exif, err := stampPhoto(file, stamp)
 		if err != nil || exif != wantExif {
 			t.Fatalf("%s: exif=%v err=%v", file, exif, err)
@@ -198,7 +202,7 @@ func TestStampPhotoSetsFileTimes(t *testing.T) {
 		}
 	}
 	entries, _ := os.ReadDir(dir)
-	if len(entries) != 2 {
+	if len(entries) != 3 {
 		t.Fatalf("temporary files were left behind: %v", entries)
 	}
 	if _, err := exec.LookPath("exiftool"); err == nil {
@@ -216,7 +220,7 @@ func TestOfferExifTool(t *testing.T) {
 	notify, _ := alert.New("off")
 	stamp := time.Now()
 	undated := &undatedPhotos{}
-	undated.add(filepath.Join(t.TempDir(), "photo.png"), stamp)
+	undated.add(filepath.Join(t.TempDir(), "photo.gif"), stamp)
 
 	run := func(confirm func(context.Context, int) (bool, error)) (asked int, events []Event, err error) {
 		interaction := Interaction{ConfirmExifTool: func(ctx context.Context, count int) (bool, error) {

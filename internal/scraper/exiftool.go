@@ -11,8 +11,8 @@ import (
 	"little-taps/internal/proc"
 )
 
-// ExifTool is optional: the scraper writes JPEG dates itself and uses
-// ExifTool, with the user's permission, only for other formats.
+// ExifTool is optional: the scraper writes JPEG and PNG dates itself and uses
+// ExifTool, with the user's permission, only for photos it cannot date.
 const exifToolTimeout = 30 * time.Second
 
 func exifToolAvailable() bool {

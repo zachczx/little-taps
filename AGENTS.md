@@ -22,7 +22,7 @@ just check-all   # also Svelte checks, desktop-tagged tests and vet, Wails build
 
 `.\build.ps1 -Target cli -Check` and `.\build.ps1 -Target all -Check` run the same validation in the isolated scratch directory. The app target tests only the desktop packages. CI runs `-Target cli -Check` in one job; its desktop job builds and checks the same packages with plain Go and pnpm, without the Wails CLI, so check packaging changes with a local build.
 
-CLI validation requires Go. Desktop builds also require Node.js, pnpm, and the Wails CLI version declared in `go.mod`. Runtime scraping requires ADB. ExifTool is optional, used only with permission for photos that are not JPEGs.
+CLI validation requires Go. Desktop builds also require Node.js, pnpm, and the Wails CLI version declared in `go.mod`. Runtime scraping requires ADB. ExifTool is optional, used only with permission for photos that are not JPEGs or PNGs.
 
 Format changed Go files with `gofmt` (`just fmt` formats Go and frontend sources). For authored JavaScript/Svelte changes, run `pnpm --dir frontend format` and `just lint`. Prefer pnpm for dependency installation.
 

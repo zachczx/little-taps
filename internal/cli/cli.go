@@ -290,13 +290,13 @@ func isTerminal(file *os.File) bool {
 }
 
 // confirmExifTool asks at the end of a run whether ExifTool may write capture
-// dates into photos that are not JPEGs. Like confirmActivityStart, it is only
+// dates into photos the scraper could not date. Like confirmActivityStart, it is only
 // for a CLI command that exits after the run.
 func confirmExifTool(ctx context.Context, count int) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	fmt.Fprintf(os.Stdout, "Write capture dates into %d PNG or GIF photo(s) with ExifTool? [y/N] ", count)
+	fmt.Fprintf(os.Stdout, "Write capture dates into %d photo(s), such as GIFs, with ExifTool? [y/N] ", count)
 	reply, ok, err := readReply(ctx)
 	if err != nil || !ok {
 		return false, err

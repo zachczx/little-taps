@@ -126,7 +126,7 @@ type Interaction struct {
 	Report          func(Event)
 	ConfirmActivity func(context.Context, int) error
 	// ConfirmExifTool asks whether ExifTool may write capture dates into saved
-	// photos that are not JPEGs. Nil means do not ask.
+	// photos the scraper could not date. Nil means do not ask.
 	ConfirmExifTool func(ctx context.Context, count int) (bool, error)
 	// ConfirmMissingPhoto asks whether an attendance photo that did not
 	// download is missing in the app too. Nil means do not ask: the photo is
@@ -367,7 +367,7 @@ func Execute(ctx context.Context, plan Plan, interaction Interaction) (runErr er
 	}
 }
 
-// offerExifTool alerts about saved photos that are not JPEGs, whose capture
+// offerExifTool alerts about saved photos the scraper could not date, whose capture
 // dates are only in their file times, and, with the user's permission, writes
 // the dates with ExifTool.
 func offerExifTool(ctx context.Context, undated *undatedPhotos, output string, notify *alert.Notifier, interaction Interaction, report func(Event)) error {
@@ -375,11 +375,11 @@ func offerExifTool(ctx context.Context, undated *undatedPhotos, output string, n
 	if count == 0 {
 		return nil
 	}
-	notify.Alert(fmt.Sprintf("%d saved photo(s) are PNG or GIF, not JPEG. Only their file times were set.", count))
+	notify.Alert(fmt.Sprintf("Could not write capture dates into %d saved photo(s), such as GIFs. Only their file times were set.", count))
 	later := "ExifTool can write their capture dates later: run retime on " + output
 	switch {
 	case !exifToolAvailable():
-		report(Event{Kind: "warning", Message: "Install ExifTool and run retime on the folder to write capture dates into the PNG or GIF photos", File: output})
+		report(Event{Kind: "warning", Message: "Install ExifTool and run retime on the folder to write capture dates into the photos without one", File: output})
 		return nil
 	case interaction.ConfirmExifTool == nil || ctx.Err() != nil:
 		report(Event{Kind: "warning", Message: later})
